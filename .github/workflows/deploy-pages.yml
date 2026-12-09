@@ -71,6 +71,26 @@ jobs:
           VITE_API_URL: "https://quickcart-api-f7x7.onrender.com"
         run: npm run build -- --base=/QuickCart/
 
+      - name: Verify production API, MongoDB and authentication readiness
+        run: |
+          set -e
+          for attempt in {1..12}; do
+            status=$(curl -sS --max-time 60 -o /tmp/quickcart-api-health.json -w "%{http_code}" "https://quickcart-api-f7x7.onrender.com/api/_healthcheck" || true)
+            if [ "$status" = "200" ] && node -e '
+              const fs = require("node:fs");
+              const health = JSON.parse(fs.readFileSync("/tmp/quickcart-api-health.json", "utf8"));
+              if (!health.ok || health.database !== "connected" || health.authentication !== "configured" || health.emailProvider !== "configured") process.exit(1);
+            '; then
+              echo "Production API, MongoDB, JWT authentication and email provider are ready."
+              exit 0
+            fi
+            echo "Waiting for QuickCart API readiness (attempt $attempt/12, HTTP $status)."
+            sleep 10
+          done
+          cat /tmp/quickcart-api-health.json || true
+          echo "QuickCart production API did not pass its readiness check."
+          exit 1
+
       - name: Prepare Pages bundle
         run: |
           set -e
