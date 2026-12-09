@@ -45,7 +45,7 @@ function setupRoutes() {
     get(path, ...args) { handlers[path] = args[args.length - 1]; }
   };
   const common = {
-    db, emailPattern: /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/,
+    db, emailPattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
     createOtp: () => "123456", hashToken: value => "hashed:" + value,
     sendVerificationEmail: async () => ({ messageId: "test" }),
     tokenFor: () => "seller-token", customerTokenFor: () => "buyer-token",
@@ -60,7 +60,7 @@ function setupRoutes() {
 
 test("normalizes case, whitespace, Unicode compatibility forms and invisible formatting", () => {
   assert.equal(normalizeEmail("  Seller@Example.com  "), "seller@example.com");
-  assert.equal(normalizeEmail("SELLER\\u200B@EXAMPLE.COM"), "seller@example.com");
+  assert.equal(normalizeEmail("SELLER\u200B@EXAMPLE.COM"), "seller@example.com");
   assert.equal(normalizeEmail("ＡＤＡ＠ＥＸＡＭＰＬＥ．ＣＯＭ"), "ada@example.com");
 });
 
