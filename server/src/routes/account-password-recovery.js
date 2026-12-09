@@ -1,6 +1,6 @@
+import { findAccountByEmail, normalizeEmail } from "../utils/email.js";
 const genericMessage = "If an account exists for that email, a password reset link will be sent shortly.";
 const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,128}$/;
-const normalizeEmail = value => String(value || "").trim().toLowerCase();
 const hashValue = value => String(value || "");
 
 export function registerAccountPasswordRecoveryRoutes(app, { db, hashToken, randomBytes, bcrypt, sendAccountPasswordResetEmail }) {
@@ -17,7 +17,8 @@ export function registerAccountPasswordRecoveryRoutes(app, { db, hashToken, rand
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return res.status(400).json({ error: "Enter a valid email address.", code: "INVALID_EMAIL" });
         const database = await db();
         const collection = database.collection(config.collection);
-        const account = await collection.findOne({ email, emailVerified: true }, { projection: { id: 1, name: 1, email: 1 } });
+        const account = await findAccountByEmail(collection, email, { projection: { id: 1, name: 1, email: 1, emailVerified: 1 } });
+        if (!account || account.emailVerified !== true) return generic();
         if (!account) return generic();
 
         const now = new Date();
