@@ -4,7 +4,7 @@ async function api(path,options={}){
   const method=String(options.method||"GET").toUpperCase();
   const isAdminRequest=path.startsWith("/api/admin/");
   const isAdminLogin=path==="/api/admin/auth/login";
-  const isAuthRequest=/^\/api\/auth\//.test(path)||path==="/api/me"||isAdminLogin;
+  const isAuthRequest=/^\/api\/(?:customer\/)?auth\//.test(path)||path==="/api/me"||isAdminLogin;
   const timeoutMs=isAuthRequest?60000:(path.startsWith("/api/storefront/")?20000:45000);
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try{
