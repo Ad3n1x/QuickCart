@@ -22,7 +22,7 @@ export default function PasswordRecovery({accountType="seller",mode="forgot",onB
     setError("");setMessage("");
     if(!reset){
       const normalized=emailOf(email);
-      if(!/^[^\s@]+@[^\s@]+\\.[^\s@]{2,}$/.test(normalized))return setError("Enter a valid email address.");
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalized))return setError("Enter a valid email address.");
       setLoading(true);
       try{
         const endpoint=buyer?"/api/customer/auth/forgot-password":"/api/auth/forgot-password";
