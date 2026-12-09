@@ -1,4 +1,4 @@
-const invisibleCharacters = /[\\u200B-\\u200D\\uFEFF]/g;
+const invisibleCharacters = /[\u200B-\u200D\uFEFF]/g;
 
 export function normalizeEmail(value) {
   return String(value ?? "")
@@ -10,7 +10,7 @@ export function normalizeEmail(value) {
 
 function storedEmailExpression() {
   let input = { $ifNull: ["$email", ""] };
-  for (const character of ["\\u200B", "\\u200C", "\\u200D", "\\uFEFF"]) {
+  for (const character of ["\u200B", "\u200C", "\u200D", "\uFEFF"]) {
     input = { $replaceAll: { input, find: character, replacement: "" } };
   }
   return { $toLower: { $trim: { input } } };
