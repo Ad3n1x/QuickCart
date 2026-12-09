@@ -22,7 +22,7 @@ export default function PasswordRecovery({accountType="seller",mode="forgot",onB
     setError("");setMessage("");
     if(!reset){
       const normalized=emailOf(email);
-      if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(normalized))return setError("Enter a valid email address.");
+      if(!/^[^\s@]+@[^\s@]+\\.[^\s@]{2,}$/.test(normalized))return setError("Enter a valid email address.");
       setLoading(true);
       try{
         const endpoint=buyer?"/api/customer/auth/forgot-password":"/api/auth/forgot-password";
@@ -34,7 +34,7 @@ export default function PasswordRecovery({accountType="seller",mode="forgot",onB
     }
     if(!token)return setError("This reset link is missing its security token. Request a new link.");
     if(password!==confirmPassword)return setError("The passwords do not match.");
-    if(!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{8,128}$/.test(password))return setError("Use 8–128 characters with uppercase, lowercase, a number and a symbol.");
+    if(!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,128}$/.test(password))return setError("Use 8–128 characters with uppercase, lowercase, a number and a symbol.");
     setLoading(true);
     try{
       const endpoint=buyer?"/api/customer/auth/reset-password":"/api/auth/reset-password";
