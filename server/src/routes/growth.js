@@ -32,7 +32,7 @@ export function registerGrowthRoutes(app,{db,adminAuth,randomUUID,now}) {
       if(contactMethod&&!["WhatsApp","Email","Instagram","Website","Other"].includes(contactMethod))return res.status(400).json({error:"Choose a valid contact method."});
       const followUpConsent=req.body?.followUpConsent===true;
       if(followUpConsent&&(!contactValue||!contactMethod))return res.status(400).json({error:"Record a contact method and detail before recording follow-up permission."});
-      const timestamp=now(),prospect={id:randomUUID(),businessName,category,state,source,publicUrl,contactMethod,contactValue,followUpConsent,status:"discovered",notes,createdAt:timestamp,updatedAt:timestamp,createdBy:req.admin.email};
+      const timestamp=now(),prospect={id:randomUUID(),businessName,category,state,source,publicUrl,contactMethod,contactValue,followUpConsent,...(followUpConsent?{followUpConsentAt:timestamp,followUpConsentBy:req.admin.email}:{}),status:"discovered",notes,createdAt:timestamp,updatedAt:timestamp,createdBy:req.admin.email};
       const c=await collection();await c.insertOne(prospect);res.status(201).json({prospect});
     }catch(error){console.error("Growth prospect create failed:",error?.message||error);res.status(500).json({error:"Unable to save this prospect."});}
   });
@@ -43,7 +43,7 @@ export function registerGrowthRoutes(app,{db,adminAuth,randomUUID,now}) {
       const updates={updatedAt:now(),updatedBy:req.admin.email};
       if(req.body?.status!==undefined){const status=clean(req.body.status);if(!stages.has(status))return res.status(400).json({error:"Choose a valid pipeline stage."});updates.status=status;}
       if(req.body?.notes!==undefined){const notes=clean(req.body.notes);if(notes.length>1200)return res.status(400).json({error:"Notes must be 1,200 characters or fewer."});updates.notes=notes;}
-      if(req.body?.followUpConsent!==undefined)updates.followUpConsent=req.body.followUpConsent===true;
+      if(req.body?.followUpConsent!==undefined){updates.followUpConsent=req.body.followUpConsent===true;if(updates.followUpConsent){updates.followUpConsentAt=now();updates.followUpConsentBy=req.admin.email;}else{updates.followUpConsentRevokedAt=now();updates.followUpConsentRevokedBy=req.admin.email;}}
       if(req.body?.contactValue!==undefined)updates.contactValue=clean(req.body.contactValue).slice(0,160);
       if(req.body?.contactMethod!==undefined){const method=clean(req.body.contactMethod);if(method&&!["WhatsApp","Email","Instagram","Website","Other"].includes(method))return res.status(400).json({error:"Choose a valid contact method."});updates.contactMethod=method;}
       if(updates.followUpConsent===true&&!(updates.contactValue??current.contactValue))return res.status(400).json({error:"A contact detail is required before follow-up permission can be recorded."});
