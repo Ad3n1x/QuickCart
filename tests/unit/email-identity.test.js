@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { findAccountByEmail, normalizeEmail } from "../../server/src/utils/email.js";
 import { registerSellerAuthRoutes } from "../../server/src/routes/seller-auth.js";
 import { registerCustomerAuthRoutes } from "../../server/src/routes/customer-auth.js";
+import { registerAccountPasswordRecoveryRoutes } from "../../server/src/routes/account-password-recovery.js";
 
 function collection(records = []) {
   return {
@@ -14,6 +15,9 @@ function collection(records = []) {
     },
     async insertOne(record) { records.push(record); return { acknowledged: true }; },
     async deleteOne(query) { const index = records.findIndex(record => record.id === query.id); if (index >= 0) records.splice(index, 1); return { deletedCount: index >= 0 ? 1 : 0 }; },
+    async deleteMany(query) { const before = records.length; for (let i = records.length - 1; i >= 0; i--) { if (Object.entries(query).every(([key, value]) => records[i][key] === value)) records.splice(i, 1); } return { deletedCount: before - records.length }; },
+    async countDocuments() { return records.length; },
+    async findOneAndDelete(query) { const index = records.findIndex(record => Object.entries(query).every(([key, value]) => record[key] === value || (value && value.$gt && new Date(record[key]) > value.$gt))); if (index < 0) return null; return { value: records.splice(index, 1)[0] }; },
     async updateOne(query, update) {
       const record = records.find(item => item.id === query.id);
       if (!record) return { matchedCount: 0 };
@@ -116,4 +120,53 @@ test("buyer signup rejects a legacy mixed-case duplicate instead of creating ano
   assert.equal(res.statusCode, 409);
   assert.equal(res.body.code, "CUSTOMER_EMAIL_EXISTS");
   assert.equal(customers.records.length, 1);
+});
+
+
+test("seller password recovery finds verified legacy mixed-case email records", async () => {
+  const users = collection([{ id: "seller-legacy", name: "Seller", email: "Seller@Example.com", emailVerified: true }]);
+  const attempts = collection([]);
+  const resets = collection([]);
+  const database = { collection(name) { return name === "users" ? users : name === "account_password_reset_attempts" ? attempts : resets; } };
+  const sent = [];
+  const handlers = {};
+  const app = { post(path, handler) { handlers[path] = handler; } };
+  registerAccountPasswordRecoveryRoutes(app, {
+    db: async () => database,
+    hashToken: value => "hash:" + value,
+    randomBytes: () => ({ toString: () => "a".repeat(64) }),
+    bcrypt: { hash: async () => "new-hash" },
+    sendAccountPasswordResetEmail: async (...args) => { sent.push(args); return { messageId: "test" }; }
+  });
+  const res = response();
+  await handlers["/api/auth/forgot-password"]({ body: { email: "seller@example.com" }, ip: "127.0.0.1", headers: {} }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], "Seller@Example.com");
+  assert.equal(sent[0][3], "seller");
+  assert.equal(resets.records.length, 1);
+});
+
+test("buyer password recovery finds verified legacy mixed-case email records", async () => {
+  const customers = collection([{ id: "buyer-legacy", name: "Buyer", email: "Buyer@Example.com", emailVerified: true }]);
+  const attempts = collection([]);
+  const resets = collection([]);
+  const database = { collection(name) { return name === "customer_users" ? customers : name === "account_password_reset_attempts" ? attempts : resets; } };
+  const sent = [];
+  const handlers = {};
+  const app = { post(path, handler) { handlers[path] = handler; } };
+  registerAccountPasswordRecoveryRoutes(app, {
+    db: async () => database,
+    hashToken: value => "hash:" + value,
+    randomBytes: () => ({ toString: () => "b".repeat(64) }),
+    bcrypt: { hash: async () => "new-hash" },
+    sendAccountPasswordResetEmail: async (...args) => { sent.push(args); return { messageId: "test" }; }
+  });
+  const res = response();
+  await handlers["/api/customer/auth/forgot-password"]({ body: { email: "buyer@example.com" }, ip: "127.0.0.1", headers: {} }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], "Buyer@Example.com");
+  assert.equal(sent[0][3], "buyer");
+  assert.equal(resets.records.length, 1);
 });
