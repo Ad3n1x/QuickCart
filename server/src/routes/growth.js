@@ -8,9 +8,11 @@ export function registerGrowthRoutes(app,{db,adminAuth,randomUUID,now}) {
   app.get("/api/admin/growth/prospects",adminAuth,async(req,res)=>{
     try{
       const q=clean(req.query.q).slice(0,100),stage=clean(req.query.stage);
-      const filter={};
+      const filter={},safeQuery=q.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\const filter={};
       if(stages.has(stage))filter.status=stage;
-      if(q)filter.$or=[{businessName:{$regex:q.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),$options:"i"}},{state:{$regex:q,$options:"i"}},{category:{$regex:q,$options:"i"}},{source:{$regex:q,$options:"i"}}];
+      if(q)filter.$or=[{businessName:{$regex:q.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),$options:"i"}},{state:{$regex:q,$options:"i"}},{category:{$regex:q,$options:"i"}},{source:{$regex:q,$options:"i"}}];");
+      if(stages.has(stage))filter.status=stage;
+      if(q)filter.$or=[{businessName:{$regex:safeQuery,$options:"i"}},{state:{$regex:safeQuery,$options:"i"}},{category:{$regex:safeQuery,$options:"i"}},{source:{$regex:safeQuery,$options:"i"}}];
       const c=await collection();
       const [prospects,total,byStage]=await Promise.all([
         c.find(filter).sort({updatedAt:-1,createdAt:-1}).limit(200).project({}).toArray(),
