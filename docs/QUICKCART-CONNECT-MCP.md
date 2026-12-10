@@ -29,6 +29,19 @@ The returned access token is restricted to the selected store and the `quickcart
 
 List token metadata with `GET /api/integrations/mcp-tokens` and revoke a token with `DELETE /api/integrations/mcp-tokens/:id`. These management routes require the seller's normal session token. The stored token is hashed; the original secret cannot be retrieved after creation.
 
+## Seller setup: what to do after generating a token
+
+1. Copy the token immediately. QuickCart shows the secret only once; the token list later shows metadata, not the secret.
+2. Open an MCP-compatible AI client and find its MCP server / custom connector settings.
+3. Add a server named **QuickCart**.
+4. Select **Streamable HTTP** as the transport.
+5. Enter the production server URL below.
+6. Configure HTTP Bearer authentication. If the client asks for a header, use the name `Authorization` and the value `Bearer YOUR_QC_MCP_TOKEN`.
+7. Save the connection and enable/approve the QuickCart tools in that client.
+8. Test with: “Show my QuickCart store profile” or “List my store products”.
+
+The exact settings screen differs between MCP clients. Do not paste the token into a normal chat message, a public prompt, source code, or a shared config file.
+
 ## Configure an MCP client
 
 - **Server URL:** `https://quickcart-api-f7x7.onrender.com/mcp`
@@ -50,3 +63,20 @@ All database reads are scoped to the store bound to the access token. The initia
 ## Deployment
 
 The MCP endpoint runs inside the existing Node.js API service. No separate database or service is required. The Render service automatically deploys commits from the repository's `main` branch.
+
+
+## Current limitations and recommended next features
+
+The current seller connection is intentionally read-only. It is useful for store insight and lookup, but it is not yet an order-management or store-automation API.
+
+Recommended additions, in priority order:
+
+1. **Connection diagnostics:** a server health/test action in the seller UI, last successful connection, last-used time, clearer expired/revoked/invalid-token errors.
+2. **Client-specific setup guides:** copy-ready setup snippets for popular MCP clients, kept aligned with each client's current supported authentication flow.
+3. **Granular permissions:** separate scopes for products, inventory, orders and analytics instead of one broad read scope.
+4. **Auditable write permissions:** optional seller-approved actions (for example, update stock or change order status), with explicit confirmation before every consequential change and a complete audit log. Keep write access off by default.
+5. **Usage and security controls:** per-token usage history, last-used display, rate limits, suspicious-use alerts, and an option to rotate a token.
+6. **Webhook/event subscriptions:** notify connected systems about new orders and stock changes without repeatedly polling.
+7. **Multi-store management:** let sellers create a distinct token for each selected store and clearly show which store each token can access.
+
+Do not add autonomous payment changes, refunds, customer messaging, or order cancellation without a separate permission model, confirmation flow, and audit trail.
