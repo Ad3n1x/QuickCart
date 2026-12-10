@@ -1,0 +1,138 @@
+/* QuickCart public seller storefront — GPU-inspired visual enhancement layer.
+   Keep product browsing, quantity controls and checkout native and usable without GPU effects. */
+.public-store-page {
+  --store-glass: color-mix(in srgb, var(--surface) 84%, transparent);
+  --store-edge: color-mix(in srgb, var(--accent) 18%, var(--border));
+  background:
+    radial-gradient(ellipse at 92% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 38%),
+    radial-gradient(ellipse at 0% 42%, rgba(120, 174, 210, .08), transparent 35%),
+    var(--bg);
+}
+.public-store-page .public-store-nav {
+  background: var(--store-glass);
+  border-bottom: 1px solid var(--store-edge);
+  box-shadow: 0 8px 28px rgba(17, 38, 29, .055);
+  -webkit-backdrop-filter: blur(22px) saturate(1.18);
+  backdrop-filter: blur(22px) saturate(1.18);
+}
+.public-store-page .public-store-hero {
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 88% 10%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 42%),
+    radial-gradient(ellipse at 8% 90%, rgba(124, 173, 209, .1), transparent 42%),
+    linear-gradient(135deg, var(--surface), var(--surface-2));
+}
+.public-store-page .public-store-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 20%, rgba(255,255,255,.16) 48%, transparent 72%);
+  transform: translateX(-65%);
+  animation: qc-store-light-sweep 12s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes qc-store-light-sweep {
+  0%, 68%, 100% { transform: translateX(-65%); opacity: 0; }
+  76% { opacity: .8; }
+  92% { transform: translateX(65%); opacity: 0; }
+}
+.public-store-page .public-category-nav {
+  background: color-mix(in srgb, var(--bg) 84%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.12);
+  backdrop-filter: blur(18px) saturate(1.12);
+}
+.public-store-page .qc-shop-card {
+  border-color: var(--store-edge);
+  background: linear-gradient(155deg, var(--surface), color-mix(in srgb, var(--surface-2) 68%, var(--surface)));
+  box-shadow: 0 8px 26px rgba(18, 43, 32, .055);
+  transition: transform .3s cubic-bezier(.2,.75,.25,1), border-color .3s ease, box-shadow .3s ease;
+}
+.public-store-page .qc-shop-card:hover {
+  transform: translateY(-5px);
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  box-shadow: 0 22px 48px rgba(18, 43, 32, .13);
+}
+.public-store-page .qc-shop-image {
+  isolation: isolate;
+  background:
+    radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--accent) 8%, var(--surface)), var(--surface-2) 72%);
+}
+.public-store-page .qc-shop-image::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(145deg, rgba(255,255,255,.13), transparent 45%, rgba(13,55,32,.08));
+  pointer-events: none;
+}
+.public-store-page .qc-shop-image img {
+  transition: transform .58s cubic-bezier(.2,.75,.25,1), filter .4s ease;
+}
+.public-store-page .qc-shop-card:hover .qc-shop-image img {
+  transform: scale(1.055);
+  filter: saturate(1.08) contrast(1.015);
+}
+.public-store-page .public-stock-pill {
+  z-index: 2;
+  background: rgba(255,255,255,.78);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.public-store-page .qc-shop-stepper {
+  border-color: var(--store-edge);
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+}
+.public-store-page .qc-shop-stepper button {
+  box-shadow: 0 2px 7px rgba(18,43,32,.06);
+}
+.public-store-page .public-cart-button,
+.public-store-page .public-checkout button {
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 16%, transparent);
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+.public-store-page .public-cart-button:not(:disabled):hover,
+.public-store-page .public-checkout button:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 13px 28px color-mix(in srgb, var(--accent) 21%, transparent);
+}
+.public-store-page .public-checkout {
+  border: 1px solid var(--store-edge);
+  background: linear-gradient(150deg, var(--surface), var(--store-glass));
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.public-store-page .checkout-total {
+  background: var(--store-glass);
+  border-color: var(--store-edge);
+  box-shadow: 0 8px 24px rgba(18,43,32,.08);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.public-store-page :is(button, a, input, select, textarea):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 3px;
+}
+@media (max-width: 760px) {
+  .public-store-page .public-store-nav,
+  .public-store-page .public-category-nav,
+  .public-store-page .public-stock-pill,
+  .public-store-page .checkout-total { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .public-store-page .qc-shop-card:hover { transform: none; }
+  .public-store-page .public-store-hero::before { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .public-store-page *,
+  .public-store-page *::before,
+  .public-store-page *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+  .public-store-page .qc-shop-card:hover,
+  .public-store-page .public-cart-button:hover,
+  .public-store-page .public-checkout button:hover { transform: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .public-store-page .public-store-nav,
+  .public-store-page .public-category-nav,
+  .public-store-page .public-stock-pill,
+  .public-store-page .checkout-total { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
