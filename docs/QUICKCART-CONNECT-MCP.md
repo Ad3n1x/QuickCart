@@ -2,11 +2,11 @@
 
 QuickCart Connect exposes a seller's own QuickCart store to compatible AI clients through the Model Context Protocol (MCP).
 
-## Endpoint
+## Production endpoint
 
-`https://<quickcart-render-api-host>/mcp`
+`https://quickcart-api-f7x7.onrender.com/mcp`
 
-Replace the placeholder with the HTTPS URL of the existing QuickCart backend service on Render. QuickCart Connect is mounted on that backend; it is not a separate service.
+QuickCart Connect is mounted on the existing QuickCart backend; it is not a separate service.
 
 ## Create an access token
 
@@ -31,7 +31,7 @@ List token metadata with `GET /api/integrations/mcp-tokens` and revoke a token w
 
 ## Configure an MCP client
 
-- **Server URL:** `https://<quickcart-render-api-host>/mcp`
+- **Server URL:** `https://quickcart-api-f7x7.onrender.com/mcp`
 - **Transport:** Streamable HTTP
 - **Authentication:** HTTP Bearer token
 - **Token:** the one-time `qc_mcp_...` token returned by the token-creation endpoint
@@ -49,10 +49,4 @@ All database reads are scoped to the store bound to the access token. The initia
 
 ## Deployment
 
-The MCP endpoint runs inside the existing Node.js API service. No separate database or service is required. The Render service must install the updated dependencies from the root `package.json` and redeploy the repository.
-
-## Future work
-
-- Seller-facing integration settings UI for creating, viewing and revoking tokens.
-- Seller-approved write tools with explicit confirmations and audit records.
-- Automated protocol and tenant-isolation tests.
+The MCP endpoint runs inside the existing Node.js API service. No separate database or service is required. The Render service automatically deploys commits from the repository's `main` branch.
