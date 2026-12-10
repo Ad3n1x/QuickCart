@@ -6,6 +6,7 @@ import { Logo } from "../../components/common/SharedUI.jsx";
 import { BASE } from "../../lib/navigation.js";
 import { demoCatalog } from "./demoCatalog.js";
 import "../../styles/marketplace.css";
+import "../../styles/marketplace-effects.css";
 import { Search,ShoppingBag,Store,ArrowUpRight,Plus,Minus,Trash2,Package,MapPin,LogIn,LogOut,CheckCircle2,LoaderCircle,SlidersHorizontal,Heart } from "lucide-react";
 
 const money=value=>fmt(Number(value||0));
