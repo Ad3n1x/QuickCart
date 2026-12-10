@@ -90,6 +90,6 @@ registerDiscountRoutes(app, routeDependencies);
 registerOrderRoutes(app, routeDependencies);
 registerBusinessOsRoutes(app, routeDependencies);
 registerAdminRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminTokenFor, adminEmail, adminPasswordHash, bcrypt, randomBytes, sendAdminPasswordResetEmail, frontendUrl });
-registerQuickCartMcp(app, { db, jwt, jwtSecret });
+registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, randomBytes });
 
 export default app;
