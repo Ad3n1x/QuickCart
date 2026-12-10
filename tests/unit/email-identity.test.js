@@ -38,9 +38,9 @@ function response() {
   };
 }
 
-function setupRoutes() {
-  const users = collection([{ id: "seller-1", name: "Seller", email: "Seller@Example.com", passwordHash: "hash", emailVerified: true }]);
-  const customers = collection([{ id: "buyer-1", name: "Buyer", email: "Buyer@Example.com", passwordHash: "hash", emailVerified: true }]);
+function setupRoutes({ sellerEmailVerified = true, buyerEmailVerified = true } = {}) {
+  const users = collection([{ id: "seller-1", name: "Seller", email: "Seller@Example.com", passwordHash: "hash", emailVerified: sellerEmailVerified }]);
+  const customers = collection([{ id: "buyer-1", name: "Buyer", email: "Buyer@Example.com", passwordHash: "hash", emailVerified: buyerEmailVerified }]);
   const db = async () => ({ collection(name) { return name === "users" ? users : customers; } });
   const handlers = {};
   const app = {
@@ -109,6 +109,28 @@ test("seller signup rejects a legacy mixed-case duplicate instead of creating an
   assert.equal(res.statusCode, 409);
   assert.equal(res.body.code, "EMAIL_EXISTS");
   assert.equal(users.records.length, 1);
+});
+
+test("seller signup routes an existing unverified email to verification instead of a dead-end duplicate error", async () => {
+  const { handlers, users } = setupRoutes({ sellerEmailVerified: false });
+  const res = response();
+  await handlers["/api/auth/signup"]({
+    body: { name: "New Seller", email: "seller@example.com", phone: "08012345678", password: "CorrectPass1!" }
+  }, res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.code, "EMAIL_NOT_VERIFIED");
+  assert.equal(users.records.length, 1);
+});
+
+test("buyer signup routes an existing unverified email to verification instead of a dead-end duplicate error", async () => {
+  const { handlers, customers } = setupRoutes({ buyerEmailVerified: false });
+  const res = response();
+  await handlers["/api/customer/auth/signup"]({
+    body: { name: "New Buyer", email: "buyer@example.com", phone: "08012345678", password: "CorrectPass1!" }
+  }, res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.code, "CUSTOMER_EMAIL_NOT_VERIFIED");
+  assert.equal(customers.records.length, 1);
 });
 
 test("buyer signup rejects a legacy mixed-case duplicate instead of creating another account", async () => {
