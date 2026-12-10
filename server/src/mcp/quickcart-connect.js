@@ -1,53 +1,119 @@
-import jwt from "jsonwebtoken";
+import { createHash } from "node:crypto";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import * as z from "zod/v4";
 
 const MAX_LIMIT = 100;
+const TOKEN_TTL_DAYS = 90;
+const MAX_ACTIVE_TOKENS_PER_STORE = 3;
+const tokenHash = token => createHash("sha256").update(token).digest("hex");
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
 
-export function registerQuickCartMcp(app, { db, jwtSecret }) {
-  const authenticateMcpSeller = async (req, res, next) => {
+export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, randomBytes }) {
+  // Seller-session protected token management. The seller JWT is never used by MCP clients.
+  app.post("/api/integrations/mcp-tokens", auth, async (req, res) => {
+    try {
+      const database = await db();
+      const store = req.body?.storeId
+        ? await database.collection("stores").findOne({ id: String(req.body.storeId), userId: req.user.sub })
+        : await getUserStore(database, req);
+      if (!store) return res.status(404).json({ error: "Store not found.", code: "MCP_STORE_NOT_FOUND" });
+
+      const tokens = database.collection("mcp_access_tokens");
+      const activeCount = await tokens.countDocuments({
+        userId: req.user.sub, storeId: store.id, revokedAt: { $exists: false }, expiresAt: { $gt: new Date().toISOString() }
+      });
+      if (activeCount >= MAX_ACTIVE_TOKENS_PER_STORE) {
+        return res.status(409).json({ error: "This store already has the maximum of three active QuickCart Connect tokens. Revoke one before creating another.", code: "MCP_TOKEN_LIMIT" });
+      }
+
+      const token = "qc_mcp_" + randomBytes(32).toString("base64url");
+      const createdAt = new Date();
+      const expiresAt = new Date(createdAt.getTime() + TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+      const record = {
+        id: randomUUID(), userId: req.user.sub, storeId: store.id,
+        name: String(req.body?.name || "QuickCart Connect").trim().slice(0, 60) || "QuickCart Connect",
+        tokenHash: tokenHash(token), scopes: ["quickcart:read"],
+        createdAt: createdAt.toISOString(), expiresAt
+      };
+      await tokens.insertOne(record);
+      return res.status(201).json({
+        id: record.id, name: record.name, token, scopes: record.scopes, storeId: store.id, expiresAt,
+        warning: "This token is shown once. Copy it to your MCP client's secure credential settings."
+      });
+    } catch (error) {
+      console.error("QuickCart MCP token creation failed:", error?.message || error);
+      return res.status(500).json({ error: "Unable to create a QuickCart Connect token." });
+    }
+  });
+
+  app.get("/api/integrations/mcp-tokens", auth, async (req, res) => {
+    try {
+      const database = await db();
+      const store = await getUserStore(database, req);
+      if (!store) return res.status(404).json({ error: "Store not found.", code: "MCP_STORE_NOT_FOUND" });
+      const tokens = await database.collection("mcp_access_tokens")
+        .find({ userId: req.user.sub, storeId: store.id }, { projection: { _id: 0, tokenHash: 0 } })
+        .sort({ createdAt: -1 }).limit(20).toArray();
+      return res.json({ storeId: store.id, tokens });
+    } catch (error) {
+      console.error("QuickCart MCP token listing failed:", error?.message || error);
+      return res.status(500).json({ error: "Unable to load QuickCart Connect tokens." });
+    }
+  });
+
+  app.delete("/api/integrations/mcp-tokens/:id", auth, async (req, res) => {
+    try {
+      const database = await db();
+      const store = await getUserStore(database, req);
+      if (!store) return res.status(404).json({ error: "Store not found.", code: "MCP_STORE_NOT_FOUND" });
+      const result = await database.collection("mcp_access_tokens").updateOne(
+        { id: req.params.id, userId: req.user.sub, storeId: store.id, revokedAt: { $exists: false } },
+        { $set: { revokedAt: new Date().toISOString() } }
+      );
+      if (!result.modifiedCount) return res.status(404).json({ error: "Active QuickCart Connect token not found.", code: "MCP_TOKEN_NOT_FOUND" });
+      return res.json({ revoked: true, id: req.params.id });
+    } catch (error) {
+      console.error("QuickCart MCP token revocation failed:", error?.message || error);
+      return res.status(500).json({ error: "Unable to revoke the QuickCart Connect token." });
+    }
+  });
+
+  const authenticateMcpToken = async (req, res, next) => {
     try {
       const authorization = String(req.headers.authorization || "");
       const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
-      if (!token || !jwtSecret) {
+      if (!token.startsWith("qc_mcp_")) {
         res.setHeader("WWW-Authenticate", 'Bearer realm="QuickCart Connect"');
-        return res.status(401).json({ error: "A valid QuickCart seller bearer token is required.", code: "MCP_AUTH_REQUIRED" });
-      }
-
-      const payload = jwt.verify(token, jwtSecret);
-      if (!payload?.sub || payload.role === "customer" || payload.role === "admin") {
-        return res.status(403).json({ error: "QuickCart Connect is available to seller accounts only.", code: "MCP_SELLER_REQUIRED" });
+        return res.status(401).json({ error: "A QuickCart Connect access token is required.", code: "MCP_AUTH_REQUIRED" });
       }
 
       const database = await db();
-      const user = await database.collection("users").findOne(
-        { id: payload.sub, emailVerified: true },
-        { projection: { id: 1, name: 1, email: 1 } }
+      const record = await database.collection("mcp_access_tokens").findOne({
+        tokenHash: tokenHash(token), revokedAt: { $exists: false }, expiresAt: { $gt: new Date().toISOString() },
+        scopes: "quickcart:read"
+      });
+      if (!record) return res.status(401).json({ error: "The QuickCart Connect token is invalid, expired or revoked.", code: "MCP_INVALID_TOKEN" });
+
+      const [user, store] = await Promise.all([
+        database.collection("users").findOne({ id: record.userId, emailVerified: true }, { projection: { _id: 0, id: 1 } }),
+        database.collection("stores").findOne({ id: record.storeId, userId: record.userId }, { projection: { _id: 0, id: 1, storeName: 1 } })
+      ]);
+      if (!user || !store) return res.status(401).json({ error: "The linked seller account or store is no longer available.", code: "MCP_ACCOUNT_UNAVAILABLE" });
+
+      await database.collection("mcp_access_tokens").updateOne(
+        { id: record.id, revokedAt: { $exists: false } },
+        { $set: { lastUsedAt: new Date().toISOString() } }
       );
-      if (!user) return res.status(401).json({ error: "Seller account is unavailable. Sign in again.", code: "MCP_ACCOUNT_UNAVAILABLE" });
-
-      const requestedStoreId = String(req.headers["x-store-id"] || "").trim();
-      const storeQuery = { userId: user.id, ...(requestedStoreId ? { id: requestedStoreId } : {}) };
-      const store = await database.collection("stores").findOne(storeQuery, { sort: { createdAt: 1 } });
-      if (!store) return res.status(404).json({ error: "No accessible QuickCart store was found.", code: "MCP_STORE_NOT_FOUND" });
-
-      // The MCP SDK adapter forwards req.auth to each request's tool context.
       req.auth = {
-        token,
-        clientId: user.id,
-        scopes: ["quickcart:read"],
-        extra: { userId: user.id, storeId: store.id, storeName: store.storeName || "QuickCart Store" }
+        token, clientId: record.id, scopes: record.scopes,
+        extra: { userId: record.userId, storeId: record.storeId, storeName: store.storeName || "QuickCart Store" }
       };
       next();
     } catch (error) {
-      if (error?.name === "TokenExpiredError" || error?.name === "JsonWebTokenError" || error?.name === "NotBeforeError") {
-        return res.status(401).json({ error: "The seller token is invalid or expired. Sign in again.", code: "MCP_INVALID_TOKEN" });
-      }
       console.error("QuickCart MCP authentication failed:", error?.message || error);
       return res.status(503).json({ error: "QuickCart Connect is temporarily unavailable.", code: "MCP_AUTH_UNAVAILABLE" });
     }
@@ -156,5 +222,5 @@ export function registerQuickCartMcp(app, { db, jwtSecret }) {
   }, { responseMode: "json" });
 
   const nodeHandler = toNodeHandler(handler);
-  app.all("/mcp", authenticateMcpSeller, (req, res) => void nodeHandler(req, res, req.body));
+  app.all("/mcp", authenticateMcpToken, (req, res) => void nodeHandler(req, res, req.body));
 }
