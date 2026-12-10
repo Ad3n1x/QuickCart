@@ -19,6 +19,23 @@ export default function QuickCartConnect({audience="seller",store}){
  const panel=<div className="panel" style={{padding:20,display:"grid",gap:16}}>
   <div className="panel-head"><div><span className="eyebrow">AI & AUTOMATIONS</span><h2>QuickCart Connect</h2><p className="muted">Connect an AI assistant to your {buyer?"buyer account":"store"} using a private, read-only access token.</p></div><span style={{display:"grid",placeItems:"center",width:42,height:42,borderRadius:12,background:"var(--accent-soft)",color:"var(--accent)"}}><PlugZap size={20}/></span></div>
   <div className="form-note"><b>Server URL</b><br/><code>{SERVER_URL+(buyer?"/buyer-mcp":"/mcp")}</code><br/><small>{buyer?"Buyer connection · Read your account orders and discover marketplace products.":"Seller connection · Read store profile, products, orders and sales summaries."}</small></div>
+  <div className="panel" style={{padding:14,display:"grid",gap:10,border:"1px solid var(--border)"}}>
+   <div><b>How to connect your assistant</b><p className="muted" style={{margin:"4px 0 0",fontSize:13}}>Generating a token does not connect an app automatically. Add QuickCart as an MCP server in an MCP-compatible AI client.</p></div>
+   <ol style={{margin:"0 0 0 18px",padding:0,display:"grid",gap:7,fontSize:13}}>
+    <li>Generate a token below and copy it immediately.</li>
+    <li>Open your AI client's <b>MCP / Connectors</b> settings and choose <b>Add custom server</b> (wording varies by client).</li>
+    <li>Choose <b>Streamable HTTP</b> transport and paste the Server URL shown above.</li>
+    <li>Set authentication to <b>Bearer token</b> or add an HTTP header named <code>Authorization</code> with value <code>Bearer YOUR_TOKEN</code>.</li>
+    <li>Save the connection, approve the requested tools, then ask the assistant to test the connection.</li>
+   </ol>
+   <button type="button" className="ghost-button" onClick={()=>copy(SERVER_URL+(buyer?"/buyer-mcp":"/mcp"))}><Copy size={15}/> Copy MCP server URL</button>
+   <div className="form-note"><b>Try asking:</b><br/>{buyer?'“Show my recent QuickCart orders” or “Find products in the marketplace”.':'“Show my store profile”, “List my products”, “Show my latest orders” or “Summarise my sales for the last 30 days”.'}</div>
+  </div>
+  <div style={{display:"grid",gap:7}}>
+   <b>What this connection can do today</b>
+   <div className="muted" style={{fontSize:13,lineHeight:1.6}}>{buyer?"• Read your buyer profile and order history (private delivery/contact details are excluded).\n• Search active marketplace products.":"• Read your store profile.\n• Search products and check prices, stock and active status.\n• View recent orders without customer contact or delivery-address details.\n• Summarise order volume and paid revenue."}</div>
+   <div className="form-note"><b>Read-only access:</b> {buyer?"It cannot place orders, make payments, send messages or change your account.":"It cannot create or update orders, change products or stock, message customers, or alter payments."} Tokens expire after 90 days, are limited to three active tokens, and can be revoked here at any time.</div>
+  </div>
   <form className="stack" onSubmit={create}><label className="qc-field"><span>Connection name</span><input value={name} maxLength={60} onChange={e=>setName(e.target.value)} placeholder="My AI assistant"/></label><button className="primary-button" disabled={busy}><Plus size={16}/>{busy?"Creating…":"Generate access token"}</button></form>
   {created&&<div className="form-success" style={{display:"grid",gap:9}}><b>Your new token — shown once</b><code style={{overflowWrap:"anywhere",userSelect:"all"}}>{created.token}</code><button type="button" className="ghost-button" onClick={()=>copy(created.token)}><Copy size={15}/> Copy token</button><small>Save this in your MCP client's secure credentials. Do not share it or paste it into public code.</small></div>}
   {error&&<div className="form-error" role="alert">{error}</div>}{notice&&<div className="form-note" role="status">{notice}</div>}
