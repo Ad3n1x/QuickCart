@@ -4,9 +4,9 @@ QuickCart Connect exposes a seller's own QuickCart store to compatible AI client
 
 ## Endpoint
 
-`POST https://adverse-api-7yim.onrender.com/mcp`
+`https://<quickcart-render-api-host>/mcp`
 
-The endpoint is mounted on the existing QuickCart API service. Use the actual production API base URL configured for QuickCart if it differs from the URL above.
+Replace the placeholder with the HTTPS URL of the existing QuickCart backend service on Render. QuickCart Connect is mounted on that backend; it is not a separate service.
 
 ## Authentication
 
