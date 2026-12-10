@@ -13,6 +13,7 @@ import { registerBusinessOsRoutes } from "../server/src/routes/business-os.js";
 import { registerAdminRoutes } from "../server/src/routes/admin.js";
 import { registerAccountPasswordRecoveryRoutes } from "../server/src/routes/account-password-recovery.js";
 import { registerQuickCartMcp } from "../server/src/mcp/quickcart-connect.js";
+import { registerQuickCartBuyerMcp } from "../server/src/mcp/quickcart-buyer-mcp.js";
 import { createDatabaseConnection } from "../server/src/config/database.js";
 import { createAuthServices } from "../server/src/middleware/auth.js";
 import { createOtp,emailPattern,now,slugify } from "../server/src/utils/identity.js";
@@ -33,11 +34,11 @@ app.use((req,res,next)=>{
   res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options','DENY');
   res.setHeader('Content-Security-Policy',"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");
-  if(req.path.startsWith('/api/') || req.path==='/mcp') res.setHeader('Cache-Control','no-store');
+  if(req.path.startsWith('/api/') || (req.path==='/mcp' || req.path==='/buyer-mcp')) res.setHeader('Cache-Control','no-store');
   if(req.secure||req.headers['x-forwarded-proto']==='https') res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
   next();
 });
-app.use((req,res,next)=>{if((req.path.startsWith('/api/') || req.path==='/mcp') && process.env.NODE_ENV==='production' && req.headers['x-forwarded-proto']!=='https')return res.status(400).json({error:'HTTPS is required.',code:'HTTPS_REQUIRED'});next();});
+app.use((req,res,next)=>{if((req.path.startsWith('/api/') || (req.path==='/mcp' || req.path==='/buyer-mcp')) && process.env.NODE_ENV==='production' && req.headers['x-forwarded-proto']!=='https')return res.status(400).json({error:'HTTPS is required.',code:'HTTPS_REQUIRED'});next();});
 app.use(cors({ origin: (origin, callback) => { if (isAllowedOrigin(origin)) return callback(null, true); callback(new Error('Origin not allowed by CORS.')); } }));
 app.use(express.json({ limit: '8mb' }));
 
@@ -91,5 +92,6 @@ registerOrderRoutes(app, routeDependencies);
 registerBusinessOsRoutes(app, routeDependencies);
 registerAdminRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminTokenFor, adminEmail, adminPasswordHash, bcrypt, randomBytes, sendAdminPasswordResetEmail, frontendUrl });
 registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, randomBytes });
+registerQuickCartBuyerMcp(app, { db, customerAuth, randomUUID, randomBytes });
 
 export default app;
