@@ -25,7 +25,7 @@ export default function QuickCartConnect({audience="seller",store}){
     <li>Generate a token below and copy it immediately.</li>
     <li>Open your AI client's <b>MCP / Connectors</b> settings and choose <b>Add custom server</b> (wording varies by client).</li>
     <li>Choose <b>Streamable HTTP</b> transport and paste the Server URL shown above.</li>
-    <li>Set authentication to <b>Bearer token</b> or add an HTTP header named <code>Authorization</code> with value <code>Bearer YOUR_TOKEN</code>.</li>
+    <li>Set authentication to <b>Bearer token</b> or paste the token into an API-key field. If your client asks for a header, use <code>Authorization: Bearer YOUR_TOKEN</code> or <code>x-api-key: YOUR_TOKEN</code>.</li>
     <li>Save the connection, approve the requested tools, then ask the assistant to test the connection.</li>
    </ol>
    <button type="button" className="ghost-button" onClick={()=>copy(SERVER_URL+(buyer?"/buyer-mcp":"/mcp"))}><Copy size={15}/> Copy MCP server URL</button>
