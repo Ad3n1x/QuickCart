@@ -85,7 +85,8 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
   const authenticateMcpToken = async (req, res, next) => {
     try {
       const authorization = String(req.headers.authorization || "");
-      const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+      const bearerMatch = authorization.match(/^Bearer\\s+(.+)$/i);
+      const token = (bearerMatch?.[1] || String(req.headers["x-api-key"] || "")).trim();
       if (!token.startsWith("qc_mcp_")) {
         res.setHeader("WWW-Authenticate", 'Bearer realm="QuickCart Connect"');
         return res.status(401).json({ error: "A QuickCart Connect access token is required.", code: "MCP_AUTH_REQUIRED" });
@@ -365,6 +366,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
           cancelled: []
         };
         if (current.status === status) return textResult({ updated: true, replayed: true, status });
+        if (status === "cancelled" && current.paymentStatus === "paid") throw new Error("This order has already been paid. Do not cancel it through MCP; use the approved refund workflow.");
         if (!transitions[current.status]?.includes(status)) throw new Error("That order status transition is not allowed.");
         const updated = await orders.updateOne({ id: orderId, storeId, status: current.status }, { $set: { status, updatedAt: new Date().toISOString() } });
         if (!updated.modifiedCount) throw new Error("Order changed concurrently. Refresh and try again.");
@@ -480,6 +482,26 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
         return textResult({ updated: true, invoiceId, status });
       }
     );
+
+    server.registerTool("quickcart_list_discounts",{title:"List discount codes",description:"List discount codes for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const discounts=await database.collection("discounts").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:discounts.length,discounts});});
+
+    server.registerTool("quickcart_delete_discount",{title:"Delete discount code",description:"Delete a discount code belonging to this store. Requires explicit confirmation.",inputSchema:z.object({discountId:z.string().min(1),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({discountId,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const deleted=await database.collection("discounts").deleteOne({id:discountId,storeId});if(!deleted.deletedCount)throw new Error("Discount not found.");return textResult({deleted:true,discountId});});
+
+    server.registerTool("quickcart_list_suppliers",{title:"List suppliers",description:"List suppliers for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const suppliers=await database.collection("businessSuppliers").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:suppliers.length,suppliers});});
+
+    server.registerTool("quickcart_create_supplier",{title:"Create supplier",description:"Add a supplier to this seller store.",inputSchema:z.object({name:z.string().trim().min(1).max(120),phone:z.string().max(40).optional().default(""),email:z.string().email().optional(),notes:z.string().max(1000).optional().default(""),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({name,phone,email,notes,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const supplier={id:randomUUID(),storeId,name,phone,email:email||"",notes,active:true,createdAt:new Date().toISOString(),createdBy:userId};await database.collection("businessSuppliers").insertOne(supplier);return textResult({created:true,supplier});});
+
+    server.registerTool("quickcart_adjust_stock",{title:"Adjust stock",description:"Adjust product stock and write an inventory movement record. Negative adjustments cannot exceed available stock.",inputSchema:z.object({productId:z.string().min(1),quantity:z.number().int().refine(v=>v!==0),reason:z.string().trim().min(1).max(160),reference:z.string().max(120).optional().default(""),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({productId,quantity,reason,reference,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const filter={id:productId,storeId,...(quantity<0?{stock:{$gte:Math.abs(quantity)}}:{})};const changed=await database.collection("products").updateOne(filter,{$inc:{stock:quantity}});if(!changed.modifiedCount)throw new Error("Product not found or insufficient stock.");const movement={id:randomUUID(),storeId,productId,quantity,reason,reference,createdBy:userId,createdAt:new Date().toISOString()};await database.collection("stockMovements").insertOne(movement);return textResult({updated:true,movement});});
+
+    server.registerTool("quickcart_list_stock_movements",{title:"List stock movements",description:"Read inventory adjustments for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const movements=await database.collection("stockMovements").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:movements.length,movements});});
+
+    server.registerTool("quickcart_list_purchase_orders",{title:"List purchase orders",description:"Read purchase orders for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const purchaseOrders=await database.collection("purchaseOrders").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:purchaseOrders.length,purchaseOrders});});
+
+    server.registerTool("quickcart_list_deliveries",{title:"List deliveries",description:"Read delivery assignments for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const deliveries=await database.collection("deliveries").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:deliveries.length,deliveries});});
+
+    server.registerTool("quickcart_list_referrals",{title:"List referral codes",description:"List referral codes for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const referrals=await database.collection("referralCodes").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:referrals.length,referrals});});
+
+    server.registerTool("quickcart_create_referral",{title:"Create referral code",description:"Create a referral code for this store. Discount percentage is capped at 30 percent.",inputSchema:z.object({code:z.string().trim().min(4).max(32).regex(/^[A-Za-z0-9_-]+$/),discountPercent:z.number().min(0).max(30).optional().default(0),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({code,discountPercent,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const normalized=code.toUpperCase();if(await database.collection("referralCodes").findOne({storeId,code:normalized}))throw new Error("Referral code already exists.");const referral={id:randomUUID(),storeId,code:normalized,discountPercent,active:true,uses:0,createdAt:new Date().toISOString(),createdBy:userId};await database.collection("referralCodes").insertOne(referral);return textResult({created:true,referral});});
 
     return server;
   }, { responseMode: "json" });
