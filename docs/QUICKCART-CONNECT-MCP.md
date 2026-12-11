@@ -36,7 +36,7 @@ List token metadata with `GET /api/integrations/mcp-tokens` and revoke a token w
 3. Add a server named **QuickCart**.
 4. Select **Streamable HTTP** as the transport.
 5. Enter the production server URL below.
-6. Configure HTTP Bearer authentication. If the client asks for a header, use the name `Authorization` and the value `Bearer YOUR_QC_MCP_TOKEN`.
+6. Configure Bearer authentication or paste the token into the client's API-key field. If the client asks for a header, use either `Authorization: Bearer YOUR_QC_MCP_TOKEN` or `x-api-key: YOUR_QC_MCP_TOKEN`.
 7. Save the connection and enable/approve the QuickCart tools in that client.
 8. Test with: “Show my QuickCart store profile” or “List my store products”.
 
@@ -46,7 +46,7 @@ The exact settings screen differs between MCP clients. Do not paste the token in
 
 - **Server URL:** `https://quickcart-api-f7x7.onrender.com/mcp`
 - **Transport:** Streamable HTTP
-- **Authentication:** HTTP Bearer token
+- **Authentication:** API key or HTTP Bearer token (`Authorization` or `x-api-key` header)
 - **Token:** the one-time `qc_mcp_...` token returned by the token-creation endpoint
 
 ## Available seller tools
