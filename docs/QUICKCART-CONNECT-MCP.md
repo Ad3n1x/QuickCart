@@ -25,7 +25,7 @@ Content-Type: application/json
 {"name":"My AI assistant","storeId":"<your-store-id>"}
 ```
 
-The returned access token is restricted to the selected store and the `quickcart:read` scope. It expires after 90 days. Up to three active tokens are allowed per store. Never paste a token into a public prompt, issue, repository, screenshot or shared configuration.
+The returned access token is restricted to the selected store and receives `quickcart:read` and `quickcart:write` scopes. All write tools require an explicit `confirm: true` argument. The token never grants access to another seller's store. It expires after 90 days. Up to three active tokens are allowed per store. Never paste a token into a public prompt, issue, repository, screenshot or shared configuration.
 
 List token metadata with `GET /api/integrations/mcp-tokens` and revoke a token with `DELETE /api/integrations/mcp-tokens/:id`. These management routes require the seller's normal session token. The stored token is hashed; the original secret cannot be retrieved after creation.
 
@@ -36,7 +36,7 @@ List token metadata with `GET /api/integrations/mcp-tokens` and revoke a token w
 3. Add a server named **QuickCart**.
 4. Select **Streamable HTTP** as the transport.
 5. Enter the production server URL below.
-6. Configure HTTP Bearer authentication. If the client asks for a header, use the name `Authorization` and the value `Bearer YOUR_QC_MCP_TOKEN`.
+6. Configure Bearer authentication or paste the token into the client's API-key field. If the client asks for a header, use either `Authorization: Bearer YOUR_QC_MCP_TOKEN` or `x-api-key: YOUR_QC_MCP_TOKEN`.
 7. Save the connection and enable/approve the QuickCart tools in that client.
 8. Test with: “Show my QuickCart store profile” or “List my store products”.
 
@@ -46,10 +46,10 @@ The exact settings screen differs between MCP clients. Do not paste the token in
 
 - **Server URL:** `https://quickcart-api-f7x7.onrender.com/mcp`
 - **Transport:** Streamable HTTP
-- **Authentication:** HTTP Bearer token
+- **Authentication:** API key or HTTP Bearer token (`Authorization` or `x-api-key` header)
 - **Token:** the one-time `qc_mcp_...` token returned by the token-creation endpoint
 
-## Available read-only tools
+## Available seller tools
 
 | Tool | Purpose |
 | --- | --- |
@@ -57,8 +57,22 @@ The exact settings screen differs between MCP clients. Do not paste the token in
 | `quickcart_list_products` | Search the selected store's catalogue and stock |
 | `quickcart_list_orders` | Read recent orders without customer contact or address details |
 | `quickcart_sales_summary` | Summarise order volume and paid revenue for 1–365 days |
+| `quickcart_get_order_details` | Read an individual order with fulfilment contact details, excluding payment secrets |
+| `quickcart_update_store` | Update allowed store profile and delivery settings |
+| `quickcart_create_product`, `quickcart_update_product`, `quickcart_delete_product` | Manage the store catalogue |
+| `quickcart_adjust_stock`, `quickcart_list_stock_movements` | Adjust and audit inventory |
+| `quickcart_create_discount`, `quickcart_list_discounts`, `quickcart_delete_discount` | Manage discount codes |
+| `quickcart_update_order_status` | Move orders through allowed fulfilment states; paid orders cannot be cancelled through MCP |
+| `quickcart_list_customers` | List customer records for this store |
+| `quickcart_list_business_finance`, `quickcart_list_expenses`, `quickcart_record_expense` | Read cashflow and manage expenses |
+| `quickcart_list_invoices`, `quickcart_create_invoice`, `quickcart_update_invoice_status` | Manage invoice records; no payment is collected |
+| `quickcart_list_suppliers`, `quickcart_create_supplier` | Manage supplier directory |
+| `quickcart_list_purchase_orders` | Read purchase orders |
+| `quickcart_list_deliveries` | Read delivery assignments |
+| `quickcart_list_referrals`, `quickcart_create_referral` | Manage referral codes |
+| `quickcart_list_recommendations` | Read explainable business recommendations |
 
-All database reads are scoped to the store bound to the access token. The initial release is read-only: it cannot create orders, change stock, edit products, send messages or alter payments.
+All database reads are scoped to the store bound to the access token. Write operations require a `confirm: true` argument and enforce store ownership. Destructive operations are marked in MCP tool annotations. Customer messaging, payment initiation, refunds, account credential changes and store deletion are intentionally excluded.
 
 ## Deployment
 
