@@ -36,7 +36,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       const record = {
         id: randomUUID(), userId: req.user.sub, storeId: store.id,
         name: String(req.body?.name || "QuickCart Connect").trim().slice(0, 60) || "QuickCart Connect",
-        tokenHash: tokenHash(token), scopes: ["quickcart:read"],
+        tokenHash: tokenHash(token), scopes: ["quickcart:read", "quickcart:write"],
         createdAt: createdAt.toISOString(), expiresAt
       };
       await tokens.insertOne(record);
@@ -215,6 +215,269 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
         ]).toArray();
         const summary = rows[0] || { orderCount: 0, paidOrderCount: 0, paidRevenue: 0, pendingPaymentCount: 0 };
         return textResult({ storeName, currency: "NGN", periodDays, since, ...summary });
+      }
+    );
+
+
+    const canWrite = authInfo?.scopes?.includes("quickcart:write") === true;
+    const requireWrite = () => {
+      if (!canWrite) throw new Error("This connection is read-only. Create a new QuickCart Connect token with write access.");
+    };
+
+    server.registerTool(
+      "quickcart_update_store",
+      {
+        title: "Update store settings",
+        description: "Update allowed settings on the authenticated seller's store. Never changes ownership, account credentials or payment-provider secrets.",
+        inputSchema: z.object({
+          storeName: z.string().trim().min(1).max(100).optional(),
+          tagline: z.string().max(240).optional(),
+          vendorPhone: z.string().max(40).optional(),
+          deliveryFee: z.number().min(0).optional(),
+          deliveryEnabled: z.boolean().optional(),
+          primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+          confirm: z.boolean().describe("Must be true to apply this store change")
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+      },
+      async ({ confirm, ...patch }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required. Set confirm=true to apply store changes.");
+        const allowed = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+        if (!Object.keys(allowed).length) throw new Error("Provide at least one store setting to update.");
+        const database = await db();
+        const result = await database.collection("stores").findOneAndUpdate(
+          { id: storeId, userId },
+          { $set: allowed },
+          { returnDocument: "after", projection: { _id: 0, id: 1, storeName: 1, slug: 1, tagline: 1, vendorPhone: 1, deliveryFee: 1, deliveryEnabled: 1, primaryColor: 1 } }
+        );
+        const store = result?.value || result;
+        if (!store) throw new Error("Store not found.");
+        return textResult({ updated: true, store });
+      }
+    );
+
+    server.registerTool(
+      "quickcart_create_product",
+      {
+        title: "Create a product",
+        description: "Add a product to the authenticated seller's catalogue.",
+        inputSchema: z.object({
+          name: z.string().trim().min(1).max(120),
+          price: z.number().min(0),
+          stock: z.number().int().min(0).optional().default(0),
+          description: z.string().max(2000).optional().default(""),
+          category: z.string().max(80).optional(),
+          imageUrl: z.string().url().max(2000).optional(),
+          confirm: z.boolean().describe("Must be true to create the product")
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+      },
+      async ({ confirm, ...input }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required. Set confirm=true to create this product.");
+        const database = await db();
+        const product = { id: randomUUID(), storeId, name: input.name, price: input.price, stock: input.stock, description: input.description, category: input.category || "General", imageUrl: input.imageUrl || "", imageUrls: input.imageUrl ? [input.imageUrl] : [], variants: [], active: true, createdAt: new Date().toISOString() };
+        await database.collection("products").insertOne(product);
+        return textResult({ created: true, product });
+      }
+    );
+
+    server.registerTool(
+      "quickcart_update_product",
+      {
+        title: "Update a product",
+        description: "Update the name, price, stock, description, category or active status of a product belonging to the authenticated seller.",
+        inputSchema: z.object({
+          productId: z.string().min(1),
+          name: z.string().trim().min(1).max(120).optional(),
+          price: z.number().min(0).optional(),
+          stock: z.number().int().min(0).optional(),
+          description: z.string().max(2000).optional(),
+          category: z.string().max(80).optional(),
+          active: z.boolean().optional(),
+          confirm: z.boolean().describe("Must be true to apply the product update")
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+      },
+      async ({ productId, confirm, ...patch }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required. Set confirm=true to update this product.");
+        const updates = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+        if (!Object.keys(updates).length) throw new Error("Provide at least one product field to update.");
+        const database = await db();
+        const result = await database.collection("products").findOneAndUpdate(
+          { id: productId, storeId },
+          { $set: updates },
+          { returnDocument: "after", projection: { _id: 0 } }
+        );
+        const product = result?.value || result;
+        if (!product) throw new Error("Product not found in this store.");
+        return textResult({ updated: true, product });
+      }
+    );
+
+    server.registerTool(
+      "quickcart_delete_product",
+      {
+        title: "Delete a product",
+        description: "Permanently delete a product from the authenticated seller's catalogue. Requires explicit confirmation.",
+        inputSchema: z.object({ productId: z.string().min(1), confirm: z.boolean() }),
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
+      },
+      async ({ productId, confirm }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Deletion blocked. Set confirm=true only after the seller explicitly approves.");
+        const database = await db();
+        const deleted = await database.collection("products").deleteOne({ id: productId, storeId });
+        if (!deleted.deletedCount) throw new Error("Product not found in this store.");
+        return textResult({ deleted: true, productId });
+      }
+    );
+
+    server.registerTool(
+      "quickcart_update_order_status",
+      {
+        title: "Update order status",
+        description: "Move one of the authenticated seller's orders through QuickCart's allowed fulfilment transitions. Cancellation requires explicit confirmation.",
+        inputSchema: z.object({
+          orderId: z.string().min(1),
+          status: z.enum(["confirmed", "processing", "ready", "picked_up", "shipped", "delivered", "cancelled"]),
+          confirm: z.boolean().describe("Must be true before applying an order status change")
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
+      },
+      async ({ orderId, status, confirm }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required. Set confirm=true after the seller approves this status change.");
+        const database = await db();
+        const orders = database.collection("orders");
+        const current = await orders.findOne({ id: orderId, storeId });
+        if (!current) throw new Error("Order not found in this store.");
+        const transitions = {
+          new: ["confirmed", "cancelled"],
+          confirmed: ["processing", "cancelled"],
+          processing: current.fulfillment === "delivery" ? ["shipped", "cancelled"] : ["ready", "cancelled"],
+          ready: current.fulfillment === "delivery" ? ["cancelled"] : ["picked_up", "cancelled"],
+          shipped: ["delivered"],
+          delivered: [],
+          picked_up: [],
+          cancelled: []
+        };
+        if (current.status === status) return textResult({ updated: true, replayed: true, status });
+        if (!transitions[current.status]?.includes(status)) throw new Error("That order status transition is not allowed.");
+        const updated = await orders.updateOne({ id: orderId, storeId, status: current.status }, { $set: { status, updatedAt: new Date().toISOString() } });
+        if (!updated.modifiedCount) throw new Error("Order changed concurrently. Refresh and try again.");
+        if (status === "cancelled") {
+          for (const item of current.items || []) {
+            if (item.id) await database.collection("products").updateOne({ id: item.id, storeId }, { $inc: { stock: Math.max(0, Number(item.quantity) || 0) } });
+          }
+          await database.collection("deliveries").deleteMany({ storeId, orderId });
+        }
+        return textResult({ updated: true, orderId, previousStatus: current.status, status });
+      }
+    );
+
+    server.registerTool(
+      "quickcart_create_discount",
+      {
+        title: "Create a discount",
+        description: "Create a percentage or fixed-amount discount code for the authenticated seller's store.",
+        inputSchema: z.object({
+          code: z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/),
+          type: z.enum(["percent", "fixed"]),
+          value: z.number().positive(),
+          expiresAt: z.string().datetime().optional(),
+          confirm: z.boolean()
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+      },
+      async ({ code, type, value, expiresAt, confirm }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required. Set confirm=true to create the discount.");
+        if (type === "percent" && value > 100) throw new Error("Percentage discounts cannot exceed 100.");
+        const database = await db();
+        const normalized = code.toUpperCase();
+        if (await database.collection("discounts").findOne({ storeId, code: normalized })) throw new Error("That discount code already exists.");
+        const discount = { id: randomUUID(), storeId, code: normalized, type, value, expiresAt: expiresAt || null, active: true, createdAt: new Date().toISOString() };
+        await database.collection("discounts").insertOne(discount);
+        return textResult({ created: true, discount });
+      }
+    );
+
+    server.registerTool(
+      "quickcart_list_customers",
+      {
+        title: "List store customers",
+        description: "Read customers who have interacted with the authenticated seller's store. Returns only the store's own customer records and limits results.",
+        inputSchema: z.object({ limit: z.number().int().min(1).max(100).optional().default(30) }),
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+      },
+      async ({ limit }) => {
+        const database = await db();
+        const customers = await database.collection("customers").find({ storeId }, { projection: { _id: 0, id: 1, name: 1, email: 1, phone: 1, address: 1, createdAt: 1, updatedAt: 1 } }).sort({ updatedAt: -1 }).limit(limit).toArray();
+        return textResult({ count: customers.length, customers });
+      }
+    );
+
+    server.registerTool(
+      "quickcart_list_business_finance",
+      {
+        title: "Read business finance",
+        description: "Read the authenticated seller's expenses, invoices and cashflow summary. Payment totals are sourced from paid orders and paid invoices.",
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+      },
+      async () => {
+        const database = await db();
+        const [expenses, invoices, orders] = await Promise.all([
+          database.collection("businessExpenses").find({ storeId }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(100).toArray(),
+          database.collection("businessInvoices").find({ storeId }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(100).toArray(),
+          database.collection("orders").find({ storeId, paymentStatus: "paid" }, { projection: { _id: 0, total: 1 } }).limit(5000).toArray()
+        ]);
+        const received = orders.reduce((sum, order) => sum + Number(order.total || 0), 0);
+        const spent = expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+        const paidInvoices = invoices.filter(invoice => invoice.status === "paid").reduce((sum, invoice) => sum + Number(invoice.amount || 0), 0);
+        return textResult({ currency: "NGN", received, paidInvoices, expenses: spent, netCashflow: received + paidInvoices - spent, expensesList: expenses, invoices });
+      }
+    );
+
+    server.registerTool(
+      "quickcart_record_expense",
+      {
+        title: "Record a business expense",
+        description: "Add an expense record to the authenticated seller's business ledger.",
+        inputSchema: z.object({ amount: z.number().positive(), category: z.string().trim().min(1).max(80), description: z.string().max(500).optional().default(""), confirm: z.boolean() }),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+      },
+      async ({ amount, category, description, confirm }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required. Set confirm=true to record the expense.");
+        const database = await db();
+        const expense = { id: randomUUID(), storeId, amount: Math.round(amount * 100) / 100, currency: "NGN", category, description, spentAt: new Date().toISOString(), createdAt: new Date().toISOString(), createdBy: userId };
+        await database.collection("businessExpenses").insertOne(expense);
+        return textResult({ created: true, expense });
+      }
+    );
+
+    server.registerTool(
+      "quickcart_update_invoice_status",
+      {
+        title: "Update invoice status",
+        description: "Update an invoice belonging to the authenticated seller. Paid invoices cannot be reverted and voided invoices cannot be changed.",
+        inputSchema: z.object({ invoiceId: z.string().min(1), status: z.enum(["issued", "paid", "void", "overdue"]), confirm: z.boolean() }),
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
+      },
+      async ({ invoiceId, status, confirm }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required. Set confirm=true after the seller approves the invoice change.");
+        const database = await db();
+        const invoices = database.collection("businessInvoices");
+        const current = await invoices.findOne({ id: invoiceId, storeId });
+        if (!current) throw new Error("Invoice not found.");
+        if (current.status === "void" || (current.status === "paid" && status !== "paid")) throw new Error("This invoice cannot be changed from its current status.");
+        const update = await invoices.updateOne({ id: invoiceId, storeId, status: current.status }, { $set: { status, updatedAt: new Date().toISOString(), ...(status === "paid" ? { paidAt: new Date().toISOString() } : {}), updatedBy: userId } });
+        if (!update.modifiedCount && current.status !== status) throw new Error("Invoice changed concurrently. Refresh and try again.");
+        return textResult({ updated: true, invoiceId, status });
       }
     );
 
