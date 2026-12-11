@@ -85,7 +85,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
   const authenticateMcpToken = async (req, res, next) => {
     try {
       const authorization = String(req.headers.authorization || "");
-      const bearerMatch = authorization.match(/^Bearer\\s+(.+)$/i);
+      const bearerMatch = authorization.match(/^Bearer\s+(.+)$/i);
       const token = (bearerMatch?.[1] || String(req.headers["x-api-key"] || "")).trim();
       if (!token.startsWith("qc_mcp_")) {
         res.setHeader("WWW-Authenticate", 'Bearer realm="QuickCart Connect"');
