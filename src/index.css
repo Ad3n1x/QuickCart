@@ -40,3 +40,44 @@ body {
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Dedicated showcase layout: generous spacing on desktop, intentional stacking on phones. */
+.story-demo-page { overflow-x: clip; }
+.story-demo-page * { box-sizing: border-box; }
+.story-demo-page main > section { scroll-margin-top: 82px; }
+.story-demo-page .story-demo-hero-grid { width: min(100%, 1440px); }
+.story-demo-page .story-demo-hero-preview { min-width: 0; }
+.story-demo-page .story-demo-preview-layout { min-width: 0; }
+.story-demo-page .story-demo-preview-layout > * { min-width: 0; }
+.story-demo-page .story-demo-nav { flex-wrap: wrap; }
+.story-demo-page button, .story-demo-page a { -webkit-tap-highlight-color: transparent; }
+.story-demo-page button { min-height: 42px; }
+.story-demo-page input, .story-demo-page select { max-width: 100%; }
+@media (min-width: 1500px) {
+  .story-demo-page .story-demo-hero-grid { gap: 72px !important; }
+}
+@media (max-width: 900px) {
+  .story-demo-page .story-demo-hero-grid { grid-template-columns: minmax(0,1fr) !important; gap: 34px !important; }
+  .story-demo-page .story-demo-hero-preview { max-width: 720px; width: 100%; margin-inline: auto; }
+}
+@media (max-width: 640px) {
+  .story-demo-page .story-demo-nav { gap: 8px !important; justify-content: flex-end; }
+  .story-demo-page .story-demo-nav a { display: none; }
+  .story-demo-page .story-demo-nav button { padding: 10px 12px !important; font-size: 12px; }
+  .story-demo-page .story-demo-hero-grid { padding-inline: 20px !important; }
+  .story-demo-page main > section:first-child { padding-top: 48px !important; padding-bottom: 48px !important; }
+  .story-demo-page main > section:first-child h1 { font-size: clamp(42px, 12vw, 62px) !important; line-height: 1.02 !important; letter-spacing: -2.6px !important; }
+  .story-demo-page main > section:first-child p { font-size: 15px !important; line-height: 1.7 !important; }
+  .story-demo-page .story-demo-hero-preview { padding: 15px !important; border-radius: 15px !important; }
+  .story-demo-page .story-demo-preview-layout { grid-template-columns: minmax(0,1fr) !important; gap: 12px !important; }
+  .story-demo-page .story-demo-preview-layout > aside { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; border-right: 0 !important; border-bottom: 1px solid #2b4035; padding: 0 0 10px !important; }
+  .story-demo-page .story-demo-preview-layout > aside > div { text-align: center; font-size: 9px !important; }
+  .story-demo-page #experience, .story-demo-page #capabilities { padding-top: 54px !important; padding-bottom: 54px !important; }
+  .story-demo-page #experience > div, .story-demo-page #capabilities > div, .story-demo-page #mcp > div { padding-inline: 20px !important; }
+  .story-demo-page #mcp { padding: 56px 0 !important; }
+  .story-demo-page #experience h2, .story-demo-page #capabilities h2, .story-demo-page #mcp h2 { letter-spacing: -1.5px !important; }
+  .story-demo-page #experience > div > div[style*="grid-template-columns"] { grid-template-columns: minmax(0,1fr) !important; }
+  .story-demo-page #experience article { min-width: 0; }
+  .story-demo-page #mcp pre { font-size: 10px !important; }
+}
