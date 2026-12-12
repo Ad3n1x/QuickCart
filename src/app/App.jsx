@@ -66,8 +66,22 @@ export default function App(){
    const storeData=publicData?.store||publicData?.storefront||{};
    const storeName=String(storeData.storeName||storeData.name||route.slug?.replace(/-/g," ")||"").trim();
    const storeDescription=String(storeData.description||storeData.tagline||("Browse products and contact "+storeName+" through its QuickCart online storefront.")).trim().slice(0,160);
-   const title=isHome?"QuickCart by AD3N1X — Independent Nigerian commerce platform":isMarketplace?"QuickCart Marketplace by AD3N1X — Nigerian stores and products":isStore?storeName+" — Online Store | QuickCart by AD3N1X":"QuickCart by AD3N1X";
-   const description=isHome?"QuickCart by AD3N1X is an independent Nigerian commerce platform created by AD3N1X for small businesses and shoppers. It is separate from the website quickcart.ng.":isMarketplace?"Discover products from independent Nigerian businesses on QuickCart by AD3N1X. Browse seller storefronts, compare products, create orders and continue checkout with sellers on WhatsApp.":isStore?storeDescription:"";
+   const sellerPageNames={dashboard:"Overview",products:"Products",orders:"Orders",customers:"Customers",business:"Business OS",analytics:"Analytics",discounts:"Discounts",receipts:"Receipt Scanner",settings:"Store Settings",premium:"Plans & Features"};
+   const internalPage=route.type==="admin"?{title:"QC Admin | QuickCart by AD3N1X",description:"Private QuickCart administrator console for platform operations, account oversight, diagnostics and developer tools."}
+     :route.type==="admin-login"?{title:"QC Admin Sign In | QuickCart by AD3N1X",description:"Sign in to the private QuickCart administrator console."}
+     :route.type==="admin-forgot-password"?{title:"QC Admin Password Recovery | QuickCart by AD3N1X",description:"Recover access to the private QuickCart administrator console."}
+     :route.type==="admin-reset-password"?{title:"Reset QC Admin Password | QuickCart by AD3N1X",description:"Set a new password for the private QuickCart administrator account."}
+     :route.type==="app"?{title:(sellerPageNames[route.view]||"Seller Workspace")+" | QuickCart by AD3N1X",description:"QuickCart seller workspace: "+(sellerPageNames[route.view]||"manage your business")+". Private account area for managing your store."}
+     :route.type==="auth"?{title:(route.mode==="signup"?"Create Seller Account":"Seller Sign In")+" | QuickCart by AD3N1X",description:route.mode==="signup"?"Create a QuickCart seller account and set up your online storefront.":"Sign in to manage your QuickCart store, products and orders."}
+     :route.type==="marketplace-auth"?{title:(route.mode==="signup"?"Create Buyer Account":"Buyer Sign In")+" | QuickCart Marketplace",description:route.mode==="signup"?"Create a QuickCart buyer account to manage your shopping activity.":"Sign in to your QuickCart buyer account."}
+     :route.type==="store-auth"?{title:(route.mode==="signup"?"Create Account":"Sign In")+" | "+(storeName||"Store")+" | QuickCart",description:"Sign in or create a buyer account for the "+(storeName||"")+" QuickCart storefront."}
+     :route.type==="account-recovery"?{title:(route.mode==="forgot"?"Password Recovery":"Reset Password")+" | QuickCart",description:"Recover access to your QuickCart account."}
+     :route.type==="demo-hub"?{title:"QuickCart Product Demo | QuickCart by AD3N1X",description:"Explore the QuickCart product demonstration."}
+     :route.type==="seller-demo"?{title:"QuickCart Seller Demo | QuickCart by AD3N1X",description:"Explore the QuickCart seller workspace demonstration."}
+     :route.type==="marketplace-demo"?{title:"QuickCart Marketplace Demo | QuickCart by AD3N1X",description:"Explore a demonstration of the QuickCart marketplace."}
+     :null;
+   const title=isHome?"QuickCart by AD3N1X — Independent Nigerian commerce platform":isMarketplace?"QuickCart Marketplace by AD3N1X — Nigerian stores and products":isStore?storeName+" — Online Store | QuickCart by AD3N1X":internalPage?.title||"QuickCart by AD3N1X";
+   const description=isHome?"QuickCart by AD3N1X is an independent Nigerian commerce platform created by AD3N1X for small businesses and shoppers. It is separate from the website quickcart.ng.":isMarketplace?"Discover products from independent Nigerian businesses on QuickCart by AD3N1X. Browse seller storefronts, compare products, create orders and continue checkout with sellers on WhatsApp.":isStore?storeDescription:internalPage?.description||"QuickCart by AD3N1X.";
    // GitHub Pages is both the canonical website and the live application host.
    const canonical=isHome?origin+"/":isMarketplace?origin+"/marketplace/":isStore?origin+"/store/"+encodeURIComponent(route.slug)+"/":"";
    document.title=title;
