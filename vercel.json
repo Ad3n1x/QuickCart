@@ -29,10 +29,6 @@
         {
           "key": "X-Frame-Options",
           "value": "DENY"
-        },
-        {
-          "key": "Access-Control-Allow-Origin",
-          "value": "https://quick-cart-ad3n1x.vercel.app"
         }
       ]
     },
