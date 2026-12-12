@@ -415,7 +415,7 @@
 .public-store-page .qc-shop-image-zoom{
   position:absolute;right:9px;bottom:9px;display:inline-flex;align-items:center;gap:5px;
   padding:6px 9px;border-radius:999px;background:rgba(18,32,25,.76);color:#fff;
-  font-size:10px;font-weight:750;opacity:0;transform:translateY(4px);transition:opacity .18s ease,transform .18s ease;
+  font-size:10px;font-weight:750;opacity:1;transform:none;transition:opacity .18s ease,transform .18s ease;
 }
 .public-store-page .qc-shop-image-preview:hover .qc-shop-image-zoom,
 .public-store-page .qc-shop-image-preview:focus-visible .qc-shop-image-zoom{opacity:1;transform:translateY(0)}
