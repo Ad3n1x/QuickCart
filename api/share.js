@@ -43,15 +43,15 @@ function buildPage(path, search, origin, data) {
   const isHome = path === "/" || path === "";
   const privateRoute = /^\/(admin|app|auth)(\/|$)/.test(path) || /^\/marketplace\/auth(\/|$)/.test(path) || (isStore && segments.includes("auth"));
 
-  let title = "QuickCart by AD3N1X — Nigerian business and shopping platform";
-  let description = "Discover independent Nigerian businesses on QuickCart. Explore seller storefronts, products and practical tools for managing orders and connecting with customers.";
+  let title = "QuickCart by AD3N1X — Business and shopping platform";
+  let description = "Discover independent businesses on QuickCart. Explore seller storefronts, products and practical tools for managing orders and connecting with customers through WhatsApp.";
   let image = FALLBACK_IMAGE;
   let type = "website";
   let indexable = !privateRoute;
 
   if (isMarketplace) {
-    title = "QuickCart Marketplace — Discover Nigerian stores and products";
-    description = "Explore products from independent Nigerian sellers. Discover stores, compare products and connect with the businesses behind them through QuickCart.";
+    title = "QuickCart Marketplace — Discover stores and products";
+    description = "Explore products from independent sellers. Discover stores, compare products and connect with the businesses behind them through QuickCart.";
     const marketplaceProducts = data?.marketplace?.products || [];
     const requestedProduct = url.searchParams.get("product") || url.searchParams.get("productId") || url.searchParams.get("item");
     const product = requestedProduct ? marketplaceProducts.find(item => String(item.id) === requestedProduct || String(item._id) === requestedProduct) : null;
@@ -86,7 +86,7 @@ function buildPage(path, search, origin, data) {
     }
   } else if (isHome) {
     title = "QuickCart by AD3N1X — Commerce made practical";
-    description = "An independent commerce platform for Nigerian businesses and shoppers. Create a storefront, publish products, manage orders and connect with customers.";
+    description = "An independent commerce platform for businesses and shoppers everywhere. Create a storefront, publish products, manage orders and connect with customers through WhatsApp.";
   } else {
     const normalized = path.replace(/\/+$/, "");
     const known = {
@@ -138,7 +138,7 @@ function buildPage(path, search, origin, data) {
   }).replace(/</g, "\\u003c") : "";
 
   return `<!doctype html>
-<html lang="en-NG">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -151,7 +151,7 @@ function buildPage(path, search, origin, data) {
 <meta name="application-name" content="QuickCart by AD3N1X">
 <meta property="og:type" content="${type}">
 <meta property="og:site_name" content="QuickCart by AD3N1X">
-<meta property="og:locale" content="en_NG">
+<meta property="og:locale" content="en_US">
 <meta property="og:title" content="${safeTitle}">
 <meta property="og:description" content="${safeDescription}">
 <meta property="og:url" content="${safeCanonical}">
