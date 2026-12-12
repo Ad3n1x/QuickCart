@@ -139,7 +139,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
       const credential = await database.collection("admin_credentials").findOne({ id: "primary-admin", email: String(adminEmail || "").toLowerCase() }, { projection: { _id: 0, id: 1 } });
       if (!credential) return res.status(401).json({ error: "The primary administrator account is unavailable." });
       await database.collection(collection).updateOne({ id: record.id }, { $set: { lastUsedAt: new Date().toISOString() } });
-      req.developerMcp = { id: record.id, adminId: "primary-admin" };
+      req.auth = { token: bearer, clientId: record.id, scopes: ["quickcart:dev:admin"], extra: { adminId: "primary-admin", adminEmail: record.adminEmail } };
       next();
     } catch (error) {
       console.error("Developer MCP authentication failed:", error?.message || error);
@@ -217,7 +217,6 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
     server.registerTool("quickcart_dev_recent_audit_activity", {
       title: "View recent developer audit activity",
       description: "Read recent Developer MCP audit events. No customer content or credentials are included.",
-      inputSchema: undefined,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
     }, async () => {
       const database = await db();
