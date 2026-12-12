@@ -74,6 +74,28 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
     }
   };
 
+  app.post("/api/admin/developer-mcp/qa/run", adminAuth, async (req, res) => {
+    try {
+      if (req.admin?.id !== "primary-admin") return res.status(403).json({ error: "Primary administrator access required." });
+      const database = await db();
+      const run = await dispatchFullQa(database, randomUUID);
+      await audit(database, "developer_mcp_full_qa_dispatched", "success");
+      return res.status(202).json({ started: true, run });
+    } catch (error) {
+      console.error("Developer MCP QA dispatch failed:", error?.message || error);
+      return res.status(503).json({ error: error.message || "Unable to start the full QA workflow." });
+    }
+  });
+
+  app.get("/api/admin/developer-mcp/qa/status", adminAuth, async (req, res) => {
+    try {
+      if (req.admin?.id !== "primary-admin") return res.status(403).json({ error: "Primary administrator access required." });
+      return res.json({ runs: await readFullQaStatus() });
+    } catch (error) {
+      return res.status(503).json({ error: error.message || "Unable to load full QA status." });
+    }
+  });
+
   app.post("/api/admin/developer-mcp/tokens", adminAuth, async (req, res) => {
     try {
       if (req.admin?.id !== "primary-admin" || String(req.admin?.email || "").toLowerCase() !== String(adminEmail || "").toLowerCase()) {
