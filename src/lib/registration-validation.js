@@ -9,7 +9,7 @@ export const registrationPatterns = {
 export function validateRegistration({ name, email, phone, password, confirmPassword }) {
   if (!registrationPatterns.name.test(String(name || '').trim())) return 'Enter a valid full name (2–60 letters).';
   if (!registrationPatterns.email.test(String(email || '').trim().toLowerCase())) return 'Enter a valid email address.';
-  if (!registrationPatterns.phone.test(String(phone || '').replace(/[\s()-]/g, ''))) return 'Enter a valid Nigerian phone number, e.g. 08012345678 or +2348012345678.';
+  if (!registrationPatterns.phone.test(String(phone || '').replace(/[\s()-]/g, ''))) return 'Enter a valid international phone number with its country calling code.';
   if (!registrationPatterns.password.test(String(password || ''))) return 'Use 8–128 characters with uppercase, lowercase, a number and a symbol.';
   if (password !== confirmPassword) return 'Passwords do not match.';
   return '';
