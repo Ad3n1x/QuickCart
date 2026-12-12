@@ -14,7 +14,7 @@ import { DashboardShell, Account, StoreSetup, ProductModal, FeaturePromo, Overvi
 import BusinessOS from "../features/dashboard/BusinessOS.jsx";
 import Marketplace from "../features/marketplace/Marketplace.jsx";
 import {DemoHub,SellerDemo} from "../features/demo/DualDemo.jsx";
-import StoryDemo from "../features/demo/StoryDemo.jsx";
+import StoryExperience from "../features/demo/StoryExperience.jsx";
 import StoryFeaturePage from "../features/demo/StoryFeaturePage.jsx";
 import AdminDashboard from "../features/admin/AdminDashboard.jsx";
 import AdminAuth from "../features/admin/AdminAuth.jsx";
@@ -188,7 +188,7 @@ export default function App(){
    if(route.type==="account-recovery")return <PasswordRecovery accountType={route.accountType} mode={route.mode} onBack={()=>go(route.accountType==="buyer"?"/marketplace/auth/login":"/auth/login")} onHome={goHome}/>;
   if(route.type==="demo-hub")return <><UnsignedHomeLink onClick={goHome}/><DemoHub/></>;
   if(route.type==="story-feature")return <StoryFeaturePage slug={route.slug}/>;
-   if(route.type==="story-demo")return <StoryDemo/>;
+   if(route.type==="story-demo")return <StoryExperience/>;
   if(route.type==="seller-demo")return <><UnsignedHomeLink onClick={goHome}/><SellerDemo/></>;
   if(route.type==="landing")return <Landing onAuth={m=>go("/auth/"+m)} onMarketplace={()=>go("/marketplace")} canInstall={Boolean(install)} onInstall={async()=>{try{await install?.prompt();await install?.userChoice}catch{}setInstall(null)}}/>;
   // Customer credentials must never render seller workspace routes, even for one render before effects run.
