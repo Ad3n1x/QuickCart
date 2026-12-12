@@ -14,6 +14,7 @@ import { registerAdminRoutes } from "../server/src/routes/admin.js";
 import { registerAccountPasswordRecoveryRoutes } from "../server/src/routes/account-password-recovery.js";
 import { registerQuickCartMcp } from "../server/src/mcp/quickcart-connect.js";
 import { registerQuickCartBuyerMcp } from "../server/src/mcp/quickcart-buyer-mcp.js";
+import { registerQuickCartDeveloperMcp } from "../server/src/mcp/quickcart-developer-mcp.js";
 import { createDatabaseConnection } from "../server/src/config/database.js";
 import { GridFSBucket, ObjectId } from "mongodb";
 import { createAuthServices } from "../server/src/middleware/auth.js";
@@ -35,7 +36,7 @@ app.use((req,res,next)=>{
   res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options','DENY');
   res.setHeader('Content-Security-Policy',"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");
-  if(req.path.startsWith('/api/') || (req.path==='/mcp' || req.path==='/buyer-mcp')) res.setHeader('Cache-Control','no-store');
+  if(req.path.startsWith('/api/') || (req.path==='/mcp' || req.path==='/buyer-mcp' || req.path==='/developer-mcp')) res.setHeader('Cache-Control','no-store');
   if(req.secure||req.headers['x-forwarded-proto']==='https') res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
   next();
 });
@@ -125,5 +126,6 @@ registerBusinessOsRoutes(app, routeDependencies);
 registerAdminRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminTokenFor, adminEmail, adminPasswordHash, bcrypt, randomBytes, sendAdminPasswordResetEmail, frontendUrl });
 registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, randomBytes });
 registerQuickCartBuyerMcp(app, { db, customerAuth, randomUUID, randomBytes });
+registerQuickCartDeveloperMcp(app, { db, adminAuth:requireCurrentAdminSession, adminEmail, randomUUID, randomBytes });
 
 export default app;
