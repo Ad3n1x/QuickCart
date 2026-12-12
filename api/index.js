@@ -15,6 +15,7 @@ import { registerAccountPasswordRecoveryRoutes } from "../server/src/routes/acco
 import { registerQuickCartMcp } from "../server/src/mcp/quickcart-connect.js";
 import { registerQuickCartBuyerMcp } from "../server/src/mcp/quickcart-buyer-mcp.js";
 import { createDatabaseConnection } from "../server/src/config/database.js";
+import { GridFSBucket, ObjectId } from "mongodb";
 import { createAuthServices } from "../server/src/middleware/auth.js";
 import { createOtp,emailPattern,now,slugify } from "../server/src/utils/identity.js";
 import { PLAN_CONFIG,planFor,planStoreLimit } from "../server/src/config/plans.js";
@@ -63,7 +64,38 @@ if (!brevoFromEmail) console.warn('BREVO_FROM_EMAIL is not configured.');
 if (!alatPaySecretKey) console.warn('ALATPAY_SECRET_KEY is not configured.');
 if (!alatPayBusinessId) console.warn('ALATPAY_BUSINESS_ID is not configured.');
 
+
 const db = createDatabaseConnection(mongoUri);
+
+// Public, immutable image delivery for product and storefront images stored in MongoDB GridFS.
+app.get('/api/media/:id', async (req,res) => {
+  try {
+    if (!/^[a-f0-9]{24}$/i.test(String(req.params.id || ''))) return res.status(404).json({error:'Image not found.'});
+    const database = await db();
+    const id = new ObjectId(req.params.id);
+    const file = await database.collection('quickcart_media.files').findOne({_id:id});
+    const allowedTypes = new Set(['image/jpeg','image/png','image/webp','image/gif']);
+    const mimeType = file?.metadata?.mimeType;
+    if (!file || !allowedTypes.has(mimeType)) return res.status(404).json({error:'Image not found.'});
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Length', String(file.length));
+    res.setHeader('Content-Disposition', 'inline; filename="' + String(file.filename || 'quickcart-image').replace(/[^a-zA-Z0-9._-]/g,'_') + '"');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    const stream = new GridFSBucket(database,{bucketName:'quickcart_media'}).openDownloadStream(id);
+    stream.on('error', error => {
+      console.error('QuickCart media stream failed:',error?.message||error);
+      if (!res.headersSent) res.status(404).end();
+      else res.destroy(error);
+    });
+    stream.pipe(res);
+  } catch(error) {
+    console.error('QuickCart media request failed:',error?.message||error);
+    if (!res.headersSent) res.status(500).json({error:'Unable to load image.'});
+    else res.destroy(error);
+  }
+});
+
 const { tokenFor, auth, hashToken, customerTokenFor, customerAuth, adminTokenFor, adminAuth } = createAuthServices(jwtSecret, adminJwtSecret);
 const requireCurrentAdminSession = (req,res,next) => adminAuth(req,res,async()=>{
  try {
