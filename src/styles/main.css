@@ -3457,3 +3457,10 @@ body #root [data-exact-value] { text-transform:none!important; }
 .auth-home-link button svg{flex:none;transition:transform .16s ease}
 .auth-home-link button:hover svg{transform:translateX(-2px)}
 @media(prefers-reduced-motion:reduce){.auth-home-link button,.auth-home-link button svg{transition:none}}
+
+
+/* Shared international phone field */
+.phone-input-country{display:grid;grid-template-columns:minmax(118px,auto) minmax(0,1fr);gap:8px;align-items:stretch}
+.phone-input-country select{min-width:0;max-width:190px;width:100%;border:1px solid var(--border-color,rgba(120,130,140,.28));border-radius:10px;background:var(--surface,#fff);color:inherit;padding:0 10px;font:inherit;font-size:14px}
+.phone-input-country input{min-width:0;width:100%}
+@media(max-width:480px){.phone-input-country{grid-template-columns:minmax(108px,42%) minmax(0,1fr);gap:6px}.phone-input-country select{font-size:12px;padding:0 6px}}
