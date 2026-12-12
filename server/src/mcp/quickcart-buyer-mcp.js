@@ -95,7 +95,7 @@ export function registerQuickCartBuyerMcp(app,{db,customerAuth,randomUUID,random
    const patch={updatedAt:new Date().toISOString()};if(name!==undefined)patch.name=name;if(phone!==undefined)patch.phone=phone;
    const database=await db(),updated=await database.collection("customer_users").findOneAndUpdate({id:customerId,emailVerified:true},{$set:patch},{returnDocument:"after",projection:{_id:0,id:1,name:1,email:1,phone:1}});
    const customer=updated?.value||updated;
-   if(!customer)return new Error("Buyer account is no longer available.");
+   if(!customer)throw new Error("Buyer account is no longer available.");
    return result({updated:true,customer});
   });
   if(allows("quickcart:buyer:addresses:write")) server.registerTool("quickcart_manage_saved_addresses",{
