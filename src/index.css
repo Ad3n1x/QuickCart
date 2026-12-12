@@ -3,3 +3,40 @@
 @import "./styles/premium-polish.css";
 @import "./styles/product-gallery.css";
 @import "./styles/vgpu-inspired.css";
+
+/* Landing-page performance: keep the visual identity while reducing paint/compositing work. */
+body {
+  background-attachment: scroll;
+}
+.landing-redesign {
+  background-attachment: scroll;
+}
+.landing-redesign-nav {
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.landing-section,
+.landing-cta,
+.landing-footer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 560px;
+}
+@media (max-width: 760px) {
+  .landing-redesign-nav {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--surface);
+  }
+  .landing-preview .preview-window {
+    box-shadow: 0 12px 28px rgba(12, 34, 24, .08);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-redesign,
+  .landing-redesign * {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
