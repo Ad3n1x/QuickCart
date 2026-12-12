@@ -110,6 +110,8 @@ jobs:
           grep -Fq "User-agent: OAI-SearchBot" dist/robots.txt
           grep -Fq "Allow: /" dist/robots.txt
           test -s dist/marketplace/index.html
+          test -s dist/story-demo/index.html
+          grep -Fq "QuickCart Product Showcase" dist/story-demo/index.html
           test -s dist/ad-demo/index.html
           grep -Fq "QuickCart Buyer Marketplace" dist/ad-demo/index.html
           grep -Fq "noindex,nofollow" dist/ad-demo/index.html
