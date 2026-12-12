@@ -65,13 +65,16 @@ test("admin recovery can initialize without a Render password hash",async()=>{
  }finally{h.restore()}
 });
 
-test("an existing database admin record with a different email never receives a reset link",async()=>{
+test("the configured primary admin email replaces a stale database email before recovery",async()=>{
  const h=harness();
  try{
   await h.seedCredential({id:"primary-admin",email:"someone-else@example.com",passwordHash:"old-hash"});
   await h.call("/api/admin/auth/forgot-password",{email:"owner@example.com"});
-  assert.equal(h.sent.length,0);
-  assert.equal(h.collections.get("admin_password_resets"),undefined);
+  assert.equal(h.sent.length,1);
+  assert.equal(h.sent[0].email,"owner@example.com");
+  assert.notEqual(h.sent[0].email,"someone-else@example.com");
+  assert.equal(h.collections.get("admin_credentials").docs[0].email,"owner@example.com");
+  assert.equal(h.collections.get("admin_password_resets").docs.length,1);
  }finally{h.restore()}
 });
 
