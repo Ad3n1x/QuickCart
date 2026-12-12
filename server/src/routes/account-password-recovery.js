@@ -36,7 +36,7 @@ export function registerAccountPasswordRecoveryRoutes(app, { db, hashToken, rand
         await resets.deleteMany({ accountType, accountId: account.id });
         await resets.insertOne({ accountType, accountId: account.id, tokenHash, createdAt: now, expiresAt: new Date(now.getTime() + 15 * 60 * 1000) });
 
-        const base = "https://ad3n1x.github.io/QuickCart";
+        const base = "https://quick-cart-ad3n1x.vercel.app";
         const resetUrl = base + config.path + "?token=" + encodeURIComponent(rawToken);
         try {
           const delivery = await sendAccountPasswordResetEmail(account.email, account.name || "there", resetUrl, accountType);
