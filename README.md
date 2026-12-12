@@ -1,6 +1,6 @@
 # QuickCart by AD3N1X
 
-**QuickCart** is an independent business and shopping platform created by **Adeniran Victor Adebowale**, who publishes software under the developer identity **AD3N1X**. It connects shoppers with participating independent sellers while giving businesses practical storefront, product catalogue and order-management tools. WhatsApp is used for supported seller-triggered customer handoff workflows.
+**QuickCart** is an independent business and shopping platform created by **Adeniran Victor Adebowale**, who publishes software under the developer identity **AD3N1X**. It connects shoppers with participating independent sellers worldwide while giving businesses practical storefront, product catalogue and order-management tools. Sellers can use WhatsApp-connected customer handoff workflows with a valid international WhatsApp contact.
 
 ## Live application
 
@@ -39,7 +39,7 @@ QuickCart is positioned as a business and shopping platform for independent sell
 
 ## Product vision and release boundaries
 
-The longer-term product vision is a Nigeria-first business and shopping platform that connects buyer journeys with a connected operating system for independent sellers. The intended seller areas include storefronts, products, customer/order workflows, inventory and procurement, finance/reconciliation, delivery operations, marketing/reporting and seller-approved recommendations. The detailed target, constraints and acceptance criteria are in [`docs/PRODUCT-VISION.md`](docs/PRODUCT-VISION.md).
+The longer-term product vision is a globally accessible business and shopping platform that connects buyer journeys with a connected operating system for independent sellers. The intended seller areas include storefronts, products, customer/order workflows, inventory and procurement, finance/reconciliation, delivery operations, marketing/reporting and seller-approved recommendations. The detailed target, constraints and acceptance criteria are in [`docs/PRODUCT-VISION.md`](docs/PRODUCT-VISION.md).
 
 The feature list below describes the documented current application scope, not completion of the entire Business OS. The implementation and release documents still identify unverified payment-sandbox evidence, finance/inventory ledger guarantees, delivery proof, marketing conversion workflows, approved-action execution, comprehensive tenant-isolation/E2E coverage and production smoke tests. Do not advertise these as complete until their release gates are passed.
 
