@@ -336,3 +336,60 @@
     padding-right:11px;
   }
 }
+
+
+/* Render the buyer connections dialog above the sticky marketplace header. */
+.market-overlay.market-connect-overlay{
+  position:fixed!important;
+  inset:0!important;
+  z-index:9999!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  width:100vw;
+  height:100vh;
+  height:100dvh;
+  padding:24px;
+  box-sizing:border-box;
+  overflow:hidden;
+  background:rgba(10,20,13,.72);
+  -webkit-backdrop-filter:blur(5px);
+  backdrop-filter:blur(5px);
+}
+.market-overlay.market-connect-overlay > .market-connect-modal{
+  position:relative;
+  flex:0 1 760px;
+  width:min(760px,calc(100vw - 48px));
+  max-width:760px;
+  max-height:calc(100vh - 48px);
+  max-height:calc(100dvh - 48px);
+  min-height:0;
+  margin:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  border:1px solid #e3eae2;
+  border-radius:22px;
+  background:#fbfcfa;
+  box-shadow:0 30px 100px rgba(0,0,0,.3);
+  box-sizing:border-box;
+}
+@media(max-width:760px){
+  .market-overlay.market-connect-overlay{padding:12px}
+  .market-overlay.market-connect-overlay > .market-connect-modal{
+    flex-basis:640px;
+    width:100%;
+    max-width:640px;
+    max-height:calc(100vh - 24px);
+    max-height:calc(100dvh - 24px);
+    border-radius:18px;
+  }
+}
+@media(max-width:380px){
+  .market-overlay.market-connect-overlay{padding:8px}
+  .market-overlay.market-connect-overlay > .market-connect-modal{
+    max-height:calc(100vh - 16px);
+    max-height:calc(100dvh - 16px);
+  }
+}
