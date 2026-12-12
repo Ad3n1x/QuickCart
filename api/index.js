@@ -40,7 +40,7 @@ app.use((req,res,next)=>{
   if(req.secure||req.headers['x-forwarded-proto']==='https') res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
   next();
 });
-app.use((req,res,next)=>{if((req.path.startsWith('/api/') || (req.path==='/mcp' || req.path==='/buyer-mcp')) && process.env.NODE_ENV==='production' && req.headers['x-forwarded-proto']!=='https')return res.status(400).json({error:'HTTPS is required.',code:'HTTPS_REQUIRED'});next();});
+app.use((req,res,next)=>{if((req.path.startsWith('/api/') || (req.path==='/mcp' || req.path==='/buyer-mcp' || req.path==='/developer-mcp')) && process.env.NODE_ENV==='production' && req.headers['x-forwarded-proto']!=='https')return res.status(400).json({error:'HTTPS is required.',code:'HTTPS_REQUIRED'});next();});
 app.use(cors({ origin: (origin, callback) => { if (isAllowedOrigin(origin)) return callback(null, true); callback(new Error('Origin not allowed by CORS.')); } }));
 app.use(express.json({ limit: '8mb' }));
 
