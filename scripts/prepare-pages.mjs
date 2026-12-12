@@ -178,7 +178,30 @@ for (const page of demoPages) {
 
 
 
-const sitemap = [SITE+"/", SITE+"/faq.html", marketUrl];
+// Dedicated explanatory pages for every capability in the product showcase.
+const featurePages = [
+ ["storefronts","Storefronts","A public, shareable online storefront for each QuickCart business.","Create a store profile, publish its catalogue and share one public link with customers."],
+ ["product-catalogue","Product catalogue","Create and maintain product listings, details, prices, images and stock availability.","Keep product information organised in one catalogue that customers can browse."],
+ ["shopping-checkout","Shopping and checkout","Browse products, use a cart, place guest orders and continue with the seller.","QuickCart connects product discovery to order creation and seller-directed WhatsApp handoff."],
+ ["orders-customers","Orders and customers","Review incoming orders, update fulfilment statuses and manage customer records.","Keep order activity and customer information together in the seller workspace."],
+ ["inventory","Inventory","Track product quantities, stock adjustments and inventory movement history.","Review stock changes and keep availability information up to date."],
+ ["finance-expenses","Finance and expenses","Record business expenses and review available operational cashflow information.","Organise everyday spending records alongside store operations."],
+ ["invoices","Invoices","Create invoice records and track their supported statuses.","Keep invoice records organised; creating an invoice does not collect payment."],
+ ["suppliers-purchasing","Suppliers and purchasing","Maintain supplier records and prepare purchase orders for stock replenishment.","Organise supplier information, planned purchases and received stock."],
+ ["delivery","Delivery","Assign delivery contacts and track delivery status history for orders.","Keep delivery information connected to the order; QuickCart is not a courier service."],
+ ["discounts-referrals","Discounts and referrals","Create promotional discount codes and referral codes for a store.","Organise campaigns and review the codes created for your business."],
+ ["business-insights","Business insights","Review explainable summaries and recommendations based on available store records.","Identify records that may need attention; recommendations do not run automatically."],
+ ["whatsapp-handoff","WhatsApp handoff","Connect a QuickCart order to a direct conversation with the seller on WhatsApp.","Use international phone formatting and let customers continue order discussions with the business."]
+];
+for (const [slug,name,description,body] of featurePages) {
+ const dir = path.join(DIST, "story-demo", slug);
+ await fs.mkdir(dir, { recursive:true });
+ const url = SITE + "/story-demo/" + slug + "/";
+ const content = '<main class="seo-fallback"><header><a href="' + SITE + '/">QuickCart by AD3N1X</a> / <a href="' + SITE + '/story-demo/">Product showcase</a></header><h1>' + esc(name) + ' — QuickCart by AD3N1X</h1><p>' + esc(description) + '</p><p>' + esc(body) + '</p><p><a href="' + SITE + '/story-demo/">Explore all QuickCart capabilities</a></p></main>';
+ const schema = { "@context":"https://schema.org", "@type":"WebPage", "@id":url+"#webpage", url, name:name+" | QuickCart by AD3N1X", description, isPartOf:{ "@id":SITE+"/#website" } };
+ await fs.writeFile(path.join(dir, "index.html"), render(template, { title:name+" | QuickCart by AD3N1X", description, url, content, schema }));
+}
+const sitemap = [SITE+"/", SITE+"/faq.html", marketUrl, ...featurePages.map(([slug])=>SITE+"/story-demo/"+slug+"/")];
 let generated = 0;
 for (const summary of marketStores) {
   const slug = String(summary.slug);
