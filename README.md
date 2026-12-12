@@ -1,6 +1,6 @@
 # QuickCart by AD3N1X
 
-**QuickCart** is an independent business and shopping platform created by **Adeniran Victor Adebowale**, who publishes software under the developer identity **AD3N1X**. It connects shoppers with participating independent sellers worldwide while giving businesses practical storefront, product catalogue and order-management tools. Sellers can use WhatsApp-connected customer handoff workflows with a valid international WhatsApp contact.
+**QuickCart** is an independent business and shopping platform created by **Adeniran Victor Adebowale**, who publishes software under the developer identity **AD3N1X**. It serves shoppers, independent sellers and businesses of every size worldwide, with practical storefront, product catalogue and order-management tools that help small businesses sell and grow. Sellers can use WhatsApp-connected customer handoff workflows with a valid international WhatsApp contact.
 
 ## Live application
 
@@ -35,7 +35,7 @@ The public product homepage contains crawlable HTML content and SoftwareApplicat
 
 ## Product positioning
 
-QuickCart is positioned as a business and shopping platform for independent sellers and shoppers. It has an independent product identity, while AD3N1X is credited as its creator. The public About page and `docs/BRAND_IDENTITY.md` define the approved description and claim boundaries.
+QuickCart is positioned as a global commerce platform for everyone: shoppers, independent sellers and businesses of every size. Small businesses remain an important audience for its practical selling and management tools. It has an independent product identity, while AD3N1X is credited as its creator. The public About page and `docs/BRAND_IDENTITY.md` define the approved description and claim boundaries.
 
 ## Product vision and release boundaries
 
