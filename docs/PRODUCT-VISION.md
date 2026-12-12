@@ -1,6 +1,6 @@
 # QuickCart — Product Vision
 
-**Product direction:** A globally accessible business and shopping platform for independent sellers and shoppers, growing into a connected operating system for small businesses.
+**Product direction:** A globally accessible commerce platform for everyone—shoppers, independent sellers and businesses of every size—while building practical operating tools that help small businesses run and grow.
 
 ## Founding problem
 
@@ -8,7 +8,7 @@ Independent sellers often coordinate storefronts, products, customers, orders, i
 
 ## Core promise
 
-QuickCart should connect the buyer shopping journey with the seller's day-to-day business operations. It should help a small business run its commerce workflow from product discovery through fulfilment and review without pretending that every seller operates like a large retailer.
+QuickCart should serve both sides of commerce: people discovering and buying products, and sellers running their businesses. Its tools should work for businesses of every size, with particular attention to making online selling and day-to-day operations accessible to small businesses.
 
 ## Product areas
 
