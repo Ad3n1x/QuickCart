@@ -2,6 +2,17 @@
 <html lang="en-NG">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      (function () {
+        if (window.location.hostname !== "ad3n1x.github.io") return;
+        var target = new URL("https://quick-cart-ad3n1x.vercel.app/");
+        var path = window.location.pathname.replace(/^\\/QuickCart(?=\\/|$)/i, "") || "/";
+        target.pathname = path.startsWith("/") ? path : "/" + path;
+        target.search = window.location.search;
+        target.hash = window.location.hash;
+        window.location.replace(target.href);
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#12392d" />
     <meta name="description" content="QuickCart by AD3N1X is a Nigerian business and shopping platform connecting shoppers with independent sellers and giving businesses tools for storefronts, product catalogues and order management." />
