@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import * as z from "zod/v4";
+import { GridFSBucket, ObjectId } from "mongodb";
 
 const MAX_LIMIT = 100;
 const TOKEN_TTL_DAYS = 90;
@@ -255,6 +256,102 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
         const store = result?.value || result;
         if (!store) throw new Error("Store not found.");
         return textResult({ updated: true, store });
+      }
+    );
+
+    server.registerTool(
+      "quickcart_upload_image",
+      {
+        title: "Upload an image",
+        description: "Upload a PNG, JPEG, WebP or GIF image to QuickCart storage. Supply the image bytes as base64. Images can be attached to one of the authenticated seller's products, used as the store logo or banner, or uploaded without attaching. Maximum decoded size is 4 MiB.",
+        inputSchema: z.object({
+          fileName: z.string().trim().min(1).max(180),
+          mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "image/gif"]),
+          imageBase64: z.string().min(1).max(6_000_000),
+          attachTo: z.enum(["product", "store_logo", "store_banner", "none"]).optional().default("none"),
+          productId: z.string().min(1).optional(),
+          confirm: z.boolean().describe("Must be true to upload and store this image")
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+      },
+      async ({ fileName, mimeType, imageBase64, attachTo, productId, confirm }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required. Set confirm=true to upload this image.");
+        if (attachTo === "product" && !productId) throw new Error("productId is required when attachTo is product.");
+        if (attachTo !== "product" && productId) throw new Error("productId can only be supplied when attachTo is product.");
+        const normalized = imageBase64.replace(/^data:image\\/(?:jpeg|png|webp|gif);base64,/i, "").replace(/\\s/g, "");
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(normalized) || normalized.length % 4 === 1) throw new Error("imageBase64 must contain valid base64 image data.");
+        const bytes = Buffer.from(normalized, "base64");
+        if (!bytes.length || bytes.length > 4 * 1024 * 1024) throw new Error("Image must be between 1 byte and 4 MiB.");
+        const signatures = {
+          "image/jpeg": bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff,
+          "image/png": bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+          "image/webp": bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP",
+          "image/gif": bytes.length >= 6 && ["GIF87a", "GIF89a"].includes(bytes.toString("ascii", 0, 6))
+        };
+        if (!signatures[mimeType]) throw new Error("The file contents do not match the declared image type.");
+        const database = await db();
+        if (attachTo === "product") {
+          const product = await database.collection("products").findOne({ id: productId, storeId });
+          if (!product) throw new Error("Product not found in the authenticated seller's store.");
+          if ((product.imageUrls || []).length >= 5) throw new Error("A product can have at most five images.");
+        }
+        const bucket = new GridFSBucket(database, { bucketName: "quickcart_media" });
+        const imageId = new ObjectId();
+        const extension = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" })[mimeType];
+        const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-140) || ("image." + extension);
+        const upload = bucket.openUploadStreamWithId(imageId, safeName, {
+          contentType: mimeType,
+          metadata: { storeId, userId, mimeType, originalName: safeName, uploadedAt: new Date().toISOString() }
+        });
+        await new Promise((resolve, reject) => {
+          upload.once("error", reject);
+          upload.once("finish", resolve);
+          upload.end(bytes);
+        });
+        const baseUrl = (process.env.PUBLIC_API_URL || "https://quickcart-api-f7x7.onrender.com").replace(/\\/+$/, "");
+        const imageUrl = baseUrl + "/api/media/" + imageId.toString();
+        try {
+          if (attachTo === "product") {
+            await database.collection("products").updateOne({ id: productId, storeId }, { $push: { imageUrls: imageUrl }, $set: { imageUrl: imageUrl, visualType: "photos" } });
+          } else if (attachTo === "store_logo") {
+            await database.collection("stores").updateOne({ id: storeId, userId }, { $set: { logo: imageUrl } });
+          } else if (attachTo === "store_banner") {
+            await database.collection("stores").updateOne({ id: storeId, userId }, { $set: { bannerImage: imageUrl } });
+          }
+        } catch (error) {
+          await bucket.delete(imageId).catch(() => {});
+          throw error;
+        }
+        return textResult({ uploaded: true, imageId: imageId.toString(), imageUrl, mimeType, sizeBytes: bytes.length, attachedTo: attachTo, productId: attachTo === "product" ? productId : undefined });
+      }
+    );
+
+    server.registerTool(
+      "quickcart_delete_image",
+      {
+        title: "Delete an uploaded image",
+        description: "Delete an image uploaded by this authenticated seller and remove its URL from this seller's product and store image fields. Requires explicit confirmation.",
+        inputSchema: z.object({ imageId: z.string().regex(/^[a-f0-9]{24}$/i), confirm: z.boolean() }),
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
+      },
+      async ({ imageId, confirm }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required before deleting an image.");
+        const database = await db();
+        const bucket = new GridFSBucket(database, { bucketName: "quickcart_media" });
+        const id = new ObjectId(imageId);
+        const file = await database.collection("quickcart_media.files").findOne({ _id: id, "metadata.storeId": storeId, "metadata.userId": userId });
+        if (!file) throw new Error("Image not found in the authenticated seller's store.");
+        const imageUrl = (process.env.PUBLIC_API_URL || "https://quickcart-api-f7x7.onrender.com").replace(/\\/+$/, "") + "/api/media/" + imageId;
+        await Promise.all([
+          database.collection("products").updateMany({ storeId }, { $pull: { imageUrls: imageUrl } }),
+          database.collection("products").updateMany({ storeId, imageUrl }, { $set: { imageUrl: "" } }),
+          database.collection("stores").updateMany({ id: storeId, userId, logo: imageUrl }, { $set: { logo: "" } }),
+          database.collection("stores").updateMany({ id: storeId, userId, bannerImage: imageUrl }, { $set: { bannerImage: "" } })
+        ]);
+        await bucket.delete(id);
+        return textResult({ deleted: true, imageId });
       }
     );
 
