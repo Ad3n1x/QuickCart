@@ -1,4 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
+import { createPortal } from "react-dom";
 import "../../styles/storefront-polish.css";
 import "../../styles/storefront-effects.css";
 import { BarChart3,Check,ChevronDown,ChevronLeft,Copy,Crown,Download,Edit3,ExternalLink,Eye,EyeOff,FileText,LogIn,LogOut,Menu,MessageCircle,Package,Plus,Save,Search,Settings,Share2,ShoppingBag,Store,Tag,Trash2,TrendingUp,Truck,Upload,UserRound,Users,X,Image as ImageIcon } from "lucide-react";
@@ -548,14 +549,14 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
    {trackingVisible&&customerOrdersHydrated&&customerOrders.some(o=>o&&o.id!=null&&o.storeId!=null&&String(o.storeId)===String(s?.id)&&(()=>{try{return !JSON.parse(localStorage.getItem("qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email))||"[]").map(String).includes(String(o.id))}catch{return true}})())&&<CustomerOrderStatus orders={customerOrders.filter(o=>o&&o.id!=null&&o.storeId!=null&&String(o.storeId)===String(s?.id)&&(()=>{try{return !JSON.parse(localStorage.getItem("qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email))||"[]").map(String).includes(String(o.id))}catch{return true}})())} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onWhatsAppSent={(id,result)=>{try{localStorage.setItem("qc_whatsapp_sent:"+String(id),"1")}catch{}setCustomerOrders(xs=>dedupeCustomerOrders(xs.map(o=>String(o.id)===String(id)?{...o,whatsappSent:result?.whatsappSent===true,whatsappSentAt:result?.whatsappSentAt||o.whatsappSentAt,updatedAt:result?.updatedAt||o.updatedAt}:o)))}} onDismissOrder={o=>{const key="qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email);try{const ids=JSON.parse(localStorage.getItem(key)||"[]");localStorage.setItem(key,JSON.stringify([...new Set([...ids.map(String),String(o.id)])]))}catch{}setCustomerOrders(xs=>xs.filter(x=>String(x.id)!==String(o.id)))}} />}
    </div>}</div>
  </main>
- {expandedProductImage&&<div className="qc-image-lightbox" role="dialog" aria-modal="true" aria-label={"Product photos: "+expandedProductImage.name} onClick={()=>setExpandedProductImage(null)}>
+ {expandedProductImage&&createPortal(<div className="qc-image-lightbox" role="dialog" aria-modal="true" aria-label={"Product photos: "+expandedProductImage.name} onClick={()=>setExpandedProductImage(null)}>
   <div className="qc-image-lightbox-panel qc-product-gallery-lightbox" onClick={event=>event.stopPropagation()}>
    <button type="button" className="qc-image-lightbox-close" onClick={()=>setExpandedProductImage(null)} aria-label="Close enlarged image"><X size={21}/></button>
    <img src={expandedProductImage.images[expandedProductImage.index]} alt={expandedProductImage.name+" image "+(expandedProductImage.index+1)}/>
    <div className="qc-gallery-controls"><button type="button" onClick={()=>setExpandedProductImage(v=>({...v,index:(v.index-1+v.images.length)%v.images.length}))} disabled={expandedProductImage.images.length<2} aria-label="Previous image">‹</button><p>{expandedProductImage.name} · {expandedProductImage.index+1} / {expandedProductImage.images.length}</p><button type="button" onClick={()=>setExpandedProductImage(v=>({...v,index:(v.index+1)%v.images.length}))} disabled={expandedProductImage.images.length<2} aria-label="Next image">›</button></div>
    {expandedProductImage.images.length>1&&<div className="qc-gallery-thumbnails">{expandedProductImage.images.map((url,index)=><button type="button" key={index} className={index===expandedProductImage.index?"active":""} onClick={()=>setExpandedProductImage(v=>({...v,index}))} aria-label={"Show image "+(index+1)}><img src={url} alt=""/></button>)}</div>}
   </div>
- </div>}
+ </div>,document.body)}
 }
 
 export default PublicStore;
