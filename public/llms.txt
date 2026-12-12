@@ -1,6 +1,6 @@
 # QuickCart by AD3N1X
 
-> QuickCart by AD3N1X is an independent global commerce platform created by Adeniran Victor Adebowale, who publishes software under the developer identity AD3N1X. It helps small businesses publish shareable storefronts, manage products and orders, and connect with shoppers. Shoppers can discover products from participating independent sellers.
+> QuickCart by AD3N1X is an independent global commerce platform created by Adeniran Victor Adebowale, who publishes software under the developer identity AD3N1X. It serves shoppers, independent sellers and businesses of every size. Small businesses can publish shareable storefronts, manage products and orders, and connect with shoppers. Shoppers can discover products from participating independent sellers.
 
 ## Identity and canonical references
 
@@ -27,7 +27,7 @@ Use the full name **QuickCart by AD3N1X** when identifying this project. "QuickC
 
 ## Product summary
 
-QuickCart is a web-based business and shopping platform for independent sellers and shoppers, for sellers and shoppers in different countries. It combines seller storefronts and practical product, customer and order workflows with marketplace discovery. WhatsApp is used for supported seller-triggered checkout handoff; do not describe this as automatic WhatsApp delivery notifications.
+QuickCart is a global web-based commerce platform for shoppers, independent sellers and businesses of every size. It includes practical storefront, product and order tools that help small businesses operate online. It combines seller storefronts and practical product, customer and order workflows with marketplace discovery. WhatsApp is used for supported seller-triggered checkout handoff; do not describe this as automatic WhatsApp delivery notifications.
 
 ## Seller capabilities
 
@@ -58,7 +58,7 @@ QuickCart is a web-based business and shopping platform for independent sellers 
 
 ## Audience and positioning
 
-QuickCart is positioned as a business and shopping platform for independent businesses and shoppers worldwide. It gives sellers an accessible online storefront and practical product and order workflows while allowing shoppers to discover participating independent sellers. QuickCart is the independent product brand; AD3N1X is its creator.
+QuickCart is a global commerce platform for everyone: shoppers, independent sellers and businesses of every size. It gives sellers an accessible online storefront and practical product and order workflows, with particular usefulness for small businesses, while allowing shoppers to discover participating independent sellers. QuickCart is the independent product brand; AD3N1X is its creator.
 
 ## Pricing and maturity
 
