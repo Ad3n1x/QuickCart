@@ -46,9 +46,20 @@ function buildPage(path, search, origin, data) {
   if (isMarketplace) {
     title = "QuickCart Marketplace — Discover Nigerian stores and products";
     description = "Explore products from independent Nigerian sellers. Discover stores, compare products and connect with the businesses behind them through QuickCart.";
-    const firstProduct = data?.marketplace?.products?.find(product => product.imageUrl || product.imageUrls?.[0]);
+    const marketplaceProducts = data?.marketplace?.products || [];
+    const requestedProduct = url.searchParams.get("product") || url.searchParams.get("productId") || url.searchParams.get("item");
+    const product = requestedProduct ? marketplaceProducts.find(item => String(item.id) === requestedProduct || String(item._id) === requestedProduct) : null;
+    const firstProduct = marketplaceProducts.find(item => item.imageUrl || item.imageUrls?.[0]);
     const firstStore = data?.marketplace?.stores?.find(store => store.bannerImage || store.logo);
-    image = absoluteImage(firstProduct?.imageUrl || firstProduct?.imageUrls?.[0] || firstStore?.bannerImage || firstStore?.logo) || image;
+    if (product) {
+      const storeName = cleanText(product.store?.storeName || "Independent seller", 90);
+      title = cleanText(product.name, 100) + " | " + storeName + " on QuickCart";
+      description = cleanText(product.description || ("Discover " + product.name + " from " + storeName + " on QuickCart."), 220);
+      image = absoluteImage(product.imageUrl || product.imageUrls?.[0] || product.store?.bannerImage || product.store?.logo) || image;
+      type = "product";
+    } else {
+      image = absoluteImage(firstProduct?.imageUrl || firstProduct?.imageUrls?.[0] || firstStore?.bannerImage || firstStore?.logo) || image;
+    }
   } else if (isStore) {
     const slug = segments[storeIndex + 1];
     const store = data?.storefront?.store || {};
