@@ -102,6 +102,22 @@
   ],
   "rewrites": [
     {
+      "source": "/((?!api/).*)",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i)(bot|crawler|spider|facebookexternalhit|facebot|twitterbot|linkedinbot|slackbot|whatsapp|telegrambot|discordbot|pinterest|redditbot|embedly|quora link preview|skypeuripreview|vkshare)"
+        },
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "text/html"
+        }
+      ],
+      "destination": "/api/share?path=$1"
+    },
+    {
       "source": "/robots.txt",
       "destination": "/robots-app.txt"
     },
