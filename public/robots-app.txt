@@ -8,4 +8,4 @@ Allow: /
 User-agent: GPTBot
 Disallow: /
 
-Sitemap: https://quick-cart-three-chi.vercel.app/sitemap.xml
+Sitemap: https://quick-cart-ad3n1x.vercel.app/sitemap.xml
