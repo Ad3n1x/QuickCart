@@ -63,6 +63,33 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
     }
   });
 
+  app.post("/api/admin/developer-mcp/audit", adminAuth, async (req, res) => {
+    try {
+      if (req.admin?.id !== "primary-admin") return res.status(403).json({ error: "Primary administrator access required." });
+      const database = await db();
+      const checks = [];
+      try { await database.command({ ping: 1 }); checks.push({ feature: "MongoDB connectivity", status: "passed" }); }
+      catch { checks.push({ feature: "MongoDB connectivity", status: "failed" }); }
+      for (const name of COLLECTIONS) {
+        try { checks.push({ feature: name.replaceAll("_", " "), status: "passed", records: await database.collection(name).countDocuments({}) }); }
+        catch { checks.push({ feature: name.replaceAll("_", " "), status: "failed" }); }
+      }
+      const stores = await database.collection("stores").find({}, { projection: { _id: 0, id: 1, userId: 1 } }).limit(5000).toArray().catch(() => []);
+      const users = await database.collection("users").find({}, { projection: { _id: 0, id: 1 } }).limit(10000).toArray().catch(() => []);
+      const userIds = new Set(users.map(user => user.id));
+      const orphanStores = stores.filter(store => store.userId && !userIds.has(store.userId)).length;
+      checks.push({ feature: "Store ownership references", status: orphanStores ? "needs_attention" : "passed", affectedRecords: orphanStores });
+      const passed = checks.filter(item => item.status === "passed").length;
+      const failed = checks.filter(item => item.status === "failed").length;
+      const needsAttention = checks.filter(item => item.status === "needs_attention").length;
+      await audit(database, "developer_mcp_admin_audit", failed ? "failed" : needsAttention ? "needs_attention" : "passed");
+      return res.json({ completedAt: new Date().toISOString(), summary: { passed, failed, needsAttention }, checks, limitations: ["This production-safe audit checks service connectivity, collection access and basic data references. It does not run browser workflows, send messages, create orders or initiate payments."] });
+    } catch (error) {
+      console.error("Developer MCP admin audit failed:", error?.message || error);
+      return res.status(500).json({ error: "Unable to run the read-only platform audit." });
+    }
+  });
+
   app.get("/api/admin/developer-mcp/tokens", adminAuth, async (req, res) => {
     try {
       if (req.admin?.id !== "primary-admin") return res.status(403).json({ error: "Primary administrator access required." });
