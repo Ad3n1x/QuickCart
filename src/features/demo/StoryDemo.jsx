@@ -1,5 +1,5 @@
 import React,{useMemo,useState} from "react";
-import {ArrowRight,ArrowUpRight,BarChart3,Boxes,Check,ChevronDown,Code2,Copy,Database,Globe2,Image as ImageIcon,Layers3,Package,Play,ShoppingBag,ShoppingCart,Store,Terminal,Truck,Wallet,Workflow,Users,FileText,Tag,Lightbulb,Link2} from "lucide-react";
+import {ArrowRight,ArrowUpRight,Boxes,Check,ChevronDown,Code2,Copy,Layers3,Package,Play,ShoppingBag,ShoppingCart,Store,Terminal,Truck,Wallet,Workflow,Users,FileText,Tag,Lightbulb,Link2} from "lucide-react";
 import {Logo} from "../../components/common/SharedUI.jsx";
 import {BASE,go} from "../../lib/navigation.js";
 
@@ -50,7 +50,7 @@ const mcpTools=[
  ["quickcart_assign_delivery","Delivery","Write · confirm","Assign a courier to a delivery order.",{orderId:"QC-2048",courierName:"Sample Courier",confirm:true},{created:true,delivery:{status:"assigned"}}],
  ["quickcart_update_delivery","Delivery","Write · confirm","Move a delivery through allowed status transitions.",{deliveryId:"delivery-demo",status:"in_transit",confirm:true},{updated:true,status:"in_transit"}],
  ["quickcart_list_discounts","Marketing","Read","List discount codes for this store.",{limit:20},{count:2,discounts:[{code:"WELCOME10",active:true}]}],
- ["quickcart_create_discount","Marketing","Write · confirm","Create a percentage or fixed-amount discount code.",{code:"WELCOME10",type:"percentage",value:10,confirm:true},{created:true,discount:{code:"WELCOME10"}}],
+ ["quickcart_create_discount","Marketing","Write · confirm","Create a percentage or fixed-amount discount code.",{code:"WELCOME10",type:"percent",value:10,confirm:true},{created:true,discount:{code:"WELCOME10"}}],
  ["quickcart_delete_discount","Marketing","Write · confirm","Delete a discount code with explicit confirmation.",{discountId:"discount-demo",confirm:true},{deleted:true}],
  ["quickcart_list_referrals","Marketing","Read","List referral codes for this store.",{limit:20},{count:1,referrals:[{code:"SHARE10",uses:4}]}],
  ["quickcart_create_referral","Marketing","Write · confirm","Create a referral code with a capped discount percentage.",{code:"SHARE10",discountPercent:10,confirm:true},{created:true,referral:{code:"SHARE10"}}],
@@ -60,7 +60,7 @@ const mcpTools=[
  ["quickcart_create_product","Catalogue","Write · confirm","Create a product in the connected store catalogue.",{name:"New product",price:25000,stock:10,confirm:true},{created:true,product:{name:"New product"}}],
  ["quickcart_update_product","Catalogue","Write · confirm","Update a product belonging to this store.",{productId:"p1",stock:11,confirm:true},{updated:true,productId:"p1"}],
  ["quickcart_delete_product","Catalogue","Write · confirm","Permanently delete a product with explicit confirmation.",{productId:"p1",confirm:true},{deleted:true}],
- ["quickcart_upload_image","Media","Write · confirm","Upload a supported image to QuickCart storage.",{filename:"product.webp",mimeType:"image/webp"},{uploaded:true,imageId:"demo-image-id"}],
+ ["quickcart_upload_image","Media","Write · confirm","Upload a supported image to QuickCart storage.",{fileName:"product.webp",mimeType:"image/webp",imageBase64:"ZHVtbXk=",attachTo:"none",confirm:true},{uploaded:true,imageId:"demo-image-id"}],
  ["quickcart_delete_image","Media","Write · confirm","Delete an image uploaded by this seller.",{imageId:"0123456789abcdef01234567",confirm:true},{deleted:true}],
  ["quickcart_list_invoices","Invoices","Read","Read invoices belonging to the connected store.",{limit:20},{count:3,invoices:[{status:"issued",amount:45000}]}],
  ["quickcart_update_invoice_status","Invoices","Write · confirm","Update an invoice through supported states; paid invoices cannot be reverted.",{invoiceId:"invoice-demo",status:"paid",confirm:true},{updated:true,status:"paid"}],
