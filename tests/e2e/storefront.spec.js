@@ -11,7 +11,7 @@ const storeFixture = {
     primaryColor: "#12392d"
   },
   products: [
-    { id: "qa-shirt", name: "Classic Test Shirt", description: "A test catalogue item", price: 2500, stock: 5, active: true, emoji: "👕", category: "Clothing" },
+    { id: "qa-shirt", name: "Classic Test Shirt", description: "A test catalogue item", price: 2500, stock: 5, active: true, emoji: "👕", category: "Clothing", imageUrl: "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" },
     { id: "qa-bag", name: "Canvas Test Bag", description: "Another test catalogue item", price: 1500, stock: 0, active: true, emoji: "👜", category: "Accessories" }
   ]
 };
@@ -29,6 +29,16 @@ test("storefront renders products and makes sold-out inventory clear", async ({ 
   await expect(page.getByText("Classic Test Shirt")).toBeVisible();
   await expect(page.getByText("Canvas Test Bag")).toBeVisible();
   await expect(page.getByText("Sold out").first()).toBeVisible();
+});
+
+test("storefront View image opens the product gallery and its close button works", async ({ page }) => {
+  await openStore(page);
+  await page.getByRole("button", { name: "View product photos of Classic Test Shirt" }).click();
+  const viewer = page.getByRole("dialog", { name: "Product photos: Classic Test Shirt" });
+  await expect(viewer).toBeVisible();
+  await expect(viewer.getByRole("img", { name: "Classic Test Shirt image 1" })).toBeVisible();
+  await viewer.getByRole("button", { name: "Close enlarged image" }).click();
+  await expect(viewer).toHaveCount(0);
 });
 
 test("product search filters the catalogue without removing the search control", async ({ page }) => {
