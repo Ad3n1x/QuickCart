@@ -164,6 +164,7 @@ await fs.writeFile(path.join(demoDir, "index.html"), render(template, { title:de
 // Paired buyer/seller product demonstration entry points.
 const demoPages = [
   { path:"demo", title:"QuickCart — Buyer and Seller Demos", description:"Explore the QuickCart buyer marketplace and seller workspace using sample data.", heading:"QuickCart Buyer and Seller Demos", body:"Choose the buyer marketplace to explore products and simulated checkout, or the seller workspace to review sample business metrics, products and orders." },
+  { path:"story-demo", title:"QuickCart Product Showcase — QuickCart by AD3N1X", description:"Explore the QuickCart product showcase, customer storefront, seller workspace, business tools and developer MCP integration.", heading:"QuickCart Product Showcase", body:"Explore the QuickCart customer storefront, seller workspace, business operations and developer MCP integration. This interactive showcase uses sample data; simulated actions do not affect live stores." },
   { path:"seller-demo", title:"QuickCart Seller Workspace — Demo", description:"Explore a sample QuickCart seller workspace with illustrative products, orders and business metrics.", heading:"QuickCart Seller Workspace Demo", body:"This preview demonstrates a sample seller dashboard, product catalogue, order processing and customer activity. All data is fictional and actions are local to the demo." }
 ];
 for (const page of demoPages) {
