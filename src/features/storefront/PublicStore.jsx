@@ -462,7 +462,8 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
    }));
    setCustomerOrders(dedupeCustomerOrders(updates));
  };
- return <main className="public-store-page">
+ return <>
+ <main className="public-store-page">
   <div className="public-store-announcement">Welcome to {s.storeName} <span>·</span> Shop directly from this store</div>
   <header className="public-store-nav">
     <div className="public-brand">
@@ -557,6 +558,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
    {expandedProductImage.images.length>1&&<div className="qc-gallery-thumbnails">{expandedProductImage.images.map((url,index)=><button type="button" key={index} className={index===expandedProductImage.index?"active":""} onClick={()=>setExpandedProductImage(v=>({...v,index}))} aria-label={"Show image "+(index+1)}><img src={url} alt=""/></button>)}</div>}
   </div>
  </div>,document.body)}
+ </>;
 }
 
 export default PublicStore;
