@@ -5,7 +5,7 @@ import * as z from "zod/v4";
 
 const TOKEN_TTL_DAYS=90;
 const MAX_ACTIVE_TOKENS=3;
-const BUYER_SCOPES=["quickcart:buyer:profile","quickcart:buyer:orders","quickcart:buyer:marketplace","quickcart:buyer:checkout:prepare"];
+const BUYER_SCOPES=["quickcart:buyer:profile","quickcart:buyer:profile:write","quickcart:buyer:addresses:write","quickcart:buyer:orders","quickcart:buyer:orders:write","quickcart:buyer:marketplace","quickcart:buyer:checkout:prepare"];
 const LEGACY_SCOPE="quickcart:buyer:read";
 const hash=value=>createHash("sha256").update(value).digest("hex");
 const result=value=>({content:[{type:"text",text:JSON.stringify(value,null,2)}]});
@@ -83,6 +83,85 @@ export function registerQuickCartBuyerMcp(app,{db,customerAuth,randomUUID,random
    const lines=items.map(item=>{const product=products.find(row=>row.id===item.productId);if(Number(product.stock)<item.quantity)throw new Error(product.name+" does not have enough stock.");return {productId:product.id,name:product.name,unitPrice:Number(product.price||0),quantity:item.quantity,lineTotal:Math.round(Number(product.price||0)*item.quantity*100)/100};});
    const subtotal=Math.round(lines.reduce((sum,line)=>sum+line.lineTotal,0)*100)/100,deliveryFee=fulfillment==="delivery"?Math.max(0,Number(store.deliveryFee||0)):0;
    return result({quoteOnly:true,store:{id:store.id,name:store.storeName||"QuickCart Store"},items:lines,fulfillment,subtotal,deliveryFee,estimatedTotal:Math.round((subtotal+deliveryFee)*100)/100,currency:"NGN",nextStep:"Review this quote, then complete checkout yourself in the QuickCart marketplace. No order has been placed and no payment has been initiated."});
+  });
+
+  if(allows("quickcart:buyer:profile:write")) server.registerTool("quickcart_update_buyer_profile",{
+   title:"Update buyer profile",
+   description:"Update only the authenticated buyer's own display name and Nigerian phone number. Email, password and verification status cannot be changed through MCP.",
+   inputSchema:z.object({name:z.string().trim().min(2).max(60).optional(),phone:z.string().trim().regex(/^(?:\\+234|234|0)[789][01]\\d{8}$/).optional(),confirm:z.literal(true)}),
+   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}
+  },async({name,phone})=>{
+   if(name===undefined&&phone===undefined)throw new Error("Provide a name or phone number to update.");
+   const patch={updatedAt:new Date().toISOString()};if(name!==undefined)patch.name=name;if(phone!==undefined)patch.phone=phone;
+   const database=await db(),updated=await database.collection("customer_users").findOneAndUpdate({id:customerId,emailVerified:true},{$set:patch},{returnDocument:"after",projection:{_id:0,id:1,name:1,email:1,phone:1}});
+   const customer=updated?.value||updated;
+   if(!customer)return new Error("Buyer account is no longer available.");
+   return result({updated:true,customer});
+  });
+  if(allows("quickcart:buyer:addresses:write")) server.registerTool("quickcart_manage_saved_addresses",{
+   title:"Manage saved delivery addresses",
+   description:"Add, update, delete or set the default delivery address on the authenticated buyer's own account. Maximum 10 saved addresses. Does not place an order.",
+   inputSchema:z.object({
+    action:z.enum(["add","update","delete","set_default"]),
+    addressId:z.string().optional(),
+    label:z.string().trim().min(1).max(30).optional(),
+    recipientName:z.string().trim().min(2).max(60).optional(),
+    phone:z.string().trim().regex(/^(?:\\+234|234|0)[789][01]\\d{8}$/).optional(),
+    address:z.string().trim().min(5).max(250).optional(),
+    city:z.string().trim().min(2).max(60).optional(),
+    state:z.string().trim().min(2).max(60).optional(),
+    isDefault:z.boolean().optional(),
+    confirm:z.literal(true)
+   }),
+   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}
+  },async(input)=>{
+   const database=await db(),customers=database.collection("customer_users"),customer=await customers.findOne({id:customerId,emailVerified:true},{projection:{_id:0,savedAddresses:1}});
+   if(!customer)throw new Error("Buyer account is no longer available.");
+   let addresses=Array.isArray(customer.savedAddresses)?customer.savedAddresses:[];
+   if(input.action==="add"){
+    if(addresses.length>=10)throw new Error("You can save up to 10 delivery addresses.");
+    if(!input.recipientName||!input.phone||!input.address||!input.city||!input.state)throw new Error("Recipient name, phone, street address, city and state are required.");
+    const id= randomUUID();
+    const entry={id,label:input.label||"Address",recipientName:input.recipientName,phone:input.phone,address:input.address,city:input.city,state:input.state,isDefault:input.isDefault===true,createdAt:new Date().toISOString()};
+    if(!addresses.length||entry.isDefault)addresses=addresses.map(item=>({...item,isDefault:false}));
+    addresses.push(entry);
+   }else{
+    const index=addresses.findIndex(item=>item.id===input.addressId);
+    if(index<0)throw new Error("Saved address not found.");
+    if(input.action==="delete")addresses=addresses.filter(item=>item.id!==input.addressId);
+    if(input.action==="set_default")addresses=addresses.map(item=>({...item,isDefault:item.id===input.addressId}));
+    if(input.action==="update"){
+     const current=addresses[index],next={...current};
+     for(const key of ["label","recipientName","phone","address","city","state"])if(input[key]!==undefined)next[key]=input[key];
+     if(input.isDefault===true)addresses=addresses.map(item=>({...item,isDefault:false}));
+     next.isDefault=input.isDefault===undefined?current.isDefault:input.isDefault;
+     addresses[index]=next;
+    }
+   }
+   if(addresses.length&&!addresses.some(item=>item.isDefault))addresses[0]={...addresses[0],isDefault:true};
+   await customers.updateOne({id:customerId,emailVerified:true},{$set:{savedAddresses:addresses,updatedAt:new Date().toISOString()}});
+   return result({updated:true,addresses});
+  });
+  if(allows("quickcart:buyer:orders:write")) server.registerTool("quickcart_cancel_order",{
+   title:"Cancel an eligible buyer order",
+   description:"Cancel only the authenticated buyer's own order while its status is new or confirmed and payment is not marked paid. Restores reserved product stock. Requires confirm=true. Orders already being processed, dispatched, completed or paid must be handled with the seller; no refund is initiated.",
+   inputSchema:z.object({orderId:z.string().min(1),confirm:z.literal(true)}),
+   annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}
+  },async({orderId})=>{
+   const database=await db(),orders=database.collection("orders");
+   const order=await orders.findOne({id:orderId,$or:[{customerId},{customerEmail:email}]});
+   if(!order)throw new Error("Order not found on this buyer account.");
+   if(!["new","confirmed"].includes(order.status))throw new Error("This order can no longer be cancelled automatically. Contact the seller.");
+   if(String(order.paymentStatus||"pending").toLowerCase()==="paid")throw new Error("This order is marked as paid. Contact the seller to arrange cancellation and any refund.");
+   const updatedAt=new Date().toISOString();
+   const changed=await orders.updateOne({id:order.id,customerEmail:order.customerEmail,status:{$in:["new","confirmed"]},paymentStatus:{$ne:"paid"}},{$set:{status:"cancelled",updatedAt}});
+   if(!changed.modifiedCount)throw new Error("The order changed or can no longer be cancelled. Refresh the order status.");
+   for(const item of order.items||[]){
+    const productId=String(item.id||item.productId||"");
+    if(productId)await database.collection("products").updateOne({id:productId,storeId:order.storeId},{$inc:{stock:Math.max(0,Number(item.quantity)||0)}});
+   }
+   await database.collection("deliveries").deleteMany({storeId:order.storeId,orderId:order.id});
+   return result({cancelled:true,orderId:order.id,status:"cancelled",stockRestored:true,refundInitiated:false,message:"The order was cancelled. No refund was initiated."});
   });
   return server;
  },{responseMode:"json"});
