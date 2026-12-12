@@ -1,7 +1,7 @@
 {
   "name": "QuickCart by AD3N1X",
   "short_name": "QuickCart",
-  "description": "A Nigerian commerce platform by AD3N1X for seller storefronts, product and order management, marketplace discovery and WhatsApp customer handoff.",
+  "description": "A commerce platform by AD3N1X for seller storefronts, product and order management, marketplace discovery and WhatsApp customer handoff.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
