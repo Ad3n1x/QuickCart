@@ -54,6 +54,6 @@ export default function PasswordRecovery({accountType="seller",mode="forgot",onB
       {!reset?<Field label="Email address" type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com"/>:<><Password label="New password" value={password} onChange={setPassword}/><Password label="Confirm new password" value={confirmPassword} onChange={setConfirmPassword}/><small className="muted">Use 8–128 characters with uppercase, lowercase, a number and a symbol.</small></>}
       <button className="primary-button big full" disabled={loading||Boolean(reset&&!token)}>{loading?"Please wait…":reset?"Update password":"Send reset link"} <KeyRound size={17}/></button>
     </form>}
-    <p className="auth-switch"><button type="button" onClick={onBack}><ArrowLeft size={14}/> Back to sign in</button></p>
+    <p className="auth-switch"><button type="button" onClick={onBack}><ArrowLeft size={14}/> Back to sign in</button></p><p className="auth-switch auth-home-link"><button type="button" onClick={()=>{window.location.href="/"}}><ArrowLeft size={14}/> Back to homepage</button></p>
   </section></div></main>;
 }
