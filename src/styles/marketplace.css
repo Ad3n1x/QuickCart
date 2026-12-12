@@ -141,3 +141,94 @@
 @media(min-width:1051px){.market-product-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}.market-product-visual{height:210px}}
 @media(max-width:760px){.market-toolbar{align-items:stretch}.market-stock-toggle{align-self:flex-start}.market-results-summary{margin-top:-5px}.market-product-card{border-radius:14px}.market-favorite-button{top:8px;right:8px;width:33px;height:33px}.market-product-info{padding:10px}}
 @media(prefers-reduced-motion:reduce){.market-product-card,.market-product-visual img,.market-store-card{transition:none}.market-product-card:hover,.market-store-card:hover{transform:none}.market-product-card:hover .market-product-visual img{transform:none}}
+
+
+/* Buyer AI connections drawer: keep the complete setup content inside a scrollable viewport. */
+.market-overlay:has(.market-connect-modal){
+  position:fixed;
+  inset:0;
+  z-index:120;
+  display:flex;
+  justify-content:flex-end;
+  align-items:stretch;
+  overflow:hidden;
+}
+.market-connect-modal{
+  display:flex;
+  flex-direction:column;
+  width:min(620px,100vw);
+  max-width:620px;
+  height:100vh;
+  height:100dvh;
+  min-height:0;
+  max-height:100vh;
+  max-height:100dvh;
+  box-sizing:border-box;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  padding:24px;
+}
+.market-connect-modal > header{
+  position:sticky;
+  top:-24px;
+  z-index:3;
+  flex:0 0 auto;
+  margin:-24px -24px 18px;
+  padding:18px 24px 14px;
+  background:rgba(251,252,250,.97);
+  border-bottom:1px solid #e6ebe5;
+  -webkit-backdrop-filter:blur(12px);
+  backdrop-filter:blur(12px);
+}
+.market-connect-modal > .panel,
+.market-connect-modal .panel{
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  min-height:max-content;
+  max-height:none;
+  height:auto;
+  overflow:visible;
+  flex:0 0 auto;
+}
+.market-connect-modal .panel-head,
+.market-connect-modal .panel-head > div{
+  min-width:0;
+}
+.market-connect-modal code,
+.market-connect-modal li,
+.market-connect-modal .form-note{
+  overflow-wrap:anywhere;
+  word-break:break-word;
+}
+.market-connect-modal ol{
+  padding-right:2px!important;
+}
+@media(max-width:760px){
+  .market-overlay:has(.market-connect-modal){align-items:stretch}
+  .market-connect-modal{
+    width:100%;
+    max-width:none;
+    height:100vh;
+    height:100dvh;
+    padding:16px 14px calc(22px + env(safe-area-inset-bottom));
+  }
+  .market-connect-modal > header{
+    top:-16px;
+    margin:-16px -14px 14px;
+    padding:14px 14px 12px;
+  }
+  .market-connect-modal > .panel{
+    padding:15px!important;
+    gap:14px!important;
+  }
+  .market-connect-modal .panel .panel{
+    padding:12px!important;
+  }
+}
+@media(max-width:380px){
+  .market-connect-modal{padding-left:11px;padding-right:11px}
+  .market-connect-modal > header{margin-left:-11px;margin-right:-11px;padding-left:11px;padding-right:11px}
+}
