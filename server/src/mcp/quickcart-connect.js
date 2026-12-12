@@ -343,7 +343,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
         const id = new ObjectId(imageId);
         const file = await database.collection("quickcart_media.files").findOne({ _id: id, "metadata.storeId": storeId, "metadata.userId": userId });
         if (!file) throw new Error("Image not found in the authenticated seller's store.");
-        const imageUrl = (process.env.PUBLIC_API_URL || "https://quickcart-api-f7x7.onrender.com").replace(/\\/+$/, "") + "/api/media/" + imageId;
+        const imageUrl = (process.env.PUBLIC_API_URL || "https://quickcart-api-f7x7.onrender.com").replace(/\/+$/, "") + "/api/media/" + imageId;
         await Promise.all([
           database.collection("products").updateMany({ storeId }, { $pull: { imageUrls: imageUrl } }),
           database.collection("products").updateMany({ storeId, imageUrl }, { $set: { imageUrl: "" } }),
