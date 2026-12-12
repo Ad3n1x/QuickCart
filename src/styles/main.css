@@ -61,7 +61,7 @@ textarea{resize:vertical}
 .landing-brand,.dashboard-brand{display:inline-flex;align-items:center;gap:9px;background:transparent;font-weight:850}.dev-mark{font-size:9px;font-weight:900;letter-spacing:.14em;color:var(--muted);padding-left:3px;border-left:1px solid var(--border);margin-left:2px;line-height:1}
 .landing-brand{padding:6px 0;font-size:18px}.dev-brand{display:inline-flex;align-items:center;gap:5px;margin-left:8px;padding:5px 9px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--border));border-radius:999px;background:color-mix(in srgb,var(--accent) 10%,var(--surface));color:var(--accent);font-size:11px;font-weight:900;letter-spacing:.07em;white-space:nowrap}.dev-brand span{color:var(--muted);font-weight:700;letter-spacing:0}
 .landing-nav-links{display:flex;justify-content:center;gap:clamp(14px,2.8vw,30px)}
-.landing-nav-links button{padding:8px 3px;background:transparent;color:var(--muted);font-size:13px;font-weight:760}
+.landing-nav-links button,.landing-nav-links a{padding:8px 3px;background:transparent;color:var(--muted);font-size:13px;font-weight:760;text-decoration:none}.landing-nav-links a:hover{color:var(--ink)}
 .landing-nav-links button:hover{color:var(--ink)}
 .landing-nav-actions{display:flex;align-items:center;gap:8px}
 .landing-hero{max-width:1320px;min-height:min(720px,calc(100dvh - 68px));margin:auto;padding:clamp(55px,8vw,95px) max(18px,calc((100vw - var(--max))/2)) 75px;display:grid;grid-template-columns:minmax(0,.94fr) minmax(420px,1.06fr);align-items:center;gap:clamp(35px,5vw,75px)}
