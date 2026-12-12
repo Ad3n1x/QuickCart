@@ -24,6 +24,12 @@ export function normalizePhone(value,defaultCode="+234"){
   return joinPhone(defaultCode,raw);
 }
 export function isValidInternationalPhone(value){
-  const digits=normalizePhone(value).replace(/\D/g,"");
-  return digits.length>=7&&digits.length<=15;
+  const raw=String(value||"").trim();
+  if(!raw)return false;
+  if(raw.startsWith("+")||raw.startsWith("00")){
+    const digits=normalizePhone(raw).replace(/\D/g,"");
+    return digits.length>=7&&digits.length<=15;
+  }
+  const digits=raw.replace(/\D/g,"");
+  return /^(?:0[789][01]\d{8}|234[789][01]\d{8})$/.test(digits);
 }
