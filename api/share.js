@@ -1,24 +1,24 @@
-const API_ORIGIN = (process.env.API_URL || process.env.VITE_API_URL || "https://quickcart-api-f7x7.onrender.com").replace(/\\/+$/, "");
+const API_ORIGIN = (process.env.API_URL || process.env.VITE_API_URL || "https://quickcart-api-f7x7.onrender.com").replace(/\/+$/, "");
 const FALLBACK_IMAGE = "https://ad3n1x.github.io/QuickCart/quickcart-social.svg";
 
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[character]));
 
-const cleanText = (value, limit = 300) => String(value ?? "").replace(/<[^>]*>/g, " ").replace(/[\\s\\u0000-\\u001f]+/g, " ").trim().slice(0, limit);
+const cleanText = (value, limit = 300) => String(value ?? "").replace(/<[^>]*>/g, " ").replace(/[\s\u0000-\u001f]+/g, " ").trim().slice(0, limit);
 
 const absoluteImage = value => {
   const image = String(value || "").trim();
   if (!image) return "";
   try {
-    if (/^https:\\/\\//i.test(image)) return image;
-    if (/^\\/api\\/media\\/[a-f0-9]{24}$/i.test(image)) return API_ORIGIN + image;
-    if (/^\\/https?:/i.test(image)) return "";
+    if (/^https:\/\//i.test(image)) return image;
+    if (/^\/api\/media\/[a-f0-9]{24}$/i.test(image)) return API_ORIGIN + image;
+    if (/^\/https?:/i.test(image)) return "";
     return "";
   } catch { return ""; }
 };
 
-const prettyPath = path => path.split("/").filter(Boolean).map(part => decodeURIComponent(part).replace(/[-_]+/g, " ")).map(part => part.replace(/\\b\\w/g, c => c.toUpperCase())).join(" · ");
+const prettyPath = path => path.split("/").filter(Boolean).map(part => decodeURIComponent(part).replace(/[-_]+/g, " ")).map(part => part.replace(/\b\w/g, c => c.toUpperCase())).join(" · ");
 
 async function getJson(url) {
   try {
@@ -33,9 +33,9 @@ function buildPage(path, search, origin, data) {
   const segments = path.split("/").filter(Boolean);
   const storeIndex = segments.indexOf("store");
   const isStore = storeIndex >= 0 && Boolean(segments[storeIndex + 1]);
-  const isMarketplace = path.replace(/\\/+$/, "") === "/marketplace";
+  const isMarketplace = path.replace(/\/+$/, "") === "/marketplace";
   const isHome = path === "/" || path === "";
-  const privateRoute = /^\\/(admin|app|auth)(\\/|$)/.test(path) || /^\\/marketplace\\/auth(\\/|$)/.test(path) || (isStore && segments.includes("auth"));
+  const privateRoute = /^\/(admin|app|auth)(\/|$)/.test(path) || /^\/marketplace\/auth(\/|$)/.test(path) || (isStore && segments.includes("auth"));
 
   let title = "QuickCart by AD3N1X — Nigerian business and shopping platform";
   let description = "Discover independent Nigerian businesses on QuickCart. Explore seller storefronts, products and practical tools for managing orders and connecting with customers.";
@@ -71,7 +71,7 @@ function buildPage(path, search, origin, data) {
     title = "QuickCart by AD3N1X — Commerce made practical";
     description = "An independent commerce platform for Nigerian businesses and shoppers. Create a storefront, publish products, manage orders and connect with customers.";
   } else {
-    const normalized = path.replace(/\\/+$/, "");
+    const normalized = path.replace(/\/+$/, "");
     const known = {
       "/demo": ["QuickCart Product Demo | AD3N1X", "Explore the QuickCart product experience and its seller and buyer workflows."],
       "/seller-demo": ["QuickCart Seller Demo | AD3N1X", "Explore a demonstration of the QuickCart seller workspace and store-management tools."],
@@ -146,14 +146,17 @@ export default async function handler(req, res) {
   const protocol = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim() === "http" ? "http" : "https";
   const origin = protocol + "://" + forwardedHost;
   const requestUrl = new URL(req.url || "/", origin);
-  const path = "/" + String(requestUrl.searchParams.get("path") || "").replace(/^\\/+/, "");
-  const search = requestUrl.searchParams.get("query") ? "?" + requestUrl.searchParams.get("query") : "";
+  const path = "/" + String(requestUrl.searchParams.get("path") || "").replace(/^\/+/, "");
+  const originalQuery = new URLSearchParams(requestUrl.searchParams);
+  originalQuery.delete("path");
+  originalQuery.delete("query");
+  const search = originalQuery.toString() ? "?" + originalQuery.toString() : "";
   const segments = path.split("/").filter(Boolean);
   const storeIndex = segments.indexOf("store");
   const data = {};
   if (storeIndex >= 0 && segments[storeIndex + 1] && !segments.includes("auth")) {
     data.storefront = await getJson(API_ORIGIN + "/api/storefront/" + encodeURIComponent(segments[storeIndex + 1]));
-  } else if (path.replace(/\\/+$/, "") === "/marketplace") {
+  } else if (path.replace(/\/+$/, "") === "/marketplace") {
     data.marketplace = await getJson(API_ORIGIN + "/api/marketplace");
   }
   const html = buildPage(path, search, origin, data);
