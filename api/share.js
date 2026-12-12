@@ -1,5 +1,5 @@
 const API_ORIGIN = (process.env.API_URL || process.env.VITE_API_URL || "https://quickcart-api-f7x7.onrender.com").replace(/\/+$/, "");
-const FALLBACK_IMAGE = "https://ad3n1x.github.io/QuickCart/quickcart-social.svg";
+const FALLBACK_IMAGE = "https://quick-cart-ad3n1x.vercel.app/quickcart-social.svg";
 
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -99,7 +99,13 @@ function buildPage(path, search, origin, data) {
     else if (normalized) { title = prettyPath(normalized) + " | QuickCart by AD3N1X"; description = "Explore " + prettyPath(normalized) + " on QuickCart by AD3N1X."; }
   }
 
-  const canonical = origin + path + search;
+  const canonicalParams = new URLSearchParams();
+  for (const key of ["product", "productId", "item"]) {
+    const value = url.searchParams.get(key);
+    if (value) { canonicalParams.set(key, value); break; }
+  }
+  const canonicalQuery = canonicalParams.toString();
+  const canonical = origin + path + (canonicalQuery ? "?" + canonicalQuery : "");
   const safeTitle = escapeHtml(title);
   const safeDescription = escapeHtml(description);
   const safeCanonical = escapeHtml(canonical);
