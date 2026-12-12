@@ -136,7 +136,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
         revokedAt: { $exists: false }, expiresAt: { $gt: new Date().toISOString() }
       });
       if (!record) return res.status(401).json({ error: "Developer MCP credential is invalid, expired or revoked." });
-      const credential = await database.collection("admin_credentials").findOne({ id: "primary-admin", email: String(adminEmail || "").toLowerCase() }, { projection: { _id: 0, id: 1 } });
+      const credential = await database.collection("admin_credentials").findOne({ id: "primary-admin", email: String(adminEmail || "").toLowerCase() }, { projection: { _id: 0, id: 1, passwordChangedAt: 1 } });
       if (!credential) return res.status(401).json({ error: "The primary administrator account is unavailable." });
       if (credential.passwordChangedAt && new Date(record.createdAt) <= new Date(credential.passwordChangedAt)) return res.status(401).json({ error: "This Developer MCP credential predates the latest administrator password change. Generate a new credential." });
       await database.collection(collection).updateOne({ id: record.id }, { $set: { lastUsedAt: new Date().toISOString() } });
