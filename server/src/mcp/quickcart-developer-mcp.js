@@ -59,7 +59,13 @@ const FEATURES = [
   { area: "Seller MCP", checks: ["seller MCP token records"], mode: "token storage check" },
   { area: "Buyer MCP", checks: ["buyer MCP token records"], mode: "token storage check" },
   { area: "Media", checks: ["QuickCart media storage"], mode: "storage availability check" },
-  { area: "Business OS", checks: ["business OS route registration"], mode: "repository inventory" }
+  { area: "Business OS", checks: ["business OS route registration"], mode: "repository inventory" },
+  { area: "Runtime diagnostics", checks: ["uptime", "Node version", "database ping latency", "configuration readiness"], mode: "read-only diagnostics" },
+  { area: "Security posture", checks: ["secret configuration presence", "admin credential presence", "token expiry and storage policy"], mode: "non-invasive security review" },
+  { area: "Database structure", checks: ["collection counts", "index metadata"], mode: "read-only database diagnostics" },
+  { area: "Platform metrics", checks: ["aggregate buyer, seller, store, product, order and discount counts"], mode: "privacy-safe aggregate metrics" },
+  { area: "Data quality", checks: ["missing and dangling ownership references"], mode: "capped identifier-only audit" },
+  { area: "Tenant isolation", checks: ["store-to-seller", "product-to-store", "order-to-store references"], mode: "ownership-reference audit; not an authorization penetration test" }
 ];
 
 export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, randomUUID, randomBytes }) {
