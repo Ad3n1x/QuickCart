@@ -15,6 +15,7 @@ import BusinessOS from "../features/dashboard/BusinessOS.jsx";
 import Marketplace from "../features/marketplace/Marketplace.jsx";
 import {DemoHub,SellerDemo} from "../features/demo/DualDemo.jsx";
 import StoryDemo from "../features/demo/StoryDemo.jsx";
+import StoryFeaturePage from "../features/demo/StoryFeaturePage.jsx";
 import AdminDashboard from "../features/admin/AdminDashboard.jsx";
 import AdminAuth from "../features/admin/AdminAuth.jsx";
 import AdminPasswordRecovery from "../features/admin/AdminPasswordRecovery.jsx";
@@ -35,7 +36,7 @@ const routeMatchers=[
  {pattern:/^\/marketplace$/,resolve:()=>({type:"marketplace"})},
  {pattern:/^\/ad-demo$/,resolve:()=>({type:"marketplace-demo"})},
  {pattern:/^\/demo$/,resolve:()=>({type:"demo-hub"})},
- {pattern:/^\/story-demo$/,resolve:()=>({type:"story-demo"})},
+ {pattern:/^\/story-demo(?:\/([^/]+))?$/,resolve:m=>({type:m[1]?"story-feature":"story-demo",slug:m[1]||""})},
  {pattern:/^\/seller-demo$/,resolve:()=>({type:"seller-demo"})},
  {pattern:/^\/admin\/login$/,resolve:()=>({type:"admin-login"})},
  {pattern:/^\/admin\/forgot-password$/,resolve:()=>({type:"admin-forgot-password"})},
@@ -186,7 +187,8 @@ export default function App(){
   if(route.type==="admin")return <AdminDashboard onSignOut={()=>{sessionStorage.removeItem("quickcart_admin_token");go("/admin/login",true)}}/>;
    if(route.type==="account-recovery")return <PasswordRecovery accountType={route.accountType} mode={route.mode} onBack={()=>go(route.accountType==="buyer"?"/marketplace/auth/login":"/auth/login")} onHome={goHome}/>;
   if(route.type==="demo-hub")return <><UnsignedHomeLink onClick={goHome}/><DemoHub/></>;
-  if(route.type==="story-demo")return <StoryDemo/>;
+  if(route.type==="story-feature")return <StoryFeaturePage slug={route.slug}/>;
+   if(route.type==="story-demo")return <StoryDemo/>;
   if(route.type==="seller-demo")return <><UnsignedHomeLink onClick={goHome}/><SellerDemo/></>;
   if(route.type==="landing")return <Landing onAuth={m=>go("/auth/"+m)} onMarketplace={()=>go("/marketplace")} canInstall={Boolean(install)} onInstall={async()=>{try{await install?.prompt();await install?.userChoice}catch{}setInstall(null)}}/>;
   // Customer credentials must never render seller workspace routes, even for one render before effects run.
