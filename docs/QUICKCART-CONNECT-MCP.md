@@ -81,7 +81,7 @@ The MCP endpoint runs inside the existing Node.js API service. No separate datab
 
 ## Current limitations and recommended next features
 
-The current seller connection is intentionally read-only. It is useful for store insight and lookup, but it is not yet an order-management or store-automation API.
+The seller connection includes read tools and selected write tools. Write tools require an explicit `confirm: true` argument and are restricted to the store bound to the token. Supported writes include product and store updates, stock adjustments, discounts, expenses, invoices, suppliers, purchase orders, delivery assignments/status updates, referrals, and preparing abandoned-checkout follow-ups. A prepared follow-up does not send a customer message, and a draft purchase order is not sent to a supplier. Review each tool's schema and confirmation boundary before enabling it in an AI client.
 
 Recommended additions, in priority order:
 
