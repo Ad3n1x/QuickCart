@@ -1,6 +1,6 @@
 # QuickCart — Product Vision
 
-**Product direction:** A Nigeria-first business and shopping platform for independent sellers and shoppers, growing into a connected operating system for small businesses.
+**Product direction:** A globally accessible business and shopping platform for independent sellers and shoppers, growing into a connected operating system for small businesses.
 
 ## Founding problem
 
@@ -37,7 +37,7 @@ QuickCart should connect the buyer shopping journey with the seller's day-to-day
 
 ## Non-negotiable operating constraints
 
-- Nigeria is the initial market; currency, phone handling and seller workflows must be suitable for that market.
+- The product should be usable by sellers and shoppers in different countries. WhatsApp-connected communication is the baseline requirement; country-specific payment and currency support must be clearly identified rather than assumed.
 - Buyers and sellers are distinct account contexts with explicit ownership and authorization.
 - Every seller/business record must be scoped to the authenticated store on every read and write.
 - Buyer payments remain directly arranged with sellers in the current model. QuickCart must not imply escrow, custody of funds or guaranteed settlement.
