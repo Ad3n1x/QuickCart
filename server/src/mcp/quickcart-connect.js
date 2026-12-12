@@ -279,7 +279,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
         if (confirm !== true) throw new Error("Confirmation required. Set confirm=true to upload this image.");
         if (attachTo === "product" && !productId) throw new Error("productId is required when attachTo is product.");
         if (attachTo !== "product" && productId) throw new Error("productId can only be supplied when attachTo is product.");
-        const normalized = imageBase64.replace(/^data:image\\/(?:jpeg|png|webp|gif);base64,/i, "").replace(/\\s/g, "");
+        const normalized = imageBase64.replace(/^data:image\/(?:jpeg|png|webp|gif);base64,/i, "").replace(/\s/g, "");
         if (!/^[A-Za-z0-9+/]*={0,2}$/.test(normalized) || normalized.length % 4 === 1) throw new Error("imageBase64 must contain valid base64 image data.");
         const bytes = Buffer.from(normalized, "base64");
         if (!bytes.length || bytes.length > 4 * 1024 * 1024) throw new Error("Image must be between 1 byte and 4 MiB.");
@@ -309,7 +309,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
           upload.once("finish", resolve);
           upload.end(bytes);
         });
-        const baseUrl = (process.env.PUBLIC_API_URL || "https://quickcart-api-f7x7.onrender.com").replace(/\\/+$/, "");
+        const baseUrl = (process.env.PUBLIC_API_URL || "https://quickcart-api-f7x7.onrender.com").replace(/\/+$/, "");
         const imageUrl = baseUrl + "/api/media/" + imageId.toString();
         try {
           if (attachTo === "product") {
