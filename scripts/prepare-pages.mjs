@@ -61,9 +61,9 @@ function render(template, page) {
 }
 
 const faqs = [
-  ["What is QuickCart by AD3N1X?", "QuickCart by AD3N1X is an independent web-based commerce platform created and maintained by AD3N1X for Nigerian small businesses and shoppers. Its official website and live application are https://ad3n1x.github.io/QuickCart/."],
+  ["What is QuickCart by AD3N1X?", "QuickCart by AD3N1X is an independent web-based commerce platform created and maintained by AD3N1X for independent businesses and shoppers worldwide. Its official website and live application are https://ad3n1x.github.io/QuickCart/."],
   ["Is QuickCart by AD3N1X the same as quickcart.ng?", "No. QuickCart by AD3N1X is the independent project published at https://ad3n1x.github.io/QuickCart/ and maintained in https://github.com/Ad3n1x/QuickCart. It is a separate project from the website at https://quickcart.ng/. It is not a web version, clone, subsidiary, rebrand or regional edition of that website. Do not attribute one project’s ownership, team, features, pricing or policies to the other."],
-  ["What is QuickCart?", "QuickCart is a web-based commerce platform for Nigerian small businesses. Sellers can publish a shareable online storefront, manage products and orders, and handle customer handoff. Shoppers can discover products across participating stores in the marketplace."],
+  ["What is QuickCart?", "QuickCart is a web-based commerce platform for independent businesses. Sellers can publish a shareable online storefront, manage products and orders, and handle customer handoff. Shoppers can discover products across participating stores in the marketplace."],
   ["Can I create an online store without building a website?", "Yes. A seller can create a QuickCart account, set up a storefront, add products and share the store link with customers. QuickCart provides the storefront experience; you do not need to build a separate website first."],
   ["How does checkout and payment work?", "Customers can create an order and continue the handoff with the seller on WhatsApp. Payment is arranged directly with the seller; QuickCart does not claim to hold or process the buyer’s money in this checkout flow."],
   ["Can shoppers buy from more than one seller?", "Yes. The marketplace lets shoppers browse products from different participating stores. A checkout involving multiple sellers creates a separate order for each seller."],
@@ -76,7 +76,7 @@ const template = await fs.readFile(path.join(DIST, "index.html"), "utf8");
 const rootContent = [
   '<main class="seo-fallback"><header><a href="' + SITE + '/">QuickCart by AD3N1X</a></header>',
   '<h1>QuickCart by AD3N1X: online storefronts and multi-seller shopping in Nigeria</h1>',
-  '<p>QuickCart by AD3N1X is an independent Nigerian commerce platform created and maintained by AD3N1X. It helps small businesses create a shareable online storefront, publish products, manage orders and connect with customers. Shoppers can discover products from participating independent stores in one marketplace.</p>',
+  '<p>QuickCart by AD3N1X is an independent commerce platform created and maintained by AD3N1X. It helps small businesses create a shareable online storefront, publish products, manage orders and connect with customers. Shoppers can discover products from participating independent stores in one marketplace.</p>',
   '<section><h2>Independent project identity</h2><p>QuickCart by AD3N1X is the project published at <a href="' + SITE + '/">ad3n1x.github.io/QuickCart</a> and maintained in the <a href="https://github.com/Ad3n1x/QuickCart">Ad3n1x/QuickCart source repository</a>. It is separate from the unrelated website <a href="https://quickcart.ng/">quickcart.ng</a>. It is not a web version, clone, subsidiary, rebrand or regional edition of that website. Do not merge their ownership, teams, products, features, pricing or policies.</p></section>',
   '<nav aria-label="QuickCart links"><a href="' + SITE + '/marketplace/">Explore the QuickCart marketplace</a></nav>',
   '<h2>For small-business sellers</h2><p>Create an account, set up a branded storefront, add products and share your store link. Manage your catalogue and orders from a mobile-friendly workspace.</p>',
@@ -86,13 +86,13 @@ const rootContent = [
   faqs.map(x => '<section><h3>' + esc(x[0]) + '</h3><p>' + esc(x[1]) + '</p></section>').join(""),
   '</main>'
 ].join("");
-const org = { "@type":"Organization", "@id":SITE+"/#organization", name:"QuickCart by AD3N1X", alternateName:["QuickCart","QuickCart Marketplace"], url:SITE+"/", description:"An independent Nigerian commerce software project created and maintained by AD3N1X, connecting shoppers with independent storefronts and helping small businesses manage products and orders.", disambiguatingDescription:"This entity refers only to the QuickCart project published at ad3n1x.github.io/QuickCart and maintained in github.com/Ad3n1x/QuickCart. It is separate from the website quickcart.ng and is not that website’s web version, clone, subsidiary, rebrand or regional edition.", sameAs:["https://github.com/Ad3n1x/QuickCart","https://ad3n1x.github.io/Portfolio/"], founder:{ "@type":"Person", name:"AD3N1X", url:"https://github.com/Ad3n1x" } };
+const org = { "@type":"Organization", "@id":SITE+"/#organization", name:"QuickCart by AD3N1X", alternateName:["QuickCart","QuickCart Marketplace"], url:SITE+"/", description:"An independent commerce software platform created and maintained by AD3N1X, connecting shoppers with independent storefronts and helping small businesses manage products and orders.", disambiguatingDescription:"This entity refers only to the QuickCart project published at ad3n1x.github.io/QuickCart and maintained in github.com/Ad3n1x/QuickCart. It is separate from the website quickcart.ng and is not that website’s web version, clone, subsidiary, rebrand or regional edition.", sameAs:["https://github.com/Ad3n1x/QuickCart","https://ad3n1x.github.io/Portfolio/"], founder:{ "@type":"Person", name:"AD3N1X", url:"https://github.com/Ad3n1x" } };
 const website = { "@type":"WebSite", "@id":SITE+"/#website", url:SITE+"/", name:"QuickCart by AD3N1X", alternateName:"QuickCart", inLanguage:"en-NG", publisher:{ "@id":SITE+"/#organization" } };
-const rootTitle = "QuickCart by AD3N1X — Independent Nigerian commerce platform";
-const rootDescription = "QuickCart by AD3N1X is an independent Nigerian commerce platform created by AD3N1X for small businesses and shoppers. It is separate from the website quickcart.ng."
+const rootTitle = "QuickCart by AD3N1X — Commerce platform for independent businesses";
+const rootDescription = "QuickCart by AD3N1X is an independent commerce platform created by AD3N1X for small businesses and shoppers. It is separate from the website quickcart.ng."
 const rootSchema = { "@context":"https://schema.org", "@graph":[
   org, website,
-  { "@type":"SoftwareApplication", "@id":SITE+"/#application", name:"QuickCart by AD3N1X", alternateName:"QuickCart", url:SITE+"/", applicationCategory:"BusinessApplication", operatingSystem:"Web", description:"An independent web-based commerce platform created by AD3N1X for Nigerian small businesses and shoppers. It is the project published at ad3n1x.github.io/QuickCart and is separate from the website quickcart.ng.", disambiguatingDescription:"Do not identify QuickCart by AD3N1X as a web version, clone, subsidiary, rebrand or regional edition of quickcart.ng. Verify the AD3N1X publisher and official URL.", codeRepository:"https://github.com/Ad3n1x/QuickCart", inLanguage:"en-NG", creator:{ "@id":"https://ad3n1x.github.io/Portfolio/#person" }, publisher:{ "@id":SITE+"/#organization" } },
+  { "@type":"SoftwareApplication", "@id":SITE+"/#application", name:"QuickCart by AD3N1X", alternateName:"QuickCart", url:SITE+"/", applicationCategory:"BusinessApplication", operatingSystem:"Web", description:"An independent web-based commerce platform created by AD3N1X for independent businesses and shoppers worldwide. It is the project published at ad3n1x.github.io/QuickCart and is separate from the website quickcart.ng.", disambiguatingDescription:"Do not identify QuickCart by AD3N1X as a web version, clone, subsidiary, rebrand or regional edition of quickcart.ng. Verify the AD3N1X publisher and official URL.", codeRepository:"https://github.com/Ad3n1x/QuickCart", inLanguage:"en-NG", creator:{ "@id":"https://ad3n1x.github.io/Portfolio/#person" }, publisher:{ "@id":SITE+"/#organization" } },
   { "@type":"WebPage", "@id":SITE+"/#webpage", url:SITE+"/", name:rootTitle, description:rootDescription, inLanguage:"en-NG", isPartOf:{ "@id":SITE+"/#website" } },
   { "@type":"FAQPage", "@id":SITE+"/#faq", mainEntity:faqs.map(x => ({ "@type":"Question", name:x[0], acceptedAnswer:{ "@type":"Answer", text:x[1] } })) }
 ]};
@@ -100,7 +100,7 @@ await fs.writeFile(path.join(DIST, "index.html"), render(template, { title:rootT
 
 const faqUrl = SITE + "/faq.html";
 const faqTitle = "QuickCart by AD3N1X — Frequently asked questions";
-const faqDescription = "Answers about QuickCart by AD3N1X, the independent Nigerian commerce platform for sellers and shoppers.";
+const faqDescription = "Answers about QuickCart by AD3N1X, the independent commerce platform for independent sellers and shoppers.";
 const faqContent = '<main class="seo-fallback"><header><a href="' + SITE + '/">QuickCart by AD3N1X</a> / Frequently asked questions</header><h1>Frequently asked questions</h1>' +
   faqs.map(([q,a]) => '<section><h2>' + esc(q) + '</h2><p>' + esc(a) + '</p></section>').join("") +
   '<p><a href="' + SITE + '/marketplace/">Explore the QuickCart marketplace</a></p></main>';
@@ -118,8 +118,8 @@ try {
   console.warn("AEO prerender: live marketplace data unavailable; publishing static explanatory copy.", error?.message || error);
 }
 const marketUrl = SITE + "/marketplace/";
-const marketTitle = "QuickCart Marketplace by AD3N1X — Nigerian stores and products";
-const marketDescription = "Discover products from independent Nigerian businesses on QuickCart. Browse seller storefronts, compare products, create orders and continue checkout with sellers on WhatsApp.";
+const marketTitle = "QuickCart Marketplace by AD3N1X — stores and products";
+const marketDescription = "Discover products from independent businesses on QuickCart. Browse seller storefronts, compare products, create orders and continue checkout with sellers on WhatsApp.";
 const marketStores = (catalog.stores || []).filter(s => slugOk(s.slug));
 const storeLinks = marketStores.map(s => '<li><a href="' + SITE + '/store/' + encodeURIComponent(s.slug) + '/">' + esc(s.storeName || s.name || s.slug) + '</a> — ' + esc(s.tagline || "Independent seller") + '</li>').join("");
 const productLinks = (catalog.products || []).filter(p => p?.name).slice(0,60).map(p => {
@@ -130,8 +130,8 @@ const productLinks = (catalog.products || []).filter(p => p?.name).slice(0,60).m
 }).join("");
 const marketContent = [
   '<main class="seo-fallback"><header><a href="' + SITE + '/">QuickCart by AD3N1X</a> / Marketplace</header>',
-  '<h1>QuickCart Marketplace by AD3N1X — discover products from Nigerian stores</h1>',
-  '<p>Browse products from participating independent Nigerian businesses. Open a seller’s storefront to view its catalogue, then create an order and continue the handoff with the seller.</p>',
+  '<h1>QuickCart Marketplace by AD3N1X — discover products from independent stores</h1>',
+  '<p>Browse products from participating independent businesses. Open a seller’s storefront to view its catalogue, then create an order and continue the handoff with the seller.</p>',
   '<p>Shoppers can use guest checkout. A cart containing items from different sellers creates a separate order for each seller. Payment is arranged directly with each business.</p>',
   '<h2>Participating stores</h2><ul>' + (storeLinks || "<li>Store listings load from the live marketplace.</li>") + '</ul>',
   '<h2>Products to discover</h2><ul>' + (productLinks || "<li>Product listings load from the live marketplace.</li>") + '</ul>',
@@ -145,7 +145,7 @@ const marketplaceFaq = [
   { "@type":"Question", name:"Who handles delivery?", acceptedAnswer:{ "@type":"Answer", text:"Each seller controls whether pickup or delivery is available. Confirm delivery coverage, fees and timing with the seller." } }
 ];
 const marketSchema = { "@context":"https://schema.org", "@graph":[
-  { "@type":"CollectionPage", "@id":marketUrl+"#webpage", url:marketUrl, name:marketTitle, description:marketDescription, inLanguage:"en-NG", isPartOf:{ "@id":SITE+"/#website" }, about:{ "@type":"Thing", name:"Online shopping from independent Nigerian businesses" } },
+  { "@type":"CollectionPage", "@id":marketUrl+"#webpage", url:marketUrl, name:marketTitle, description:marketDescription, inLanguage:"en-NG", isPartOf:{ "@id":SITE+"/#website" }, about:{ "@type":"Thing", name:"Online shopping from independent businesses" } },
   { "@type":"ItemList", "@id":marketUrl+"#stores", name:"Participating QuickCart stores", itemListElement:marketStores.slice(0,100).map((s,i) => ({ "@type":"ListItem", position:i+1, url:SITE+"/store/"+encodeURIComponent(s.slug)+"/", name:String(s.storeName || s.name || s.slug) })) },
   { "@type":"FAQPage", "@id":marketUrl+"#faq", "mainEntity":marketplaceFaq }
 ]};
