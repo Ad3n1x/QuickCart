@@ -12,7 +12,7 @@ const STATUS_MESSAGES = {
   cancelled: "Your order has been cancelled. Please contact the store if you need help."
 };
 
-export function normalizeWhatsAppNumber(value, defaultCountryCode = "") {
+export function normalizeWhatsAppNumber(value, defaultCountryCode = "234") {
   const raw = String(value ?? "").trim();
   if (!raw) return "";
   const digits = raw.replace(/\D/g, "");
