@@ -66,6 +66,24 @@ export function registerQuickCartBuyerMcp(app,{db,customerAuth,randomUUID,random
    const storeIds=[...new Set(products.map(product=>product.storeId))],stores=await database.collection("stores").find({id:{$in:storeIds}},{projection:{_id:0,id:1,storeName:1,slug:1}}).toArray(),storeMap=new Map(stores.map(store=>[store.id,store]));
    return result({count:products.length,products:products.map(product=>({...product,store:storeMap.get(product.storeId)||null}))});
   });
+  if(allows("quickcart:buyer:checkout:prepare")) server.registerTool("quickcart_prepare_checkout",{
+   title:"Prepare a checkout quote",
+   description:"Build a read-only checkout quote for one store. Checks active products, stock, fulfilment availability and estimated total. Does not create an order, reserve stock, submit checkout, contact the seller or initiate payment. The buyer must complete checkout in QuickCart.",
+   inputSchema:z.object({items:z.array(z.object({productId:z.string().min(1),quantity:z.number().int().min(1).max(50)})).min(1).max(30),fulfillment:z.enum(["pickup","delivery"]).default("pickup")}),
+   annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
+  },async({items,fulfillment})=>{
+   const database=await db(),ids=[...new Set(items.map(item=>item.productId))];
+   const products=await database.collection("products").find({id:{$in:ids},active:{$ne:false}},{projection:{_id:0,id:1,storeId:1,name:1,price:1,stock:1}}).toArray();
+   if(products.length!==ids.length)throw new Error("One or more products are unavailable.");
+   const storeIds=[...new Set(products.map(product=>product.storeId))];
+   if(storeIds.length!==1)throw new Error("Prepare a separate checkout for each store.");
+   const store=await database.collection("stores").findOne({id:storeIds[0]},{projection:{_id:0,id:1,storeName:1,deliveryEnabled:1,deliveryFee:1}});
+   if(!store)throw new Error("Store is unavailable.");
+   if(fulfillment==="delivery"&&store.deliveryEnabled===false)throw new Error("This store does not offer delivery.");
+   const lines=items.map(item=>{const product=products.find(row=>row.id===item.productId);if(Number(product.stock)<item.quantity)throw new Error(product.name+" does not have enough stock.");return {productId:product.id,name:product.name,unitPrice:Number(product.price||0),quantity:item.quantity,lineTotal:Math.round(Number(product.price||0)*item.quantity*100)/100};});
+   const subtotal=Math.round(lines.reduce((sum,line)=>sum+line.lineTotal,0)*100)/100,deliveryFee=fulfillment==="delivery"?Math.max(0,Number(store.deliveryFee||0)):0;
+   return result({quoteOnly:true,store:{id:store.id,name:store.storeName||"QuickCart Store"},items:lines,fulfillment,subtotal,deliveryFee,estimatedTotal:Math.round((subtotal+deliveryFee)*100)/100,currency:"NGN",nextStep:"Review this quote, then complete checkout yourself in the QuickCart marketplace. No order has been placed and no payment has been initiated."});
+  });
   return server;
  },{responseMode:"json"});
  const nodeHandler=toNodeHandler(handler);
