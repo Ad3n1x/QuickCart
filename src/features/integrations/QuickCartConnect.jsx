@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from "react";
+import {createPortal} from "react-dom";
 import {api} from "../../lib/api.js";
 import {Copy,Link2,Plus,RefreshCw,ShieldCheck,Trash2,X,PlugZap} from "lucide-react";
 
@@ -44,5 +45,5 @@ export default function QuickCartConnect({audience="seller",store}){
   <div className="form-note"><ShieldCheck size={15} style={{verticalAlign:"middle",marginRight:6}}/> Tokens are stored as hashes and restricted to the selected account/store. Seller tokens include read/write permissions; buyer tokens remain read-only. You can revoke them at any time.</div>
  </div>;
  if(!buyer)return panel;
- return <><button type="button" className="market-signin" onClick={()=>setOpen(true)}><Link2 size={15}/> AI connections</button>{open&&<div className="market-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}><section className="market-connect-modal" style={{maxWidth:620}}><header><div><span className="market-kicker">ACCOUNT INTEGRATIONS</span><h2>AI connections</h2></div><button type="button" className="market-icon-button" onClick={()=>setOpen(false)} aria-label="Close"><X size={18}/></button></header>{panel}</section></div>}</>;
+ return <><button type="button" className="market-signin" onClick={()=>setOpen(true)}><Link2 size={15}/> AI connections</button>{open&&createPortal(<div className="market-overlay market-connect-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}><section className="market-connect-modal" role="dialog" aria-modal="true" aria-labelledby="quickcart-connect-title" style={{maxWidth:760}}><header><div><span className="market-kicker">ACCOUNT INTEGRATIONS</span><h2 id="quickcart-connect-title">AI connections</h2></div><button type="button" className="market-icon-button" onClick={()=>setOpen(false)} aria-label="Close"><X size={18}/></button></header>{panel}</section></div>,document.body)}</>;
 }
