@@ -10,6 +10,43 @@ const COLLECTIONS = [
 const hash = value => createHash("sha256").update(String(value)).digest("hex");
 const result = value => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }] });
 
+const QA_WORKFLOW_URL = "https://api.github.com/repos/Ad3n1x/QuickCart/actions/workflows/qa-agents.yml";
+async function githubRequest(path, options = {}) {
+  const token = process.env.GITHUB_ACTIONS_TOKEN;
+  if (!token) throw new Error("GITHUB_ACTIONS_TOKEN is not configured on the QuickCart API service.");
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: "Bearer " + token,
+      "X-GitHub-Api-Version": "2022-11-28",
+      ...(options.headers || {})
+    }
+  });
+  if (!response.ok && response.status !== 204) {
+    const body = await response.text().catch(() => "");
+    throw new Error("GitHub Actions request failed (" + response.status + "). " + body.slice(0, 300));
+  }
+  return response.status === 204 ? null : response.json();
+}
+async function dispatchFullQa(database, randomUUID) {
+  const recent = await database.collection("developer_mcp_qa_runs").findOne({ createdAt: { $gt: new Date(Date.now() - 60000).toISOString() } });
+  if (recent) throw new Error("A full QA run was requested recently. Wait one minute before starting another.");
+  await githubRequest(QA_WORKFLOW_URL + "/dispatches", { method: "POST", body: JSON.stringify({ ref: "main" }), headers: { "Content-Type": "application/json" } });
+  const record = { id: randomUUID(), workflow: "qa-agents.yml", ref: "main", createdAt: new Date().toISOString(), status: "dispatched" };
+  await database.collection("developer_mcp_qa_runs").insertOne(record);
+  return { ...record, workflowUrl: "https://github.com/Ad3n1x/QuickCart/actions/workflows/qa-agents.yml" };
+}
+async function readFullQaStatus() {
+  const data = await githubRequest(QA_WORKFLOW_URL + "/runs?branch=main&per_page=5");
+  return (data.workflow_runs || []).map(run => ({
+    id: run.id, name: run.name, status: run.status, conclusion: run.conclusion,
+    branch: run.head_branch, commit: run.head_sha, createdAt: run.created_at,
+    updatedAt: run.updated_at, url: run.html_url
+  }));
+}
+
+
 const FEATURES = [
   { area: "Buyer accounts", checks: ["buyer account collection", "buyer MCP token records"], mode: "read-only audit" },
   { area: "Seller accounts", checks: ["seller account collection", "seller MCP token records"], mode: "read-only audit" },
@@ -170,7 +207,8 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
         adminAuthentication: Boolean(process.env.ADMIN_JWT_SECRET),
         emailProvider: Boolean(process.env.BREVO_API_KEY && process.env.BREVO_FROM_EMAIL),
         paymentProvider: Boolean(process.env.ALATPAY_SECRET_KEY && process.env.ALATPAY_BUSINESS_ID),
-        frontendUrl: Boolean(process.env.FRONTEND_URL)
+        frontendUrl: Boolean(process.env.FRONTEND_URL),
+        githubActions: Boolean(process.env.GITHUB_ACTIONS_TOKEN)
       };
       const checks = [
         { name: "MongoDB", status: databaseStatus },
@@ -179,6 +217,32 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
       const healthy = databaseStatus === "connected" && config.authentication && config.adminAuthentication;
       await audit(database, "developer_mcp_health_check", healthy ? "passed" : "needs_attention");
       return result({ status: healthy ? "healthy" : "needs_attention", checkedAt: new Date().toISOString(), checks });
+    });
+
+
+    server.registerTool("quickcart_dev_run_full_qa", {
+      title: "Run the full QuickCart CI QA pipeline",
+      description: "Dispatch the repository's GitHub Actions QA workflow on main. It runs static checks, backend unit tests, production build, desktop/mobile Playwright journeys, dependency audit and performance smoke tests. Requires GITHUB_ACTIONS_TOKEN on the API service with Actions write/read permission. Does not test against production customer data.",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
+    }, async () => {
+      const database = await db();
+      try {
+        const run = await dispatchFullQa(database, randomUUID);
+        await audit(database, "developer_mcp_full_qa_dispatched", "success");
+        return result({ started: true, run, note: "The workflow is asynchronous. Use quickcart_dev_get_full_qa_status to inspect its progress." });
+      } catch (error) {
+        await audit(database, "developer_mcp_full_qa_dispatch", "failed");
+        throw error;
+      }
+    });
+
+    server.registerTool("quickcart_dev_get_full_qa_status", {
+      title: "Get full QuickCart QA status",
+      description: "Read the five most recent GitHub Actions QA runs for the main branch, including status, conclusion, commit and run URL.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true }
+    }, async () => {
+      const runs = await readFullQaStatus();
+      return result({ configured: true, runs });
     });
 
     server.registerTool("quickcart_dev_run_readonly_audit", {
