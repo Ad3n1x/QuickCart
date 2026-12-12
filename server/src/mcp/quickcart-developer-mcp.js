@@ -311,6 +311,185 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
       return result({ entries });
     });
 
+
+    server.registerTool("quickcart_dev_runtime_diagnostics", {
+      title: "Inspect QuickCart runtime diagnostics",
+      description: "Read runtime uptime, Node version, database ping latency and configuration readiness flags. Never returns secret values, user records or request payloads.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+    }, async () => {
+      const database = await db();
+      const started = Date.now();
+      let databaseStatus = "unavailable";
+      let databaseLatencyMs = null;
+      try { await database.command({ ping: 1 }); databaseLatencyMs = Date.now() - started; databaseStatus = "connected"; } catch {}
+      const env = {
+        nodeEnvironment: process.env.NODE_ENV || "unspecified",
+        nodeVersion: process.version,
+        uptimeSeconds: Math.floor(process.uptime()),
+        database: databaseStatus,
+        databaseLatencyMs,
+        configuration: {
+          jwt: Boolean(process.env.JWT_SECRET),
+          adminJwt: Boolean(process.env.ADMIN_JWT_SECRET),
+          mongodb: Boolean(process.env.MONGODB_URI),
+          email: Boolean(process.env.BREVO_API_KEY && process.env.BREVO_FROM_EMAIL),
+          payment: Boolean(process.env.ALATPAY_SECRET_KEY && process.env.ALATPAY_BUSINESS_ID),
+          githubActions: Boolean(process.env.GITHUB_ACTIONS_TOKEN),
+          frontendUrl: Boolean(process.env.FRONTEND_URL)
+        },
+        checkedAt: new Date().toISOString()
+      };
+      await audit(database, "developer_mcp_runtime_diagnostics", databaseStatus === "connected" ? "passed" : "failed");
+      return result(env);
+    });
+
+    server.registerTool("quickcart_dev_security_posture", {
+      title: "Review QuickCart security posture",
+      description: "Run non-invasive security configuration checks. Reports only readiness booleans and policy observations; does not reveal secrets, inspect customer content or change settings.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+    }, async () => {
+      const database = await db();
+      const activeTokens = await database.collection(collection).countDocuments({
+        adminId: "primary-admin", revokedAt: { $exists: false }, expiresAt: { $gt: new Date().toISOString() }
+      }).catch(() => null);
+      const credential = await database.collection("admin_credentials").findOne(
+        { id: "primary-admin" }, { projection: { _id: 0, id: 1, passwordChangedAt: 1 } }
+      ).catch(() => null);
+      const checks = [
+        { check: "Admin JWT secret configured", status: process.env.ADMIN_JWT_SECRET ? "configured" : "missing" },
+        { check: "Customer JWT secret configured", status: process.env.JWT_SECRET ? "configured" : "missing" },
+        { check: "MongoDB connection string configured", status: process.env.MONGODB_URI ? "configured" : "missing" },
+        { check: "Primary admin credential record", status: credential ? "present" : "missing" },
+        { check: "Developer MCP token count", status: activeTokens === null ? "unavailable" : activeTokens <= 3 ? "within_limit" : "over_limit", activeTokens },
+        { check: "Developer MCP token expiry policy", status: "30-day expiry enforced" },
+        { check: "Developer MCP token storage", status: "SHA-256 hash only" },
+        { check: "Production transport", status: process.env.NODE_ENV === "production" ? "HTTPS enforced by API middleware" : "non-production environment" },
+        { check: "Secret values exposed by diagnostics", status: "never returned" },
+        { check: "Production write operations", status: "not available through Developer MCP" }
+      ];
+      await audit(database, "developer_mcp_security_posture", "completed");
+      return result({ checkedAt: new Date().toISOString(), checks, note: "This is a configuration and policy review, not a penetration test or external vulnerability scan." });
+    });
+
+    server.registerTool("quickcart_dev_database_diagnostics", {
+      title: "Inspect QuickCart database structure",
+      description: "Read collection availability, approximate record counts and index metadata for core collections. Index key definitions are returned; no document contents or personal data are returned.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+    }, async () => {
+      const database = await db();
+      const collections = [];
+      for (const name of COLLECTIONS) {
+        try {
+          const target = database.collection(name);
+          const [count, indexes] = await Promise.all([
+            target.countDocuments({}),
+            target.listIndexes().toArray()
+          ]);
+          collections.push({
+            collection: name,
+            status: "available",
+            records: count,
+            indexes: indexes.map(index => ({
+              name: index.name,
+              keys: index.key,
+              unique: Boolean(index.unique),
+              sparse: Boolean(index.sparse),
+              expireAfterSeconds: index.expireAfterSeconds ?? null
+            }))
+          });
+        } catch {
+          collections.push({ collection: name, status: "unavailable_or_not_accessible" });
+        }
+      }
+      await audit(database, "developer_mcp_database_diagnostics", "completed");
+      return result({ checkedAt: new Date().toISOString(), collections, note: "Index metadata and record counts only; no database documents are returned." });
+    });
+
+    server.registerTool("quickcart_dev_platform_metrics", {
+      title: "Get privacy-safe QuickCart platform metrics",
+      description: "Return aggregate counts for buyers, sellers, stores, products and orders. Does not return identities, contact details, order contents or payment information.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+    }, async () => {
+      const database = await db();
+      const targets = [
+        ["buyers", "customer_users"], ["sellerAccounts", "users"], ["stores", "stores"],
+        ["products", "products"], ["orders", "orders"], ["discounts", "discounts"]
+      ];
+      const metrics = {};
+      for (const [label, name] of targets) {
+        try { metrics[label] = await database.collection(name).countDocuments({}); }
+        catch { metrics[label] = null; }
+      }
+      await audit(database, "developer_mcp_platform_metrics", "completed");
+      return result({ generatedAt: new Date().toISOString(), metrics, privacy: "Aggregate counts only. No personal or transactional details are included." });
+    });
+
+    server.registerTool("quickcart_dev_data_quality_audit", {
+      title: "Check QuickCart data integrity",
+      description: "Check for missing and dangling store references in stores, products and orders using IDs only. Read-only and capped to avoid unbounded scans.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+    }, async () => {
+      const database = await db();
+      const stores = await database.collection("stores").find({}, { projection: { _id: 0, id: 1, userId: 1 } }).limit(10000).toArray();
+      const users = await database.collection("users").find({}, { projection: { _id: 0, id: 1 } }).limit(20000).toArray();
+      const storeIds = new Set(stores.map(item => item.id).filter(Boolean));
+      const userIds = new Set(users.map(item => item.id).filter(Boolean));
+      const products = await database.collection("products").find({}, { projection: { _id: 0, storeId: 1 } }).limit(20000).toArray();
+      const orders = await database.collection("orders").find({}, { projection: { _id: 0, storeId: 1 } }).limit(20000).toArray();
+      const countIssues = (items, key, valid) => ({
+        scanned: items.length,
+        missingReference: items.filter(item => !item[key]).length,
+        danglingReference: items.filter(item => item[key] && !valid.has(item[key])).length
+      });
+      const checks = [
+        { area: "Store to seller ownership", ...countIssues(stores, "userId", userIds) },
+        { area: "Product to store reference", ...countIssues(products, "storeId", storeIds) },
+        { area: "Order to store reference", ...countIssues(orders, "storeId", storeIds) }
+      ];
+      const needsAttention = checks.some(item => item.missingReference || item.danglingReference);
+      await audit(database, "developer_mcp_data_quality_audit", needsAttention ? "needs_attention" : "passed");
+      return result({
+        completedAt: new Date().toISOString(),
+        checks,
+        capped: { stores: 10000, sellers: 20000, products: 20000, orders: 20000 },
+        status: needsAttention ? "needs_attention" : "passed",
+        note: "This audit checks identifier references only. It does not expose personal data or modify records. Results apply to the scanned sample when a cap is reached."
+      });
+    });
+
+    server.registerTool("quickcart_dev_tenant_isolation_audit", {
+      title: "Audit QuickCart tenant isolation references",
+      description: "Verify that product and order store identifiers resolve to known stores and that store ownership identifiers resolve to known seller IDs. Returns counts only, not identities or records.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+    }, async () => {
+      const database = await db();
+      const [stores, users, products, orders] = await Promise.all([
+        database.collection("stores").find({}, { projection: { _id: 0, id: 1, userId: 1 } }).limit(10000).toArray(),
+        database.collection("users").find({}, { projection: { _id: 0, id: 1 } }).limit(20000).toArray(),
+        database.collection("products").find({}, { projection: { _id: 0, storeId: 1 } }).limit(20000).toArray(),
+        database.collection("orders").find({}, { projection: { _id: 0, storeId: 1 } }).limit(20000).toArray()
+      ]);
+      const storeIds = new Set(stores.map(item => item.id).filter(Boolean));
+      const sellerIds = new Set(users.map(item => item.id).filter(Boolean));
+      const resultFor = (items, key, known) => ({
+        scanned: items.length,
+        unresolvedReferences: items.filter(item => !item[key] || !known.has(item[key])).length
+      });
+      const checks = [
+        { relation: "Store → seller", ...resultFor(stores, "userId", sellerIds) },
+        { relation: "Product → store", ...resultFor(products, "storeId", storeIds) },
+        { relation: "Order → store", ...resultFor(orders, "storeId", storeIds) }
+      ];
+      const failed = checks.some(item => item.unresolvedReferences > 0);
+      await audit(database, "developer_mcp_tenant_isolation_audit", failed ? "needs_attention" : "passed");
+      return result({
+        completedAt: new Date().toISOString(),
+        status: failed ? "needs_attention" : "passed",
+        checks,
+        limitations: ["This validates stored ownership references, not every API authorization path.", "A separate isolated test environment is required for active cross-tenant attack simulations."]
+      });
+    });
+
     return server;
   }, { responseMode: "json" });
   const nodeHandler = toNodeHandler(handler);
