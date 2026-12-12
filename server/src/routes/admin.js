@@ -29,7 +29,26 @@ export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,a
       }
       credential=await credentials.findOne({id:"primary-admin"});
     }
-    if(!credential||normalizeEmail(credential.email)!==configuredEmail)return null;
+    if(!credential||!configuredEmail)return null;
+
+    // The deployed ADMIN_EMAIL is the authoritative primary-admin identity.
+    // Preserve the existing password hash, revoke previous admin sessions,
+    // and invalidate reset links sent to the former address.
+    if(normalizeEmail(credential.email)!==configuredEmail) {
+      const previousEmail=credential.email;
+      const passwordChangedAt=new Date(Math.floor(Date.now()/1000)*1000);
+      const migration=await credentials.updateOne(
+        {id:"primary-admin",email:previousEmail},
+        {$set:{email:configuredEmail,passwordChangedAt}}
+      );
+      if(!migration.matchedCount) {
+        credential=await credentials.findOne({id:"primary-admin"});
+        if(!credential||normalizeEmail(credential.email)!==configuredEmail)return null;
+      } else {
+        await database.collection("admin_password_resets").deleteMany({id:"primary-admin"});
+        credential=await credentials.findOne({id:"primary-admin"});
+      }
+    }
     return credential;
   }
 
