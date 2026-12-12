@@ -124,7 +124,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
   const authenticate = async (req, res, next) => {
     try {
       const header = String(req.headers.authorization || "");
-      const bearer = header.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim() || "";
+      const bearer = header.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || "";
       if (!bearer.startsWith("qc_dev_mcp_")) {
         res.setHeader("WWW-Authenticate", 'Bearer realm="QuickCart Developer MCP"');
         return res.status(401).json({ error: "A private QuickCart Developer MCP credential is required." });
