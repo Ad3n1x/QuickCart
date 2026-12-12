@@ -98,9 +98,20 @@ export default function App(){
    setMeta('meta[property="og:title"]',"content",title);
    setMeta('meta[property="og:description"]',"content",description||"QuickCart account area.");
    setMeta('meta[property="og:locale"]',"content","en_NG");
-   setMeta('meta[name="twitter:card"]',"content","summary");
+   setMeta('meta[property="og:locale:alternate"]',"content","en_US");
+   setMeta('meta[property="og:image"]',"content",origin+"/quickcart-social.svg");
+   setMeta('meta[property="og:image:secure_url"]',"content",origin+"/quickcart-social.svg");
+   setMeta('meta[property="og:image:type"]',"content","image/svg+xml");
+   setMeta('meta[property="og:image:width"]',"content","1200");
+   setMeta('meta[property="og:image:height"]',"content","630");
+   setMeta('meta[property="og:image:alt"]',"content",title+" — QuickCart by AD3N1X");
+   setMeta('meta[property="og:see_also"]',"content","https://github.com/Ad3n1x/QuickCart");
+   setMeta('meta[name="twitter:card"]',"content","summary_large_image");
    setMeta('meta[name="twitter:title"]',"content",title);
    setMeta('meta[name="twitter:description"]',"content",description||"QuickCart account area.");
+   setMeta('meta[name="twitter:image"]',"content",origin+"/quickcart-social.svg");
+   setMeta('meta[name="twitter:image:alt"]',"content",title+" — QuickCart by AD3N1X");
+   setMeta('meta[name="twitter:domain"]',"content","ad3n1x.github.io");
    let canonicalNode=document.head.querySelector('link[rel="canonical"]');
    if(isPublic){
      if(!canonicalNode){canonicalNode=document.createElement("link");canonicalNode.rel="canonical";document.head.appendChild(canonicalNode)}
