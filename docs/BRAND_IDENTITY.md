@@ -8,7 +8,7 @@
 - Creator's publishing identity: **AD3N1X**
 - Official product website and live application: https://quick-cart-three-chi.vercel.app/
 - Source repository: https://github.com/Ad3n1x/QuickCart
-- Audience: independent sellers and shoppers worldwide
+- Audience: shoppers, independent sellers and businesses of every size worldwide; small businesses remain an important audience
 
 QuickCart is an independent product brand. AD3N1X is its creator and publisher, not a replacement product name. Use the product name on product surfaces and retain a clear creator credit in About, documentation, metadata and public profiles.
 
@@ -16,7 +16,7 @@ The longer-term product direction is a connected, globally accessible Business O
 
 ## Official positioning
 
-**QuickCart is a business and shopping platform for independent sellers and shoppers worldwide.**
+**QuickCart is a global commerce platform for everyone: shoppers, independent sellers and businesses of every size, with practical tools that help small businesses sell and grow.**
 
 It combines:
 - Seller storefronts and product catalogue tools.
