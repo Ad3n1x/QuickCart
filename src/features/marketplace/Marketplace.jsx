@@ -48,8 +48,9 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
  const checkout=async targetGroup=>{
   if(demoMode){setMessage("Demo checkout only — no order or payment will be submitted.");return}
   if(busy)return;
-  if(!buyer.name.trim()||!buyer.phone.trim()){setMessage("Enter your name and a valid Nigerian phone number before checkout.");return}
-  if(!/^(?:\+234|234|0)[789][01]\d{8}$/.test(buyer.phone.replace(/[^0-9+]/g,""))){setMessage("Enter a valid Nigerian phone number, e.g. 08012345678.");return}
+   if(!buyer.name.trim()||!buyer.phone.trim()){setMessage("Enter your name and phone number before checkout.");return}
+   if(!isValidInternationalPhone(buyer.phone)){setMessage("Enter a valid phone number with its country code.");return}
+   const internationalPhone=normalizePhone(buyer.phone);
   const targets=targetGroup?[targetGroup]:groups;
   if(!targets.length)return;
   for(const group of targets){const mode=fulfillment[group.store.id]||"pickup";if(mode==="delivery"&&!buyer.address.trim()){setMessage("Enter a delivery address before checking out.");return}}
@@ -58,7 +59,7 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
   try{
    for(const group of targets){
     const mode=fulfillment[group.store.id]||"pickup";
-    const fingerprint=JSON.stringify({storeId:group.store.id,customerEmail:customer?.email||"",customerName:buyer.name.trim(),customerPhone:buyer.phone.trim(),address:mode==="delivery"?buyer.address.trim():"Pickup from store",fulfillment:mode,items:group.items.map(x=>({id:x.id,quantity:x.quantity})).sort((a,b)=>String(a.id).localeCompare(String(b.id)))});
+    const fingerprint=JSON.stringify({storeId:group.store.id,customerEmail:customer?.email||"",customerName:buyer.name.trim(),customerPhone:internationalPhone,address:mode==="delivery"?buyer.address.trim():"Pickup from store",fulfillment:mode,items:group.items.map(x=>({id:x.id,quantity:x.quantity})).sort((a,b)=>String(a.id).localeCompare(String(b.id)))});
     const idempotencyKey="quickcart_marketplace_checkout:"+group.store.id;
     let saved=null;try{saved=JSON.parse(localStorage.getItem(idempotencyKey)||"null")}catch{}
     const clientOrderId=saved&&saved.fingerprint===fingerprint?saved.id:(globalThis.crypto?.randomUUID?.()||("qc-market-"+Date.now()+"-"+Math.random().toString(36).slice(2)));
