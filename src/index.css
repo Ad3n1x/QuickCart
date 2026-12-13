@@ -81,3 +81,5 @@ body {
   .story-demo-page #experience article { min-width: 0; }
   .story-demo-page #mcp pre { font-size: 10px !important; }
 }
+
+@import "./styles/responsive-overrides.css";
