@@ -84,3 +84,36 @@ body {
   .story-demo-page #mcp pre { font-size: 10px !important; }
 }
 
+/* Landing illustration: keep the dashboard preview readable instead of compressing it. */
+.landing-hero > .landing-copy,
+.landing-hero > .landing-preview { min-width: 0; }
+.landing-preview { width: 100%; max-width: 760px; margin-inline: auto; }
+.preview-window { width: 100%; min-width: 0; transform: none; }
+.preview-shell { min-width: 0; }
+.preview-main { min-width: 0; }
+@media (max-width: 1120px) {
+  .landing-hero {
+    grid-template-columns: minmax(0, 1fr) !important;
+    min-height: 0;
+    gap: 42px;
+  }
+  .landing-copy { max-width: 760px; }
+  .landing-preview { max-width: 900px; }
+}
+@media (max-width: 760px) {
+  .landing-hero { padding-inline: clamp(16px, 4vw, 28px); }
+  .landing-preview { max-width: 100%; }
+  .preview-shell { grid-template-columns: minmax(0, 1fr) !important; }
+  .preview-shell > aside { display: none !important; }
+  .preview-main { padding: clamp(15px, 4vw, 24px); }
+  .preview-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .preview-stats > div { min-width: 0; padding: 10px 8px; }
+  .preview-stats strong { overflow-wrap: anywhere; font-size: clamp(11px, 2.8vw, 14px); }
+}
+@media (max-width: 420px) {
+  .preview-main > .eyebrow { font-size: 9px; letter-spacing: .09em; }
+  .preview-main h3 { font-size: 22px; }
+  .preview-stats { gap: 6px; }
+  .preview-stats > div { padding: 9px 7px; }
+  .preview-order { padding: 10px; }
+}
