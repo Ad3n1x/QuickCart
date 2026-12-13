@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import { createHash } from "node:crypto";
 
 const TOKEN_ISSUER = "quickcart";
 const SELLER_AUDIENCE = "quickcart-seller";
@@ -12,12 +13,9 @@ function bearerToken(req) {
 }
 
 function accountIsUnavailable(account) {
-  return !account ||
-    account.isActive === false ||
-    account.disabled === true ||
-    Boolean(account.suspendedAt) ||
-    Boolean(account.deletedAt) ||
-    (account.status && account.status !== "active");
+  return !account || account.isActive === false || account.disabled === true ||
+    Boolean(account.suspendedAt) || Boolean(account.deletedAt) ||
+    Boolean(account.status && account.status !== "active");
 }
 
 function verifyAccessToken(token, secret, audience) {
@@ -32,27 +30,15 @@ function verifyAccessToken(token, secret, audience) {
 export function createAuthServices(jwtSecret, adminJwtSecret, db) {
   if (typeof db !== "function") throw new Error("Database access is required for Zero Trust authentication.");
 
-  const hashToken = token => {
-    // Keep token hashing in one place so route code never stores raw reset or
-    // confirmation tokens.
-    return import("node:crypto").then(({ createHash }) =>
-      createHash("sha256").update(String(token)).digest("hex")
-    );
-  };
+  const hashToken = token => createHash("sha256").update(String(token)).digest("hex");
 
   function tokenFor(user) {
     if (!jwtSecret) throw new Error("JWT_SECRET is not configured.");
     return jwt.sign({
-      sub: user.id,
-      email: user.email,
-      name: user.name,
-      role: "seller",
+      sub: user.id, email: user.email, name: user.name, role: "seller",
       authVersion: Number(user.authVersion || 0)
     }, jwtSecret, {
-      algorithm: "HS256",
-      issuer: TOKEN_ISSUER,
-      audience: SELLER_AUDIENCE,
-      expiresIn: "7d"
+      algorithm: "HS256", issuer: TOKEN_ISSUER, audience: SELLER_AUDIENCE, expiresIn: "7d"
     });
   }
 
@@ -63,9 +49,6 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
       const payload = verifyAccessToken(token, jwtSecret, SELLER_AUDIENCE);
       if (!payload?.sub || payload.role !== "seller") return res.status(401).json({ error: "A seller session is required.", code: "SELLER_AUTH_REQUIRED" });
 
-      // Zero Trust: a valid signature is not enough. Recheck the account on
-      // every request so disabled, suspended, deleted or password-reset
-      // accounts lose access without waiting for the JWT to expire.
       const database = await db();
       const user = await database.collection("users").findOne(
         { id: payload.sub },
@@ -86,16 +69,8 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
 
   function adminTokenFor(admin) {
     if (!adminJwtSecret) throw new Error("ADMIN_JWT_SECRET is not configured.");
-    return jwt.sign({
-      sub: admin.id,
-      email: admin.email,
-      name: admin.name,
-      role: "admin"
-    }, adminJwtSecret, {
-      algorithm: "HS256",
-      issuer: TOKEN_ISSUER,
-      audience: ADMIN_AUDIENCE,
-      expiresIn: "4h"
+    return jwt.sign({ sub: admin.id, email: admin.email, name: admin.name, role: "admin" }, adminJwtSecret, {
+      algorithm: "HS256", issuer: TOKEN_ISSUER, audience: ADMIN_AUDIENCE, expiresIn: "4h"
     });
   }
 
@@ -107,7 +82,6 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
       if (payload?.role !== "admin" || !payload?.sub || !payload?.email) {
         return res.status(401).json({ error: "Invalid administrator session.", code: "INVALID_ADMIN_SESSION" });
       }
-
       const database = await db();
       const credential = await database.collection("admin_credentials").findOne(
         { id: "primary-admin", email: String(payload.email).trim().toLowerCase() },
@@ -128,16 +102,10 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
   function customerTokenFor(customer) {
     if (!jwtSecret) throw new Error("JWT_SECRET is not configured.");
     return jwt.sign({
-      sub: customer.id,
-      email: customer.email,
-      name: customer.name,
-      role: "customer",
+      sub: customer.id, email: customer.email, name: customer.name, role: "customer",
       authVersion: Number(customer.authVersion || 0)
     }, jwtSecret, {
-      algorithm: "HS256",
-      issuer: TOKEN_ISSUER,
-      audience: CUSTOMER_AUDIENCE,
-      expiresIn: "14d"
+      algorithm: "HS256", issuer: TOKEN_ISSUER, audience: CUSTOMER_AUDIENCE, expiresIn: "14d"
     });
   }
 
@@ -149,7 +117,6 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
       if (payload?.role !== "customer" || !payload?.sub) {
         return res.status(401).json({ error: "Invalid customer session.", code: "INVALID_CUSTOMER_SESSION" });
       }
-
       const database = await db();
       const customer = await database.collection("customer_users").findOne(
         { id: payload.sub },
