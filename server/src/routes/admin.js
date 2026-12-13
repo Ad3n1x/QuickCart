@@ -50,7 +50,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,a
       if(!activePasswordHash)return res.status(503).json({error:"Administrator sign-in has not been configured yet.",code:"ADMIN_AUTH_NOT_CONFIGURED"});
       const passwordMatches=await bcrypt.compare(password,activePasswordHash).catch(()=>false);
       if(email!==configuredEmail||!passwordMatches)return res.status(401).json({error:"The administrator email or password is incorrect.",code:"ADMIN_CREDENTIALS_INVALID"});
-      const admin={id:"primary-admin",email:configuredEmail,name:"QuickCart Admin"};
+      const admin={id:"primary-admin",email:configuredEmail,name:"QuickCart Admin",authVersion:Number(credential?.authVersion||0)};
       res.setHeader("Cache-Control","no-store");
       res.json({token:adminTokenFor(admin),admin:{email:admin.email,name:admin.name}});
     } catch(error) {
@@ -117,7 +117,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,a
       const passwordChangedAt=new Date(Math.floor(now.getTime()/1000)*1000);
       const update=await database.collection("admin_credentials").updateOne(
         {id:"primary-admin",email:configuredEmail},
-        {$set:{passwordHash,passwordChangedAt}}
+        {$set:{passwordHash,passwordChangedAt},$inc:{authVersion:1}}
       );
       if(!update.matchedCount)return res.status(409).json({error:"The administrator account changed. Request a new reset link.",code:"ADMIN_ACCOUNT_CHANGED"});
       await database.collection("admin_password_resets").deleteMany({id:"primary-admin"});
