@@ -13,7 +13,7 @@ app.post('/api/orders',async(req,res)=>{try{
  const customerToken=hasBearer?customerAuthHeader.slice(7).trim():'';
  let customerPayload=null;
  if(customerToken){
-  try{const payload=jwt.verify(customerToken,jwtSecret);if(payload?.role==='customer'&&payload?.sub&&emailPattern.test(String(payload.email||'')))customerPayload=payload;}catch{}
+  try{const payload=jwt.verify(customerToken,jwtSecret,{algorithms:['HS256'],issuer:'quickcart',audience:'quickcart-customer'});if(payload?.role==='customer'&&payload?.sub&&emailPattern.test(String(payload.email||''))){const currentCustomer=await database.collection('customer_users').findOne({id:payload.sub},{projection:{id:1,email:1,emailVerified:1,authVersion:1,isActive:1,disabled:1,suspendedAt:1,deletedAt:1,status:1}});const unavailable=!currentCustomer||currentCustomer.emailVerified!==true||currentCustomer.isActive===false||currentCustomer.disabled===true||Boolean(currentCustomer.suspendedAt)||Boolean(currentCustomer.deletedAt)||Boolean(currentCustomer.status&&currentCustomer.status!=='active');if(!unavailable&&Number(payload.authVersion||0)===Number(currentCustomer.authVersion||0))customerPayload={...payload,email:currentCustomer.email};}}catch{}
   if(!customerPayload)return res.status(401).json({error:'Your customer session is invalid. Sign in again or continue as a guest.',code:'INVALID_CUSTOMER_SESSION'});
  }
  const storeId=String(req.body.storeId||'').trim();
