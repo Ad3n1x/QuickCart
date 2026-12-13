@@ -1,0 +1,142 @@
+# QuickCart Security Programme
+
+## Objective
+
+QuickCart uses defence in depth: prevent compromise where possible, limit the impact when a control fails, detect abuse, respond quickly, and recover verified data safely. No single control makes a system secure, and this programme is not a security certification.
+
+## Implemented in the security branch
+
+| Security area | Current control | Verification / limitation |
+|---|---|---|
+| Identity and sessions | Seller, buyer and admin JWT audience separation; pinned algorithm/issuer; live account checks; session-version revocation | Unit tests; legacy sessions require re-authentication after deployment |
+| Authorization | Seller-owned store selection and tenant-scoped resource operations | Current tests cover core store ownership; full route-by-route negative integration suite remains |
+| MCP / integrations | Read-only default grants, explicit write grants, account revalidation and version-based revocation | Tool-by-tool scope and confirmation audit remains |
+| Abuse controls | MongoDB shared rate limits on selected sensitive routes | Fixed-window, IP-based controls; additional endpoint coverage, trusted proxy validation and identity-aware quotas remain |
+| Transport / browser | HTTPS enforcement in production, HSTS, CSP, no-sniff, frame denial, referrer policy, no-store on API/MCP | Review CSP against every deployed frontend/API origin before production |
+| Payment verification | Callback does not trust callback status; transaction is fetched from ALATPay and matched to order, amount and currency; paid update is conditional | Provider signature support, replay/concurrency tests, refunds/chargebacks and reconciliation remain |
+| Database | Unique/index and TTL setup for selected records and rate-limit buckets | Least-privilege DB user, network allowlist, encryption-at-rest configuration and restore drills require deployment verification |
+| Admin access | Primary-admin session revalidation and revocation | Add hardware-backed MFA / passkeys and break-glass procedures |
+| Developer audit | Existing admin MCP audit events | Centralized immutable audit pipeline and alerting remain |
+
+## Full security control catalogue
+
+The items below are requirements to assess and implement where applicable. They are not claims that every control is already active.
+
+### 1. Identity, authentication and account lifecycle
+- MFA or passkeys for sellers and administrators; step-up verification for sensitive actions.
+- Secure password hashing, breached-password checks, recovery-token hashing, one-time use and expiry.
+- Session rotation, revocation, device/session management and suspicious-login notifications.
+- Account enumeration resistance, login throttling and credential-stuffing detection.
+- Secure account creation, email/phone verification, role changes and account deletion.
+- Service-to-service identities and short-lived credentials.
+
+### 2. Authorization and tenant isolation
+- Deny-by-default authorization on every API route and MCP tool.
+- Object-level authorization on every store, product, order, discount, customer and media record.
+- Seller/customer/admin separation; least privilege and scoped integration grants.
+- Prevent IDOR/BOLA, mass assignment, privilege escalation and cross-tenant data leakage.
+- Re-check authorization after ownership changes and on background jobs.
+- Negative tests for every resource and role combination.
+
+### 3. API and application security
+- Input schemas, type/range/length limits and strict content-type handling.
+- Output encoding and safe rendering; XSS, CSRF and clickjacking protection.
+- SQL/NoSQL injection protection, safe query construction and prototype-pollution defenses.
+- SSRF protections for URL importers, webhooks and external fetches.
+- CORS allowlists, request-size limits, method allowlists and security headers.
+- Idempotency for checkout, payment and other state-changing operations.
+- Safe errors that never reveal secrets, stack traces or internal records.
+
+### 4. Payments, fraud and commerce integrity
+- Server-side provider verification; never trust browser or callback payment status.
+- Signed webhook verification when supported, timestamp/replay controls and idempotent event processing.
+- Amount, currency, merchant, order and transaction-reference matching.
+- Atomic payment state transitions; duplicate callback and concurrent payment tests.
+- Refund, reversal, chargeback and settlement reconciliation.
+- Fraud signals for velocity, repeated failures, unusual order patterns and account takeover.
+- Do not store raw card data; use the payment provider's compliant hosted/tokenized flow.
+
+### 5. Data protection and privacy
+- Data inventory and classification; collect only what the service needs.
+- Encryption in transit and at rest, with managed key rotation and restricted key access.
+- Secret management outside source code and build logs; rotation and revocation procedures.
+- Retention/deletion schedules, export controls, privacy-safe analytics and access logging.
+- Redaction of personal/payment data from logs, support tools and error reports.
+- Privacy notices, consent/legal basis and data-subject request workflows appropriate to operating jurisdictions.
+
+### 6. Infrastructure and cloud security
+- Least-privilege Vercel, Render, MongoDB, GitHub and payment-provider permissions.
+- Separate production, preview and development credentials and databases.
+- Network allowlists, private connectivity where available, secure TLS and hardened runtime settings.
+- Secure environment-variable handling, no secrets in preview builds, and periodic credential rotation.
+- Resource limits, availability monitoring, DDoS protection and safe failure behavior.
+- Verify platform backups, encryption, restore procedures and regional/data-residency settings.
+
+### 7. Database and storage security
+- Least-privilege MongoDB roles, restricted network access and TLS.
+- Tenant-scoped queries and indexes; safe migrations and schema validation.
+- Encrypted backups, point-in-time recovery where available, and tested restores.
+- Media MIME sniffing prevention, file size limits, content validation and malware scanning where uploads permit.
+- Private-by-default storage for sensitive files; signed, expiring access for non-public objects.
+- TTL cleanup for ephemeral tokens, reset records, rate-limit counters and temporary artifacts.
+
+### 8. Frontend and browser security
+- Strict CSP without broad unsafe script allowances where feasible.
+- Safe token storage; avoid long-lived bearer tokens in localStorage where architecture permits.
+- Secure cookie flags if cookie sessions are used; CSRF tokens for cookie-authenticated writes.
+- Dependency and supply-chain controls for frontend packages.
+- Avoid exposing admin data, internal API details or secrets in bundles and source maps.
+- Accessibility and abuse-resistant UX for verification and recovery flows.
+
+### 9. MCP and third-party integrations
+- Per-tool scopes and authorization checks at execution time, not just token creation.
+- Read-only by default; explicit consent and confirmation for consequential writes.
+- Short-lived/revocable tokens, rotation, audit trails and rate limits.
+- Validate tool inputs and treat all external content as untrusted data.
+- Restrict outbound network destinations and prevent prompt/tool injection from causing unauthorized actions.
+- Revalidate user, tenant and resource ownership for each tool call.
+
+### 10. Secure development and software supply chain
+- CodeQL/static analysis, dependency vulnerability scanning and automated dependency updates.
+- Secret scanning and push protection; rotate any exposed credential immediately.
+- Dependency review, lockfile integrity, provenance and pinned GitHub Actions.
+- Protected main branch, required reviews/checks and least-privilege CI tokens.
+- Separate build/test credentials from production secrets.
+- Reproducible release process, signed artifacts where supported and rollback plan.
+
+### 11. Monitoring, detection and incident response
+- Centralized structured security logs with actor, tenant, action, result and correlation ID.
+- Alert on repeated login failures, account changes, permission grants, payment anomalies and admin activity.
+- Tamper-resistant audit retention and restricted log access.
+- Incident severity, owner, containment, evidence preservation, notification and recovery runbooks.
+- Tabletop exercises and post-incident remediation tracking.
+
+### 12. Resilience and recovery
+- Automated backups and documented RPO/RTO targets.
+- Regular restore tests and disaster-recovery exercises.
+- Queue/job retry safety, dead-letter handling and idempotent background work.
+- Graceful degradation without bypassing authorization or payment verification.
+- Availability and dependency health monitoring.
+
+### 13. Security assurance
+- Threat modelling for account takeover, seller-to-seller access, buyer privacy, payment fraud and MCP misuse.
+- Unit, integration, end-to-end and negative authorization tests.
+- SAST, SCA, secret scanning, DAST and API fuzzing in non-production environments.
+- External penetration test before broad production rollout and after major architecture changes.
+- Track findings by severity, owner, due date and verified remediation.
+
+## Immediate deployment gates
+
+Do not describe QuickCart as fully secured or deploy this branch as a finished security programme until:
+1. All CI checks pass on the exact release commit.
+2. MongoDB production credentials and network restrictions are reviewed.
+3. Vercel/Render environment secrets are verified and rotated if necessary.
+4. Payment callback replay, concurrency, mismatch, duplicate and failure tests pass.
+5. Cross-tenant negative tests cover every seller resource and MCP tool.
+6. Backups are restored successfully in a test environment.
+7. Secret scanning, CodeQL and dependency audit are enabled and reviewed.
+8. A security review/penetration test findings are resolved or formally accepted.
+
+## Deployment note
+
+The current security work is on a feature branch and an open pull request. These controls are not active in production until reviewed, merged and deployed. Some controls require provider dashboard configuration and cannot be enabled by source-code changes alone.
