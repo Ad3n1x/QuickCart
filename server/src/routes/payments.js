@@ -2,7 +2,51 @@ export function registerPaymentRoutes(app,{db,auth,uniquePaymentReference,create
 /* FREE LAUNCH: paid plan checkout is paused. Original ALATPay subscription route preserved below for later reactivation.
 app.post('/api/payments/alatpay/plan',auth,async(req,res)=>{try{const database=await db();const plan=String(req.body.plan||'Premium');const plans={Premium:4999,Business:9999};if(!plans[plan])return res.status(400).json({error:'Invalid plan.'});const user=await database.collection('users').findOne({id:req.user.sub});if(!user)return res.status(404).json({error:'User not found.'});const paymentReference=await uniquePaymentReference(database);const paymentId=randomUUID();const paymentContext={id:paymentId,storeName:'AD3N1X',customerName:user.name||'QuickCart Seller',customerEmail:user.email,customerPhone:String(req.body.phone||''),total:plans[plan]};const payment=await createAlatPayVirtualAccount(paymentContext,paymentReference);await database.collection('users').updateOne({id:req.user.sub},{$set:{pendingPlan:plan,pendingPlanPaymentReference:paymentReference,pendingPlanPaymentId:paymentId,pendingPlanPaymentTransactionId:payment.transactionId||payment.id||'',pendingPlanPaymentStatus:'awaiting_transfer',pendingPlanPaymentExpiresAt:payment.expiredAt||null,pendingPlanPaymentUpdatedAt:now()}});res.status(201).json({plan,paymentId,reference:paymentReference,transactionId:payment.transactionId||payment.id||null,accountNumber:payment.virtualBankAccountNumber||null,bankCode:payment.virtualBankCode||null,amount:payment.amount??plans[plan],currency:payment.currency||'NGN',expiresAt:payment.expiredAt||null,status:payment.status||'pending'});}catch(error){console.error(error);res.status(502).json({error:error.message||'Unable to initialize ALATPay plan payment.'});}});
 */
-app.post('/api/payments/alatpay',auth,async(req,res)=>{try{const database=await db(),orderId=String(req.body.orderId||'').trim(),order=await database.collection('orders').findOne({id:orderId});if(!order)return res.status(404).json({error:'Order not found.'});const ownerStore=await database.collection('stores').findOne({id:order.storeId,userId:req.user.sub});if(!ownerStore)return res.status(403).json({error:'You are not allowed to initialize payment for this order.'});if(order.paymentStatus==='paid')return res.status(409).json({error:'This order has already been paid.'});const payment=await createAlatPayVirtualAccount(order);await database.collection('orders').updateOne({id:order.id,storeId:order.storeId},{$set:{paymentProvider:'alatpay',paymentStatus:'awaiting_transfer',paymentTransactionId:payment.transactionId||payment.id||'',paymentReference:payment.orderId||order.id,paymentAccountNumber:payment.virtualBankAccountNumber||'',paymentBankCode:payment.virtualBankCode||'',paymentExpiresAt:payment.expiredAt||null,paymentUpdatedAt:now()}});res.status(201).json({orderId:order.id,transactionId:payment.transactionId||payment.id||null,accountNumber:payment.virtualBankAccountNumber||null,bankCode:payment.virtualBankCode||null,amount:payment.amount??order.total,currency:payment.currency||'NGN',expiresAt:payment.expiredAt||null,status:payment.status||'pending'});}catch(error){console.error(error);res.status(502).json({error:error.message||'Unable to initialize ALATPay payment.'});}});
+app.post('/api/payments/alatpay',auth,async(req,res)=>{
+ try {
+  const database=await db(),orders=database.collection('orders'),orderId=String(req.body.orderId||'').trim();
+  const order=await orders.findOne({id:orderId});
+  if(!order)return res.status(404).json({error:'Order not found.'});
+  const ownerStore=await database.collection('stores').findOne({id:order.storeId,userId:req.user.sub});
+  if(!ownerStore)return res.status(403).json({error:'You are not allowed to initialize payment for this order.'});
+  if(order.paymentStatus==='paid')return res.status(409).json({error:'This order has already been paid.'});
+  if(String(order.status||'').toLowerCase()==='cancelled')return res.status(409).json({error:'Cancelled orders cannot be paid.'});
+
+  const expiry=order.paymentExpiresAt?new Date(order.paymentExpiresAt).getTime():null;
+  const existingPaymentIsActive=order.paymentProvider==='alatpay'&&order.paymentStatus==='awaiting_transfer'&&
+   Boolean(order.paymentTransactionId)&&(expiry===null||Number.isFinite(expiry)&&expiry>Date.now());
+  if(existingPaymentIsActive){
+   return res.status(200).json({
+    orderId:order.id,transactionId:order.paymentTransactionId,accountNumber:order.paymentAccountNumber||null,
+    bankCode:order.paymentBankCode||null,amount:order.total,currency:'NGN',
+    expiresAt:order.paymentExpiresAt||null,status:'pending',reused:true
+   });
+  }
+
+  const payment=await createAlatPayVirtualAccount(order);
+  const updated=await orders.updateOne(
+   {id:order.id,storeId:order.storeId,paymentStatus:{$ne:'paid'}},
+   {$set:{
+    paymentProvider:'alatpay',paymentStatus:'awaiting_transfer',
+    paymentTransactionId:payment.transactionId||payment.id||'',
+    paymentReference:payment.orderId||order.id,
+    paymentAccountNumber:payment.virtualBankAccountNumber||'',
+    paymentBankCode:payment.virtualBankCode||'',
+    paymentExpiresAt:payment.expiredAt||null,paymentUpdatedAt:now()
+   }}
+  );
+  if(!updated.modifiedCount)return res.status(409).json({error:'The order payment state changed. Refresh the order before trying again.'});
+  return res.status(201).json({
+   orderId:order.id,transactionId:payment.transactionId||payment.id||null,
+   accountNumber:payment.virtualBankAccountNumber||null,bankCode:payment.virtualBankCode||null,
+   amount:payment.amount??order.total,currency:payment.currency||'NGN',
+   expiresAt:payment.expiredAt||null,status:payment.status||'pending'
+  });
+ } catch(error) {
+  console.error('ALATPay payment initialization failed:',error?.name||'ProviderError');
+  return res.status(502).json({error:'Unable to initialize ALATPay payment. Please retry.'});
+ }
+});
 
 // Callback payloads are notifications only. Payment state is changed only after a server-to-server ALATPay lookup.
 app.post('/api/payments/alatpay/callback',async(req,res)=>{try{
@@ -20,7 +64,7 @@ app.post('/api/payments/alatpay/callback',async(req,res)=>{try{
  const expectedAmount=Number(order.total);
  const amountSent=verified.amountSent==null?null:Number(verified.amountSent);
  const currency=String(verified.currency||verified.virtualAccount?.currency||'').toUpperCase();
- if(verifiedOrderId!==expectedReference||verifiedOrderId!==order.id&&verifiedOrderId!==expectedReference||
+ if(verifiedOrderId!==expectedReference||
     callbackOrderId&&callbackOrderId!==verifiedOrderId||
     !Number.isFinite(verifiedAmount)||Math.abs(verifiedAmount-expectedAmount)>0.01||
     amountSent!==null&&(!Number.isFinite(amountSent)||Math.abs(amountSent-expectedAmount)>0.01)||
