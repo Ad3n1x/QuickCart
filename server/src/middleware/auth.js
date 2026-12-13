@@ -69,7 +69,7 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
 
   function adminTokenFor(admin) {
     if (!adminJwtSecret) throw new Error("ADMIN_JWT_SECRET is not configured.");
-    return jwt.sign({ sub: admin.id, email: admin.email, name: admin.name, role: "admin" }, adminJwtSecret, {
+    return jwt.sign({ sub: admin.id, email: admin.email, name: admin.name, role: "admin", authVersion: Number(admin.authVersion || 0) }, adminJwtSecret, {
       algorithm: "HS256", issuer: TOKEN_ISSUER, audience: ADMIN_AUDIENCE, expiresIn: "4h"
     });
   }
@@ -85,11 +85,11 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
       const database = await db();
       const credential = await database.collection("admin_credentials").findOne(
         { id: "primary-admin", email: String(payload.email).trim().toLowerCase() },
-        { projection: { email: 1, passwordChangedAt: 1 } }
+        { projection: { email: 1, passwordChangedAt: 1, authVersion: 1 } }
       );
       if (!credential) return res.status(401).json({ error: "Administrator account is unavailable.", code: "ADMIN_ACCOUNT_UNAVAILABLE" });
       const changedAt = credential.passwordChangedAt ? Math.floor(new Date(credential.passwordChangedAt).getTime() / 1000) : 0;
-      if (changedAt && Number(payload.iat || 0) <= changedAt) {
+      if (Number(payload.authVersion || 0) !== Number(credential.authVersion || 0) || (changedAt && Number(payload.iat || 0) < changedAt)) {
         return res.status(401).json({ error: "Your administrator session has been revoked. Sign in again.", code: "ADMIN_SESSION_REVOKED" });
       }
       req.admin = { ...payload, id: payload.sub };
