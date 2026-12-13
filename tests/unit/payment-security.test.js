@@ -102,7 +102,7 @@ const successfulVerification = {
   isAmountDiscrepant: false
 };
 
-test("payment callback trusts the server-verified provider result, not callback status", async () => {
+test("payment callback uses the verified provider status and ignores callback status", async () => {
   const harness = createPaymentHarness({
     order: baseOrder,
     verified: { ...successfulVerification, status: "failed" }
@@ -115,8 +115,8 @@ test("payment callback trusts the server-verified provider result, not callback 
 
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.verified, true);
-  assert.equal(harness.order.paymentStatus, "awaiting_transfer");
-  assert.equal(harness.updates.length, 0);
+  assert.equal(harness.order.paymentStatus, "failed");
+  assert.equal(harness.updates.length, 1);
 });
 
 test("payment callback rejects provider verification with an amount mismatch", async () => {
