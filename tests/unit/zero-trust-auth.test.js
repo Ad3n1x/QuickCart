@@ -4,8 +4,8 @@ import jwt from "jsonwebtoken";
 import { createAuthServices } from "../../server/src/middleware/auth.js";
 import { getUserStore } from "../../server/src/services/stores.js";
 
-const sellerSecret = "seller-test-secret-that-is-long-enough-for-tests-123456";
-const adminSecret = "admin-test-secret-that-is-long-enough-for-tests-123456";
+const sellerSecret = "seller-test-key";
+const adminSecret = "admin-test-key";
 
 function makeHarness({ seller, customer, adminCredential } = {}) {
   const records = {
