@@ -1,0 +1,4 @@
+# Exact fingerprints for synthetic JWT signing-key placeholders from unit tests.
+# The values were never deployment credentials and have been removed from current test fixtures.
+33462c8d1bae4f3e430cb48dcc192e8be904f95e:tests/unit/auth-outage.test.js:generic-api-key:5
+aac34324a9342998b3b8de609872a57a441f6b95:tests/unit/zero-trust-auth.test.js:generic-api-key:6
