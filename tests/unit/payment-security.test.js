@@ -1,0 +1,203 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { registerPaymentRoutes } from "../../server/src/routes/payments.js";
+
+function createPaymentHarness({ order: initialOrder, verified, verifyError } = {}) {
+  const routes = new Map();
+  const updates = [];
+  let order = { ...initialOrder };
+  let verificationCalls = 0;
+  let paymentInitializationCalls = 0;
+
+  const db = async () => ({
+    collection(name) {
+      if (name === "orders") {
+        return {
+          async findOne(query) {
+            if (query.paymentProvider && order.paymentProvider !== query.paymentProvider) return null;
+            if (query.paymentTransactionId && order.paymentTransactionId !== query.paymentTransactionId) return null;
+            if (query.id && order.id !== query.id) return null;
+            return { ...order };
+          },
+          async updateOne(filter, update) {
+            updates.push({ filter, update });
+            if (filter.paymentStatus?.$ne === "paid" && order.paymentStatus === "paid") return { modifiedCount: 0 };
+            Object.assign(order, update.$set || {});
+            return { modifiedCount: 1 };
+          }
+        };
+      }
+      if (name === "stores") {
+        return {
+          async findOne(query) {
+            return query.id === order.storeId && query.userId === "seller-1"
+              ? { id: order.storeId, userId: "seller-1" }
+              : null;
+          }
+        };
+      }
+      return { async findOne() { return null; } };
+    }
+  });
+
+  const app = {
+    post(path, ...handlers) { routes.set("POST " + path, handlers.at(-1)); },
+    get(path, ...handlers) { routes.set("GET " + path, handlers.at(-1)); }
+  };
+
+  registerPaymentRoutes(app, {
+    db,
+    auth: (_req, _res, next) => next(),
+    uniquePaymentReference: async () => "reference",
+    createAlatPayVirtualAccount: async () => {
+      paymentInitializationCalls += 1;
+      return { transactionId: "tx-created", virtualBankAccountNumber: "0123456789", virtualBankCode: "000", amount: order.total, currency: "NGN" };
+    },
+    verifyAlatPayTransaction: async () => {
+      verificationCalls += 1;
+      if (verifyError) throw verifyError;
+      return verified;
+    },
+    now: () => "2026-12-13T00:00:00.000Z",
+    PLAN_CONFIG: { Free: { features: [] } },
+    planFor: () => "Free",
+    planStoreLimit: () => 1
+  });
+
+  function responseHarness() {
+    return {
+      statusCode: 200,
+      body: null,
+      status(code) { this.statusCode = code; return this; },
+      json(body) { this.body = body; return this; }
+    };
+  }
+
+  return {
+    routes, updates,
+    get order() { return order; },
+    get verificationCalls() { return verificationCalls; },
+    get paymentInitializationCalls() { return paymentInitializationCalls; },
+    responseHarness
+  };
+}
+
+const baseOrder = {
+  id: "order-1",
+  storeId: "store-1",
+  total: 1250,
+  status: "new",
+  paymentProvider: "alatpay",
+  paymentStatus: "awaiting_transfer",
+  paymentTransactionId: "tx-1",
+  paymentReference: "order-1"
+};
+
+const successfulVerification = {
+  transactionId: "tx-1",
+  orderId: "order-1",
+  amount: 1250,
+  currency: "NGN",
+  status: "successful",
+  isAmountDiscrepant: false
+};
+
+test("payment callback trusts the server-verified provider result, not callback status", async () => {
+  const harness = createPaymentHarness({
+    order: baseOrder,
+    verified: { ...successfulVerification, status: "failed" }
+  });
+  const response = harness.responseHarness();
+  await harness.routes.get("POST /api/payments/alatpay/callback")(
+    { body: { data: { transactionId: "tx-1", orderId: "order-1", status: "success" } } },
+    response
+  );
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.verified, true);
+  assert.equal(harness.order.paymentStatus, "awaiting_transfer");
+  assert.equal(harness.updates.length, 0);
+});
+
+test("payment callback rejects provider verification with an amount mismatch", async () => {
+  const harness = createPaymentHarness({
+    order: baseOrder,
+    verified: { ...successfulVerification, amount: 1251 }
+  });
+  const response = harness.responseHarness();
+  await harness.routes.get("POST /api/payments/alatpay/callback")(
+    { body: { data: { transactionId: "tx-1", orderId: "order-1", status: "success" } } },
+    response
+  );
+
+  assert.equal(response.statusCode, 202);
+  assert.equal(response.body.verified, false);
+  assert.equal(harness.order.paymentStatus, "awaiting_transfer");
+  assert.equal(harness.updates.length, 0);
+});
+
+test("payment callback marks an order paid only after matching provider verification", async () => {
+  const harness = createPaymentHarness({ order: baseOrder, verified: successfulVerification });
+  const response = harness.responseHarness();
+  await harness.routes.get("POST /api/payments/alatpay/callback")(
+    { body: { data: { transactionId: "tx-1", orderId: "order-1", status: "failed" } } },
+    response
+  );
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.verified, true);
+  assert.equal(harness.order.paymentStatus, "paid");
+  assert.equal(harness.updates.length, 1);
+  assert.equal(harness.updates[0].filter.paymentStatus.$ne, "paid");
+});
+
+test("duplicate payment callbacks cannot downgrade or reapply a paid state", async () => {
+  const harness = createPaymentHarness({ order: baseOrder, verified: successfulVerification });
+  const handler = harness.routes.get("POST /api/payments/alatpay/callback");
+
+  const firstResponse = harness.responseHarness();
+  await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, firstResponse);
+  assert.equal(harness.order.paymentStatus, "paid");
+
+  const secondResponse = harness.responseHarness();
+  await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, secondResponse);
+  assert.equal(secondResponse.statusCode, 200);
+  assert.equal(harness.order.paymentStatus, "paid");
+  assert.equal(harness.updates.length, 2);
+});
+
+test("payment callback fails safely when provider verification is unavailable", async () => {
+  const harness = createPaymentHarness({ order: baseOrder, verifyError: new Error("provider unavailable") });
+  const response = harness.responseHarness();
+  await harness.routes.get("POST /api/payments/alatpay/callback")(
+    { body: { data: { transactionId: "tx-1", orderId: "order-1" } } },
+    response
+  );
+
+  assert.equal(response.statusCode, 502);
+  assert.equal(response.body.received, false);
+  assert.equal(harness.order.paymentStatus, "awaiting_transfer");
+  assert.equal(harness.updates.length, 0);
+});
+
+test("retries reuse an unexpired virtual account instead of creating another payment", async () => {
+  const harness = createPaymentHarness({
+    order: {
+      ...baseOrder,
+      paymentAccountNumber: "0123456789",
+      paymentBankCode: "000",
+      paymentExpiresAt: "2099-01-01T00:00:00.000Z"
+    },
+    verified: successfulVerification
+  });
+  const response = harness.responseHarness();
+  await harness.routes.get("POST /api/payments/alatpay")(
+    { body: { orderId: "order-1" }, user: { sub: "seller-1" } },
+    response
+  );
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.reused, true);
+  assert.equal(response.body.transactionId, "tx-1");
+  assert.equal(harness.paymentInitializationCalls, 0);
+});
