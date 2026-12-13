@@ -8,7 +8,7 @@ const ADMIN_AUDIENCE = "quickcart-admin";
 
 function bearerToken(req) {
   const header = String(req.headers.authorization || "");
-  const match = header.match(/^Bearer\s+(.+)$/i);
+  const match = header.match(/^Bearer\\s+(.+)$/i);
   return match ? match[1].trim() : "";
 }
 
@@ -43,12 +43,14 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
   }
 
   async function auth(req, res, next) {
+    let databaseVerificationStarted = false;
     try {
       const token = bearerToken(req);
       if (!token || !jwtSecret) return res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
       const payload = verifyAccessToken(token, jwtSecret, SELLER_AUDIENCE);
       if (!payload?.sub || payload.role !== "seller") return res.status(401).json({ error: "A seller session is required.", code: "SELLER_AUTH_REQUIRED" });
 
+      databaseVerificationStarted = true;
       const database = await db();
       const user = await database.collection("users").findOne(
         { id: payload.sub },
@@ -63,6 +65,9 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
       req.user = { ...payload, sub: user.id, email: user.email, name: user.name, role: "seller" };
       return next();
     } catch {
+      if (databaseVerificationStarted) {
+        return res.status(503).json({ error: "Unable to verify the current seller account. Please retry.", code: "AUTH_SERVICE_UNAVAILABLE" });
+      }
       return res.status(401).json({ error: "Invalid or expired session.", code: "INVALID_SESSION" });
     }
   }
@@ -75,6 +80,7 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
   }
 
   async function adminAuth(req, res, next) {
+    let databaseVerificationStarted = false;
     try {
       const token = bearerToken(req);
       if (!token || !adminJwtSecret) return res.status(401).json({ error: "Administrator sign-in required.", code: "ADMIN_AUTH_REQUIRED" });
@@ -82,6 +88,7 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
       if (payload?.role !== "admin" || !payload?.sub || !payload?.email) {
         return res.status(401).json({ error: "Invalid administrator session.", code: "INVALID_ADMIN_SESSION" });
       }
+      databaseVerificationStarted = true;
       const database = await db();
       const credential = await database.collection("admin_credentials").findOne(
         { id: "primary-admin", email: String(payload.email).trim().toLowerCase() },
@@ -95,6 +102,9 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
       req.admin = { ...payload, id: payload.sub };
       return next();
     } catch {
+      if (databaseVerificationStarted) {
+        return res.status(503).json({ error: "Unable to verify the current administrator account. Please retry.", code: "AUTH_SERVICE_UNAVAILABLE" });
+      }
       return res.status(401).json({ error: "Administrator session expired. Sign in again.", code: "INVALID_ADMIN_SESSION" });
     }
   }
@@ -110,6 +120,7 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
   }
 
   async function customerAuth(req, res, next) {
+    let databaseVerificationStarted = false;
     try {
       const token = bearerToken(req);
       if (!token || !jwtSecret) return res.status(401).json({ error: "Customer authentication required.", code: "CUSTOMER_AUTH_REQUIRED" });
@@ -117,6 +128,7 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
       if (payload?.role !== "customer" || !payload?.sub) {
         return res.status(401).json({ error: "Invalid customer session.", code: "INVALID_CUSTOMER_SESSION" });
       }
+      databaseVerificationStarted = true;
       const database = await db();
       const customer = await database.collection("customer_users").findOne(
         { id: payload.sub },
@@ -131,6 +143,9 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
       req.customer = { ...payload, sub: customer.id, email: customer.email, name: customer.name, role: "customer" };
       return next();
     } catch {
+      if (databaseVerificationStarted) {
+        return res.status(503).json({ error: "Unable to verify the current customer account. Please retry.", code: "AUTH_SERVICE_UNAVAILABLE" });
+      }
       return res.status(401).json({ error: "Invalid or expired session.", code: "INVALID_CUSTOMER_SESSION" });
     }
   }
