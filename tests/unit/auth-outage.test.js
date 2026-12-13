@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createAuthServices } from "../../server/src/middleware/auth.js";
 
-const sellerSecret = "seller-test-secret-that-is-long-enough-for-tests-123456";
-const adminSecret = "admin-test-secret-that-is-long-enough-for-tests-123456";
+const sellerSecret = "seller-test-key";
+const adminSecret = "admin-test-key";
 
 function responseHarness() {
   return {
