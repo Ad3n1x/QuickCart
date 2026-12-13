@@ -169,11 +169,13 @@ check("Customer order tracking exposes plus/minus and cancel actions and refresh
   /action:"cancel"/.test(app) &&
   /onStoreRefresh\?\.\(fresh\)/.test(app) &&
   /onStoreRefresh=\{setPublicData\}/.test(app));
-check("Customer order edits recover securely through a signed-in customer session when the per-order token is absent",
+check("Customer order edits recover through a current, audience-scoped customer session",
   /const customerToken=localStorage\.getItem\("quickcart_customer_token"\)/.test(app) &&
   /headers:customerToken\?\{Authorization:"Bearer "\+customerToken\}:\{\}/.test(app) &&
-  /payload\?\.role==='customer'/.test(api) &&
-  /String\(payload\?\.email\|\|''\)\.trim\(\)\.toLowerCase\(\)===String\(order\.customerEmail\|\|''\)\.trim\(\)\.toLowerCase\(\)/.test(api));
+  /audience:'quickcart-customer'/.test(api) &&
+  /currentCustomer/.test(api) &&
+  /authVersion/.test(api) &&
+  /String\(currentCustomer\.email\|\|''\)\.trim\(\)\.toLowerCase\(\)===String\(order\.customerEmail\|\|''\)\.trim\(\)\.toLowerCase\(\)/.test(api));
 check("Startup no longer deletes saved customer order confirmation tokens",
   /localStorage\.setItem\("qc_order_reset_v1","done"\)/.test(app) &&
   !/localStorage\.removeItem\(key\)[^\n]*qc_customer_orders|key\.startsWith\("qc_order_token:"\)[^\n]*removeItem/.test(app));
