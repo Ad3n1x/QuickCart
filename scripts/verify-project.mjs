@@ -291,10 +291,14 @@ check("GitHub Pages route redirects retain the /QuickCart base path even if the 
   app.includes('window.location.hostname==="ad3n1x.github.io"?"/QuickCart":""') &&
   app.includes('const url=(BASE||"")+safePath'));
 
-check("Seller API authentication rejects customer-role JWTs rather than treating any valid token as a seller",
-  /payload\.role==='customer'/.test(api) &&
+check("Seller and customer authentication use separate role-scoped JWT audiences and revalidate current database accounts",
+  /payload\.role !== "seller"/.test(api) &&
+  /payload\.role !== "customer"/.test(api) &&
+  /SELLER_AUDIENCE/.test(api) &&
+  /CUSTOMER_AUDIENCE/.test(api) &&
   /SELLER_AUTH_REQUIRED/.test(api) &&
-  /function customerAuth\(/.test(api));
+  /customer_users/.test(api) &&
+  /authVersion/.test(api));
 
 check("Client utilities and shared UI are extracted into importable modules",
   /export function splitPhone/.test(read("src/lib/phone.js")) &&
