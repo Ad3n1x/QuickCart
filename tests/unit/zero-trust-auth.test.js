@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
 import { createAuthServices } from "../../server/src/middleware/auth.js";
+import { getUserStore } from "../../server/src/services/stores.js";
 
 const sellerSecret = "seller-test-secret-that-is-long-enough-for-tests-123456";
 const adminSecret = "admin-test-secret-that-is-long-enough-for-tests-123456";
@@ -101,4 +102,63 @@ test("tokens without the QuickCart issuer and audience are rejected", async () =
   const { nextCalled } = await runMiddleware(services.auth, legacyToken, response);
   assert.equal(nextCalled, false);
   assert.equal(response.statusCode, 401);
+});
+
+
+test("administrator sessions are revoked when the stored auth version changes", async () => {
+  const { services, response } = makeHarness({
+    adminCredential: { email: "admin@example.com", authVersion: 3 }
+  });
+  const token = services.adminTokenFor({
+    id: "primary-admin", email: "admin@example.com", name: "Admin", authVersion: 2
+  });
+  const { nextCalled } = await runMiddleware(services.adminAuth, token, response);
+  assert.equal(nextCalled, false);
+  assert.equal(response.statusCode, 401);
+  assert.equal(response.body.code, "ADMIN_SESSION_REVOKED");
+});
+
+test("store selection never returns a store owned by another seller", async () => {
+  const queries = [];
+  const ownedStore = { id: "seller-a-store", userId: "seller-a" };
+  const database = {
+    collection(name) {
+      assert.equal(name, "stores");
+      return {
+        async findOne(query) {
+          queries.push(query);
+          if (query.id === "seller-b-store") return null;
+          if (query.userId === "seller-a") return ownedStore;
+          return null;
+        }
+      };
+    }
+  };
+  const selected = await getUserStore(database, {
+    headers: { "x-store-id": "seller-b-store" },
+    user: { sub: "seller-a" }
+  });
+  assert.equal(selected, ownedStore);
+  assert.deepEqual(queries, [
+    { id: "seller-b-store", userId: "seller-a" },
+    { userId: "seller-a" }
+  ]);
+});
+
+test("store selection returns the requested store only when seller ownership matches", async () => {
+  const ownStore = { id: "seller-a-store", userId: "seller-a" };
+  const database = {
+    collection() {
+      return {
+        async findOne(query) {
+          return query.id === ownStore.id && query.userId === "seller-a" ? ownStore : null;
+        }
+      };
+    }
+  };
+  const selected = await getUserStore(database, {
+    headers: { "x-store-id": ownStore.id },
+    user: { sub: "seller-a" }
+  });
+  assert.equal(selected, ownStore);
 });
