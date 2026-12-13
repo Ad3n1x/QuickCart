@@ -140,3 +140,23 @@ Do not describe QuickCart as fully secured or deploy this branch as a finished s
 ## Deployment note
 
 The current security work is on a feature branch and an open pull request. These controls are not active in production until reviewed, merged and deployed. Some controls require provider dashboard configuration and cannot be enabled by source-code changes alone.
+
+
+## Implementation update — security foundation branch
+
+The following additional controls and regression tests are now present in this branch:
+
+- Authentication and password-recovery requests have both IP and normalized account-identifier quotas. The identifier itself is not stored in the rate-limit key; it is hashed.
+- MCP endpoints also have a credential-level quota so distributing one leaked token across multiple IP addresses does not bypass the per-token allowance.
+- MongoDB duplicate-key races during first creation of a shared rate-limit bucket are retried against the bucket created by the competing request.
+- Seller, customer and administrator authentication distinguish an invalid token from an unavailable account-verification database. Database outages fail closed with HTTP 503.
+- An unexpired ALATPay virtual-account instruction is reused on a payment retry instead of automatically creating another instruction.
+- A payment initialization update cannot overwrite a paid order, and callback processing is covered by tests for provider status, amount mismatch, duplicate callbacks and provider-verification failure.
+- GitHub Actions now use Node 24-compatible action major versions, CodeQL v4, dependency review, Gitleaks and an npm audit lockfile generated in the workflow because this repository currently has no committed npm lockfile.
+- `SECURITY.md`, `.github/CODEOWNERS`, `docs/SECURITY_OPERATIONS.md` and `docs/SECURITY_STANDARDS_MAPPING.md` document private reporting, source ownership, incident response and standards mapping.
+
+These changes are source-level additions on the feature branch. They are not evidence that the workflows have passed, that production provider settings have been checked, or that QuickCart has completed an independent security assessment.
+
+## Remaining limitations
+
+The rate limiter still protects selected routes rather than every endpoint. The current implementation does not replace edge WAF/DDoS services, and proxy trust must match the actual hosting topology. Concurrent first-time payment initialization still needs a provider-supported idempotency guarantee or an atomic application-level claim before it can be described as fully race-safe. MFA/passkeys, central security alerting, full route-by-route tenant tests, provider-specific webhook signing validation and live backup restoration remain incomplete.
