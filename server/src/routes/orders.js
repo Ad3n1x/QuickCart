@@ -102,8 +102,12 @@ app.post('/api/orders/:id/customer-update',async(req,res)=>{try{
     const header=String(req.headers.authorization||''),bearer=header.startsWith('Bearer ')?header.slice(7).trim():'';
     if(bearer){
       try{
-        const payload=jwt.verify(bearer,jwtSecret);
-        authorized=payload?.role==='customer'&&Boolean(payload?.sub)&&String(payload?.email||'').trim().toLowerCase()===String(order.customerEmail||'').trim().toLowerCase();
+        const payload=jwt.verify(bearer,jwtSecret,{algorithms:['HS256'],issuer:'quickcart',audience:'quickcart-customer'});
+        if(payload?.role==='customer'&&payload?.sub){
+          const currentCustomer=await database.collection('customer_users').findOne({id:payload.sub},{projection:{id:1,email:1,emailVerified:1,authVersion:1,isActive:1,disabled:1,suspendedAt:1,deletedAt:1,status:1}});
+          const unavailable=!currentCustomer||currentCustomer.emailVerified!==true||currentCustomer.isActive===false||currentCustomer.disabled===true||Boolean(currentCustomer.suspendedAt)||Boolean(currentCustomer.deletedAt)||Boolean(currentCustomer.status&&currentCustomer.status!=='active');
+          authorized=!unavailable&&Number(payload.authVersion||0)===Number(currentCustomer.authVersion||0)&&String(currentCustomer.email||'').trim().toLowerCase()===String(order.customerEmail||'').trim().toLowerCase();
+        }
       }catch{}
     }
   }
