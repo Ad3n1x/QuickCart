@@ -4,9 +4,9 @@ title = "QuickCart Gitleaks configuration"
 useDefault = true
 
 [[allowlists]]
-description = "Exact historical placeholder JWT signing keys used only in unit-test fixtures. These are synthetic values, not deployment credentials."
-regexTarget = "secret"
+description = "Exact historical placeholder JWT signing-key lines from unit-test fixtures. These are synthetic values, not deployment credentials."
+regexTarget = "line"
 regexes = [
-  '''seller-test-secret-that-is-long-enough-for-tests-123456''',
-  '''admin-test-secret-that-is-long-enough-for-tests-123456'''
+  '''const sellerSecret = "seller-test-secret-that-is-long-enough-for-tests-123456";''',
+  '''const adminSecret = "admin-test-secret-that-is-long-enough-for-tests-123456";'''
 ]
