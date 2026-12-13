@@ -292,13 +292,13 @@ check("GitHub Pages route redirects retain the /QuickCart base path even if the 
   app.includes('const url=(BASE||"")+safePath'));
 
 check("Seller and customer authentication use separate role-scoped JWT audiences and revalidate current database accounts",
-  /payload\?\.role !== "seller"/.test(api) &&
-  /payload\?\.role !== "customer"/.test(api) &&
-  /SELLER_AUDIENCE/.test(api) &&
-  /CUSTOMER_AUDIENCE/.test(api) &&
-  /SELLER_AUTH_REQUIRED/.test(api) &&
-  /customer_users/.test(api) &&
-  /authVersion/.test(api));
+  api.includes('payload?.role !== "seller"') &&
+  api.includes('payload?.role !== "customer"') &&
+  api.includes("SELLER_AUDIENCE") &&
+  api.includes("CUSTOMER_AUDIENCE") &&
+  api.includes("SELLER_AUTH_REQUIRED") &&
+  api.includes("customer_users") &&
+  api.includes("authVersion"));
 
 check("Client utilities and shared UI are extracted into importable modules",
   /export function splitPhone/.test(read("src/lib/phone.js")) &&
