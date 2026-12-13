@@ -6,7 +6,6 @@ import * as z from "zod/v4";
 const TOKEN_TTL_DAYS=90;
 const MAX_ACTIVE_TOKENS=3;
 const BUYER_SCOPES=["quickcart:buyer:profile","quickcart:buyer:profile:write","quickcart:buyer:addresses:write","quickcart:buyer:orders","quickcart:buyer:orders:write","quickcart:buyer:marketplace","quickcart:buyer:checkout:prepare"];
-const LEGACY_SCOPE="quickcart:buyer:read";
 const hash=value=>createHash("sha256").update(value).digest("hex");
 const result=value=>({content:[{type:"text",text:JSON.stringify(value,null,2)}]});
 
@@ -19,9 +18,9 @@ export function registerQuickCartBuyerMcp(app,{db,customerAuth,randomUUID,random
    const tokens=database.collection(collection),active=await tokens.countDocuments({customerId:customer.id,revokedAt:{$exists:false},expiresAt:{$gt:new Date().toISOString()}});
    if(active>=MAX_ACTIVE_TOKENS)return res.status(409).json({error:"You already have three active buyer connections. Revoke one before creating another.",code:"BUYER_MCP_TOKEN_LIMIT"});
    const token="qc_buyer_mcp_"+randomBytes(32).toString("base64url"),createdAt=new Date(),expiresAt=new Date(createdAt.getTime()+TOKEN_TTL_DAYS*86400000).toISOString();
-   const requested=Array.isArray(req.body?.scopes)?[...new Set(req.body.scopes.filter(scope=>BUYER_SCOPES.includes(scope)))]:BUYER_SCOPES.slice(0,3);
-   if(!requested.length)return res.status(400).json({error:"Select at least one buyer permission.",code:"BUYER_MCP_SCOPE_REQUIRED"});
-   const record={id:randomUUID(),customerId:customer.id,name:String(req.body?.name||"QuickCart Buyer Connect").trim().slice(0,60)||"QuickCart Buyer Connect",tokenHash:hash(token),scopes:requested,createdAt:createdAt.toISOString(),expiresAt};
+   const requested=Array.isArray(req.body?.scopes)?[...new Set(req.body.scopes)]:["quickcart:buyer:profile","quickcart:buyer:orders","quickcart:buyer:marketplace"];
+   if(!requested.length||requested.some(scope=>!BUYER_SCOPES.includes(scope)))return res.status(400).json({error:"Select valid buyer permissions.",code:"BUYER_MCP_SCOPE_REQUIRED"});
+   const record={id:randomUUID(),customerId:customer.id,name:String(req.body?.name||"QuickCart Buyer Connect").trim().slice(0,60)||"QuickCart Buyer Connect",tokenHash:hash(token),scopes:requested,authVersion:Number(req.customer.authVersion||0),createdAt:createdAt.toISOString(),expiresAt};
    await tokens.insertOne(record);
    res.status(201).json({id:record.id,name:record.name,token,scopes:record.scopes,expiresAt,warning:"This token is shown once. Store it in your MCP client's secure credentials."});
   }catch(error){console.error("Buyer MCP token creation failed:",error?.message||error);res.status(500).json({error:"Unable to create a buyer connection."})}
@@ -38,17 +37,18 @@ export function registerQuickCartBuyerMcp(app,{db,customerAuth,randomUUID,random
   try{
    const bearer=String(req.headers.authorization||"").startsWith("Bearer ")?String(req.headers.authorization).slice(7).trim():"";
    if(!bearer.startsWith("qc_buyer_mcp_"))return res.status(401).json({error:"A buyer QuickCart Connect token is required.",code:"BUYER_MCP_AUTH_REQUIRED"});
-   const database=await db(),record=await database.collection(collection).findOne({tokenHash:hash(bearer),revokedAt:{$exists:false},expiresAt:{$gt:new Date().toISOString()},scopes:{$in:[...BUYER_SCOPES,LEGACY_SCOPE]}});
+   const database=await db(),record=await database.collection(collection).findOne({tokenHash:hash(bearer),revokedAt:{$exists:false},expiresAt:{$gt:new Date().toISOString()},scopes:{$in:BUYER_SCOPES}});
    if(!record)return res.status(401).json({error:"Buyer token is invalid, expired or revoked.",code:"BUYER_MCP_INVALID_TOKEN"});
-   const customer=await database.collection("customer_users").findOne({id:record.customerId,emailVerified:true},{projection:{_id:0,id:1,email:1}});
-   if(!customer)return res.status(401).json({error:"The buyer account is unavailable.",code:"BUYER_MCP_ACCOUNT_UNAVAILABLE"});
+   const customer=await database.collection("customer_users").findOne({id:record.customerId},{projection:{_id:0,id:1,email:1,emailVerified:1,authVersion:1,isActive:1,disabled:1,suspendedAt:1,deletedAt:1,status:1}});
+   const unavailable=!customer||customer.emailVerified!==true||customer.isActive===false||customer.disabled===true||Boolean(customer.suspendedAt)||Boolean(customer.deletedAt)||Boolean(customer.status&&customer.status!=="active");
+   if(unavailable||Number(record.authVersion||0)!==Number(customer.authVersion||0))return res.status(401).json({error:"The buyer account is unavailable or this connection has been revoked. Reconnect QuickCart Connect.",code:"BUYER_MCP_ACCOUNT_UNAVAILABLE"});
    await database.collection(collection).updateOne({id:record.id},{$set:{lastUsedAt:new Date().toISOString()}});
    req.auth={token:bearer,clientId:record.id,scopes:record.scopes,extra:{customerId:customer.id,email:customer.email}};
    next();
   }catch(error){console.error("Buyer MCP authentication failed:",error?.message||error);res.status(503).json({error:"Buyer Connect is temporarily unavailable.",code:"BUYER_MCP_AUTH_UNAVAILABLE"})}
  };
  const handler=createMcpHandler(({authInfo})=>{
-  const customerId=authInfo?.extra?.customerId,email=String(authInfo?.extra?.email||"").toLowerCase(),granted=new Set(authInfo?.scopes||[]),legacy=granted.has(LEGACY_SCOPE),allows=scope=>legacy||granted.has(scope);
+  const customerId=authInfo?.extra?.customerId,email=String(authInfo?.extra?.email||"").toLowerCase(),granted=new Set(authInfo?.scopes||[]),allows=scope=>granted.has(scope);
   const server=new McpServer({name:"quickcart-buyer-connect",version:"1.0.0"},{capabilities:{tools:{}}});
   if(allows("quickcart:buyer:profile")) server.registerTool("quickcart_buyer_profile",{title:"Get buyer profile",description:"Read the authenticated buyer's own QuickCart profile.",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async()=>{
    const database=await db(),customer=await database.collection("customer_users").findOne({id:customerId,emailVerified:true},{projection:{_id:0,id:1,name:1,email:1,phone:1,createdAt:1}});

@@ -7,6 +7,7 @@ import { GridFSBucket, ObjectId } from "mongodb";
 const MAX_LIMIT = 100;
 const TOKEN_TTL_DAYS = 90;
 const MAX_ACTIVE_TOKENS_PER_STORE = 3;
+const SELLER_MCP_SCOPES = ["quickcart:read", "quickcart:write"];
 const tokenHash = token => createHash("sha256").update(token).digest("hex");
 
 function textResult(value) {
@@ -31,13 +32,17 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
         return res.status(409).json({ error: "This store already has the maximum of three active QuickCart Connect tokens. Revoke one before creating another.", code: "MCP_TOKEN_LIMIT" });
       }
 
+      const requestedScopes = Array.isArray(req.body?.scopes) ? [...new Set(req.body.scopes)] : ["quickcart:read"];
+      if (!requestedScopes.length || requestedScopes.some(scope => !SELLER_MCP_SCOPES.includes(scope)) || !requestedScopes.includes("quickcart:read")) {
+        return res.status(400).json({ error: "Choose valid QuickCart Connect permissions. Read access is required.", code: "MCP_INVALID_SCOPES" });
+      }
       const token = "qc_mcp_" + randomBytes(32).toString("base64url");
       const createdAt = new Date();
       const expiresAt = new Date(createdAt.getTime() + TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
       const record = {
         id: randomUUID(), userId: req.user.sub, storeId: store.id,
         name: String(req.body?.name || "QuickCart Connect").trim().slice(0, 60) || "QuickCart Connect",
-        tokenHash: tokenHash(token), scopes: ["quickcart:read", "quickcart:write"],
+        tokenHash: tokenHash(token), scopes: requestedScopes, authVersion: Number(req.user.authVersion || 0),
         createdAt: createdAt.toISOString(), expiresAt
       };
       await tokens.insertOne(record);
@@ -101,10 +106,14 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       if (!record) return res.status(401).json({ error: "The QuickCart Connect token is invalid, expired or revoked.", code: "MCP_INVALID_TOKEN" });
 
       const [user, store] = await Promise.all([
-        database.collection("users").findOne({ id: record.userId, emailVerified: true }, { projection: { _id: 0, id: 1 } }),
+        database.collection("users").findOne({ id: record.userId }, { projection: { _id: 0, id: 1, emailVerified: 1, authVersion: 1, isActive: 1, disabled: 1, suspendedAt: 1, deletedAt: 1, status: 1 } }),
         database.collection("stores").findOne({ id: record.storeId, userId: record.userId }, { projection: { _id: 0, id: 1, storeName: 1 } })
       ]);
-      if (!user || !store) return res.status(401).json({ error: "The linked seller account or store is no longer available.", code: "MCP_ACCOUNT_UNAVAILABLE" });
+      const unavailable = !user || user.emailVerified !== true || user.isActive === false || user.disabled === true ||
+        Boolean(user.suspendedAt) || Boolean(user.deletedAt) || Boolean(user.status && user.status !== "active");
+      if (unavailable || Number(record.authVersion || 0) !== Number(user.authVersion || 0) || !store) {
+        return res.status(401).json({ error: "The linked seller account or store is no longer available. Reconnect QuickCart Connect.", code: "MCP_ACCOUNT_UNAVAILABLE" });
+      }
 
       await database.collection("mcp_access_tokens").updateOne(
         { id: record.id, revokedAt: { $exists: false } },

@@ -18,6 +18,7 @@ import { registerQuickCartDeveloperMcp } from "../server/src/mcp/quickcart-devel
 import { createDatabaseConnection } from "../server/src/config/database.js";
 import { GridFSBucket, ObjectId } from "mongodb";
 import { createAuthServices } from "../server/src/middleware/auth.js";
+import { createDistributedRateLimiter } from "../server/src/middleware/rate-limit.js";
 import { createOtp,emailPattern,now,slugify } from "../server/src/utils/identity.js";
 import { PLAN_CONFIG,planFor,planStoreLimit } from "../server/src/config/plans.js";
 import { createVerificationEmailSender,createOrderUpdateEmailSender,createAdminPasswordResetEmailSender,createAccountPasswordResetEmailSender } from "../server/src/services/email.js";
@@ -67,6 +68,7 @@ if (!alatPayBusinessId) console.warn('ALATPAY_BUSINESS_ID is not configured.');
 
 
 const db = createDatabaseConnection(mongoUri);
+app.use(createDistributedRateLimiter({ db }));
 
 // Public, immutable image delivery for product and storefront images stored in MongoDB GridFS.
 app.get('/api/media/:id', async (req,res) => {

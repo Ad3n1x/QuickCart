@@ -17,6 +17,10 @@ QuickCart follows a verify-explicitly, least-privilege, assume-breach model. A v
 - Product, order, discount and Business OS operations use the selected seller-owned store as their tenant boundary.
 - Guest checkout remains available; an invalid supplied customer token is rejected rather than silently downgraded to guest checkout.
 - Regression tests cover role separation, account suspension, session revocation, administrator revocation and cross-seller store selection.
+- Seller and buyer MCP credentials are revalidated against current account state and authVersion; password resets revoke previously issued MCP connections.
+- Seller and buyer MCP credentials default to read-only permissions. Write scopes must be explicitly requested, and write-capable tools retain per-action confirmation checks.
+- Legacy buyer MCP credentials using a broad read scope are rejected rather than treated as implicit grants to every permission.
+- Sensitive authentication, recovery, checkout, payment-initiation, customer order-action and MCP endpoints use shared MongoDB-backed fixed-window rate limits with atomic counters and TTL cleanup.
 
 ## Deployment compatibility
 
@@ -27,8 +31,8 @@ The new issuer and audience requirements intentionally invalidate previously iss
 - Run and pass all CI checks and the complete backend test suite.
 - Add end-to-end negative tests for cross-tenant access across every seller resource and MCP tool.
 - Verify ALATPay callback handling against provider documentation and replay scenarios.
-- Add distributed rate limiting for authentication, OTP, checkout and public endpoints.
-- Review all MCP token scopes, expiry, revocation and write-confirmation flows.
+- Extend rate-limit coverage to additional public endpoints using observed traffic and abuse patterns.
+- Complete tool-by-tool MCP authorization integration tests, including every write operation and its confirmation guard.
 - Confirm MongoDB credentials use least privilege and network access restrictions.
 - Confirm backups, restore drills, alerting and incident-response procedures.
 - Perform an independent security review or penetration test.
