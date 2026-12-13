@@ -97,7 +97,7 @@ app.get('/api/media/:id', async (req,res) => {
   }
 });
 
-const { tokenFor, auth, hashToken, customerTokenFor, customerAuth, adminTokenFor, adminAuth } = createAuthServices(jwtSecret, adminJwtSecret);
+const { tokenFor, auth, hashToken, customerTokenFor, customerAuth, adminTokenFor, adminAuth } = createAuthServices(jwtSecret, adminJwtSecret, db);
 const requireCurrentAdminSession = (req,res,next) => adminAuth(req,res,async()=>{
  try {
   const credential=await (await db()).collection("admin_credentials").findOne({id:"primary-admin"},{projection:{passwordChangedAt:1}});
