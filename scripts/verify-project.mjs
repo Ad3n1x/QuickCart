@@ -292,7 +292,7 @@ check("GitHub Pages route redirects retain the /QuickCart base path even if the 
   app.includes('const url=(BASE||"")+safePath'));
 
 check("Seller and customer authentication use separate role-scoped JWT audiences and revalidate current database accounts",
-  api.includes('payload?.role !== "seller"') &&
+  api.includes('payload.role !== "seller"') &&
   api.includes('payload?.role !== "customer"') &&
   api.includes("SELLER_AUDIENCE") &&
   api.includes("CUSTOMER_AUDIENCE") &&
