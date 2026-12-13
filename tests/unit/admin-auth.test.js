@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createAuthServices } from "../../server/src/middleware/auth.js";
 
-const services=createAuthServices("seller-jwt-secret-for-tests","admin-jwt-secret-for-tests");
+const adminCredential={id:"primary-admin",email:"owner@example.com",authVersion:0};
+const database={collection(name){return{async findOne(){return name==="admin_credentials"?adminCredential:null}}}};
+const services=createAuthServices("seller-jwt-secret-for-tests","admin-jwt-secret-for-tests",async()=>database);
 function invoke(middleware,token){
   return new Promise(resolve=>{
     const req={headers:token?{authorization:"Bearer "+token}:{}};
