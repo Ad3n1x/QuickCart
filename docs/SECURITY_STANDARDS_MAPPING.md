@@ -62,3 +62,8 @@ A control is only marked **implemented** when the code or configuration exists. 
 ### Rate-limit identifier protection
 
 Rate-limit bucket identifiers use HMAC-SHA-256 with a server-side secret. Configure `RATE_LIMIT_HASH_SECRET` as a random secret of at least 32 characters in every API environment. If it is omitted, the application may use the existing `JWT_SECRET` or `ADMIN_JWT_SECRET` as a compatibility fallback; if no sufficiently long secret is available, protected rate-limited routes fail closed with HTTP 503. Do not reuse this secret outside the application or expose it in logs. The HMAC key should be rotated as a coordinated deployment because rotation resets the ability to address existing rate-limit buckets.
+
+
+### Dependency review availability
+
+The GitHub Dependency Review action is not enabled in this repository because GitHub's Dependency Graph feature is currently unavailable to the connected repository configuration. The workflow therefore runs a full `npm audit --audit-level=high` against an ephemeral lockfile on every push and pull request instead of reporting a guaranteed configuration failure. Enable Dependency Graph in repository security settings and restore the Dependency Review job when the feature is available. The npm audit does not claim to provide every capability of GitHub Dependency Review.
