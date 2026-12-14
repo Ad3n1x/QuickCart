@@ -5,16 +5,16 @@ function hash(value, secret) {
 }
 
 const POLICIES = [
-  { name: "auth", match: path => path.split("/").some(segment => ["login", "register", "verify", "resend", "otp"].includes(segment.toLowerCase())), limit: 10, accountLimit: 30, windowMs: 600000 },
-  { name: "recovery", match: path => ["forgot", "password-reset", "reset-password", "account-password-recovery"].some(segment => path.toLowerCase().includes(segment)), limit: 5, accountLimit: 10, windowMs: 900000 },
-  { name: "checkout", match: path => path === "/api/orders", limit: 15, windowMs: 600000 },
-  { name: "payment-init", match: path => path === "/api/payments/alatpay", limit: 8, windowMs: 600000 },
-  { name: "customer-order-actions", match: path => {
+  { name: "auth", appliesTo: path => path.split("/").some(segment => ["login", "register", "verify", "resend", "otp"].includes(segment.toLowerCase())), limit: 10, accountLimit: 30, windowMs: 600000 },
+  { name: "recovery", appliesTo: path => ["forgot", "password-reset", "reset-password", "account-password-recovery"].some(segment => path.toLowerCase().includes(segment)), limit: 5, accountLimit: 10, windowMs: 900000 },
+  { name: "checkout", appliesTo: path => path === "/api/orders", limit: 15, windowMs: 600000 },
+  { name: "payment-init", appliesTo: path => path === "/api/payments/alatpay", limit: 8, windowMs: 600000 },
+  { name: "customer-order-actions", appliesTo: path => {
     const segments = path.split("/");
     return segments.length === 5 && segments[1] === "api" && segments[2] === "orders" &&
       Boolean(segments[3]) && ["customer-update", "customer-confirm", "customer-status", "customer-whatsapp-sent"].includes(segments[4].toLowerCase());
   }, limit: 20, windowMs: 600000 },
-  { name: "mcp", match: path => ["/mcp", "/buyer-mcp", "/developer-mcp"].includes(path), limit: 60, credentialLimit: 120, windowMs: 60000 }
+  { name: "mcp", appliesTo: path => ["/mcp", "/buyer-mcp", "/developer-mcp"].includes(path), limit: 60, credentialLimit: 120, windowMs: 60000 }
 ];
 
 function requestAccountIdentifier(body = {}) {
@@ -62,7 +62,7 @@ export function createDistributedRateLimiter({ db, hashSecret, now = () => Date.
   if (typeof db !== "function") throw new Error("Database access is required for distributed rate limiting.");
 
   return async function distributedRateLimiter(req, res, next) {
-    const policy = POLICIES.find(item => item.match(req.path));
+    const policy = POLICIES.find(item => item.appliesTo(req.path));
     if (!policy) return next();
     if (typeof hashSecret !== "string" || hashSecret.length < 32) {
       return res.status(503).json({
