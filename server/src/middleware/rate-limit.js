@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 
 function hash(value, secret) {
   // codeql[js/insufficient-password-hash] This keyed HMAC pseudonymizes high-entropy API credentials for rate-limit bucket IDs; it is not used to store or verify user passwords.
-  return createHmac("sha256", secret).update(String(value)).digest("hex");
+  return createHmac("sha256", secret).update(String(value)).digest("hex"); // lgtm[js/insufficient-password-hash] High-entropy API-token pseudonym, not password storage.
 }
 
 const POLICIES = [
