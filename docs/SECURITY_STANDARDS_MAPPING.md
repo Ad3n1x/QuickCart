@@ -57,3 +57,8 @@ This document maps security work to recognised frameworks. It is an implementati
 ## Evidence rules
 
 A control is only marked **implemented** when the code or configuration exists. It is marked **tested** only when an identified test or verification run passes on the exact commit. It is marked **operationally verified** only when the live provider setting, runbook exercise or external evidence has been inspected. An item is not considered certified unless an authorised independent certification process has been completed.
+
+
+### Rate-limit identifier protection
+
+Rate-limit bucket identifiers use HMAC-SHA-256 with a server-side secret. Configure `RATE_LIMIT_HASH_SECRET` as a random secret of at least 32 characters in every API environment. If it is omitted, the application may use the existing `JWT_SECRET` or `ADMIN_JWT_SECRET` as a compatibility fallback; if no sufficiently long secret is available, protected rate-limited routes fail closed with HTTP 503. Do not reuse this secret outside the application or expose it in logs. The HMAC key should be rotated as a coordinated deployment because rotation resets the ability to address existing rate-limit buckets.
