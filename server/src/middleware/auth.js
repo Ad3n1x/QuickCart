@@ -8,10 +8,9 @@ const ADMIN_AUDIENCE = "quickcart-admin";
 
 function bearerToken(req) {
   const header = String(req.headers.authorization || "");
-  const match = header.match(/^Bearer\s+(.+)$/i);
-  return match ? match[1].trim() : "";
+  if (header.slice(0, 7).toLowerCase() !== "bearer ") return "";
+  return header.slice(7).trim();
 }
-
 function accountIsUnavailable(account) {
   return !account || account.isActive === false || account.disabled === true ||
     Boolean(account.suspendedAt) || Boolean(account.deletedAt) ||
