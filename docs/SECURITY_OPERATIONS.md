@@ -77,3 +77,8 @@ Before closing an incident:
 ## 6. Operational controls still requiring verification
 
 The repository cannot prove provider-side configuration. An authorized operator must separately verify GitHub branch protection and secret scanning, Vercel/Render access and environment secrets, MongoDB least-privilege roles and network restrictions, provider backup settings, and a successful restore drill.
+
+
+### Rate-limit identifier protection
+
+Rate-limit bucket identifiers use HMAC-SHA-256 with a server-side secret. Configure `RATE_LIMIT_HASH_SECRET` as a random secret of at least 32 characters in every API environment. If it is omitted, the application may use the existing `JWT_SECRET` or `ADMIN_JWT_SECRET` as a compatibility fallback; if no sufficiently long secret is available, protected rate-limited routes fail closed with HTTP 503. Do not reuse this secret outside the application or expose it in logs. The HMAC key should be rotated as a coordinated deployment because rotation resets the ability to address existing rate-limit buckets.
