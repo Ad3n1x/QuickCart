@@ -68,7 +68,7 @@ if (!alatPayBusinessId) console.warn('ALATPAY_BUSINESS_ID is not configured.');
 
 
 const db = createDatabaseConnection(mongoUri);
-app.use(createDistributedRateLimiter({ db }));
+app.use(createDistributedRateLimiter({ db, hashSecret: process.env.RATE_LIMIT_HASH_SECRET || jwtSecret || adminJwtSecret }));
 
 // Public, immutable image delivery for product and storefront images stored in MongoDB GridFS.
 app.get('/api/media/:id', async (req,res) => {
