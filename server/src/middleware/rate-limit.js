@@ -1,13 +1,19 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 
-const hash = value => createHash("sha256").update(String(value)).digest("hex");
+function hash(value, secret) {
+  return createHmac("sha256", secret).update(String(value)).digest("hex");
+}
 
 const POLICIES = [
-  { name: "auth", match: path => /\/(?:login|register|verify|resend|otp)(?:\/|$)/i.test(path), limit: 10, accountLimit: 30, windowMs: 600000 },
-  { name: "recovery", match: path => /(?:forgot|password-reset|reset-password|account-password-recovery)/i.test(path), limit: 5, accountLimit: 10, windowMs: 900000 },
+  { name: "auth", match: path => path.split("/").some(segment => ["login", "register", "verify", "resend", "otp"].includes(segment.toLowerCase())), limit: 10, accountLimit: 30, windowMs: 600000 },
+  { name: "recovery", match: path => ["forgot", "password-reset", "reset-password", "account-password-recovery"].some(segment => path.toLowerCase().includes(segment)), limit: 5, accountLimit: 10, windowMs: 900000 },
   { name: "checkout", match: path => path === "/api/orders", limit: 15, windowMs: 600000 },
   { name: "payment-init", match: path => path === "/api/payments/alatpay", limit: 8, windowMs: 600000 },
-  { name: "customer-order-actions", match: path => /^\/api\/orders\/[^/]+\/customer-(?:update|confirm|status|whatsapp-sent)$/i.test(path), limit: 20, windowMs: 600000 },
+  { name: "customer-order-actions", match: path => {
+    const segments = path.split("/");
+    return segments.length === 5 && segments[1] === "api" && segments[2] === "orders" &&
+      Boolean(segments[3]) && ["customer-update", "customer-confirm", "customer-status", "customer-whatsapp-sent"].includes(segments[4].toLowerCase());
+  }, limit: 20, windowMs: 600000 },
   { name: "mcp", match: path => ["/mcp", "/buyer-mcp", "/developer-mcp"].includes(path), limit: 60, credentialLimit: 120, windowMs: 60000 }
 ];
 
@@ -19,11 +25,10 @@ function requestAccountIdentifier(body = {}) {
 
 function requestCredential(req) {
   const authorization = String(req.headers?.authorization || "");
-  const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+  const bearer = authorization.slice(0, 7).toLowerCase() === "bearer " ? authorization.slice(7).trim() : "";
   const credential = bearer || req.headers?.["x-api-key"];
   return typeof credential === "string" && credential.length >= 16 ? credential : "";
 }
-
 function readCount(result) {
   return Number(result?.value?.count ?? result?.count ?? 0);
 }
@@ -53,12 +58,18 @@ async function incrementCounter(counters, key, window, expireAt, policy, timesta
   }
 }
 
-export function createDistributedRateLimiter({ db, now = () => Date.now() }) {
+export function createDistributedRateLimiter({ db, hashSecret, now = () => Date.now() }) {
   if (typeof db !== "function") throw new Error("Database access is required for distributed rate limiting.");
 
   return async function distributedRateLimiter(req, res, next) {
     const policy = POLICIES.find(item => item.match(req.path));
     if (!policy) return next();
+    if (typeof hashSecret !== "string" || hashSecret.length < 32) {
+      return res.status(503).json({
+        error: "Security controls are temporarily unavailable. Please retry.",
+        code: "RATE_LIMIT_UNAVAILABLE"
+      });
+    }
 
     try {
       const timestamp = now();
@@ -83,7 +94,7 @@ export function createDistributedRateLimiter({ db, now = () => Date.now() }) {
       for (const check of checks) {
         const window = Math.floor(timestamp / policy.windowMs);
         const expireAt = new Date((window + 3) * policy.windowMs);
-        const key = hash(policy.name + ":" + check.identity + ":" + check.value);
+        const key = hash(policy.name + ":" + check.identity + ":" + check.value, hashSecret);
         const result = await incrementCounter(counters, key, window, expireAt, policy.name, timestamp);
         const count = readCount(result);
 
