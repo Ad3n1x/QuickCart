@@ -117,3 +117,16 @@ test("distributed limiter recovers from a concurrent first-insert duplicate-key 
   assert.equal(result.response.statusCode, 200);
   assert.equal(calls, 2);
 });
+
+test("distributed limiter fails closed when no keyed-hash secret is configured", async () => {
+  const { limiter } = createHarness();
+  const unconfigured = createDistributedRateLimiter({
+    db: async () => ({ collection: () => ({ findOneAndUpdate: async () => ({ count: 1 }) }) }),
+    now: () => 1800000000000
+  });
+  const result = await run(unconfigured, "203.0.113.15", "/api/orders");
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.response.statusCode, 503);
+  assert.equal(result.response.body.code, "RATE_LIMIT_UNAVAILABLE");
+  assert.ok(limiter);
+});
