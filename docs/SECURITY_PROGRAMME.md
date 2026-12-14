@@ -160,3 +160,8 @@ These changes are source-level additions on the feature branch. They are not evi
 ## Remaining limitations
 
 The rate limiter still protects selected routes rather than every endpoint. The current implementation does not replace edge WAF/DDoS services, and proxy trust must match the actual hosting topology. Concurrent first-time payment initialization still needs a provider-supported idempotency guarantee or an atomic application-level claim before it can be described as fully race-safe. MFA/passkeys, central security alerting, full route-by-route tenant tests, provider-specific webhook signing validation and live backup restoration remain incomplete.
+
+
+### Rate-limit identifier protection
+
+Rate-limit bucket identifiers use HMAC-SHA-256 with a server-side secret. Configure `RATE_LIMIT_HASH_SECRET` as a random secret of at least 32 characters in every API environment. If it is omitted, the application may use the existing `JWT_SECRET` or `ADMIN_JWT_SECRET` as a compatibility fallback; if no sufficiently long secret is available, protected rate-limited routes fail closed with HTTP 503. Do not reuse this secret outside the application or expose it in logs. The HMAC key should be rotated as a coordinated deployment because rotation resets the ability to address existing rate-limit buckets.
