@@ -16,7 +16,7 @@ function createHarness() {
       };
     }
   });
-  return { limiter: createDistributedRateLimiter({ db, now: () => 1800000000000 }) };
+  return { limiter: createDistributedRateLimiter({ db, hashSecret: "unit-test-rate-limit-secret-000000000000000000000000", now: () => 1800000000000 }) };
 }
 
 async function run(limiter, ip, path, body = {}, authorization = "") {
@@ -83,7 +83,7 @@ test("MCP credential quota prevents one token being spread across many IPs", asy
 });
 
 test("distributed limiter fails closed when its shared store is unavailable", async () => {
-  const limiter = createDistributedRateLimiter({ db: async () => { throw new Error("database unavailable"); } });
+  const limiter = createDistributedRateLimiter({ db: async () => { throw new Error("database unavailable"); }, hashSecret: "unit-test-rate-limit-secret-000000000000000000000000" });
   const result = await run(limiter, "203.0.113.12", "/api/orders");
   assert.equal(result.nextCalled, false);
   assert.equal(result.response.statusCode, 503);
@@ -93,6 +93,7 @@ test("distributed limiter fails closed when its shared store is unavailable", as
 test("distributed limiter recovers from a concurrent first-insert duplicate-key race", async () => {
   let calls = 0;
   const limiter = createDistributedRateLimiter({
+    hashSecret: "unit-test-rate-limit-secret-000000000000000000000000",
     db: async () => ({
       collection() {
         return {
