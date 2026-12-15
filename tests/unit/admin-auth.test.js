@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createAuthServices } from "../../server/src/middleware/auth.js";
+import { isValidAdminEmail } from "../../server/src/routes/admin.js";
 
 const adminCredential={id:"primary-admin",email:"owner@example.com",authVersion:0};
 const database={collection(name){return{async findOne(){return name==="admin_credentials"?adminCredential:null}}}};
@@ -183,4 +184,16 @@ test("recovery-required administrator login forces fresh passkey enrollment even
     if(originalSecret===undefined)delete process.env.ADMIN_JWT_SECRET;
     else process.env.ADMIN_JWT_SECRET=originalSecret;
   }
+});
+
+test("administrator invitation email validation rejects malformed and oversized input without regex backtracking",()=>{
+  assert.equal(isValidAdminEmail("owner@example.com"),true);
+  assert.equal(isValidAdminEmail("First.Last+tag@sub.example.co"),true);
+  assert.equal(isValidAdminEmail("not-an-email"),false);
+  assert.equal(isValidAdminEmail("owner@@example.com"),false);
+  assert.equal(isValidAdminEmail(".owner@example.com"),false);
+  assert.equal(isValidAdminEmail("owner@-example.com"),false);
+  assert.equal(isValidAdminEmail("owner@example"),false);
+  assert.equal(isValidAdminEmail("owner@exa_mple.com"),false);
+  assert.equal(isValidAdminEmail("a".repeat(100000)+"!@!.".repeat(100000)),false);
 });
