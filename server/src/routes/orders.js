@@ -31,9 +31,13 @@ app.post('/api/orders',async(req,res)=>{try{
  if(clientOrderId){
   const existing=await database.collection('orders').findOne({storeId,clientOrderId,customerEmail});
   if(existing){
-   const replayToken=hashToken(clientOrderId+String(jwtSecret||''));
-   res.status(200).json({orderId:existing.id,subtotal:existing.subtotal,deliveryFee:existing.deliveryFee,discount:existing.discount,total:existing.total,confirmationToken:replayToken,replayed:true});
-   return;
+   // An idempotency key and an email address are not proof of guest-order ownership.
+   // Only the same authenticated customer may receive a replay summary; never reissue
+   // the original guest confirmation secret from a predictable client-supplied key.
+   if(!customerPayload||existing.customerId!==customerPayload.sub){
+    return res.status(409).json({error:'An order with this request identifier already exists. Check your order history or contact the store.',code:'ORDER_ALREADY_EXISTS'});
+   }
+   return res.status(200).json({orderId:existing.id,subtotal:existing.subtotal,deliveryFee:existing.deliveryFee,discount:existing.discount,total:existing.total,replayed:true});
   }
  }
  const store=await database.collection('stores').findOne({id:storeId});
@@ -64,7 +68,7 @@ app.post('/api/orders',async(req,res)=>{try{
   discountDetails={code:record.code,type:record.type,value:record.value};
  }
  const total=Math.max(0,Math.round((subtotal+deliveryFee-discount)*100)/100);
- const confirmationToken=clientOrderId?hashToken(clientOrderId+String(jwtSecret||'')):randomBytes(24).toString('hex');
+ const confirmationToken=randomBytes(32).toString('hex');
  const order={id:randomUUID(),storeId,clientOrderId:clientOrderId||null,customerId:customerPayload?.sub||null,customerEmail,customerName,customerPhone,address,fulfillment,paymentMethod:String(req.body.paymentMethod||'pay_on_delivery'),items,subtotal,deliveryFee,discount,discountCode:discountDetails?.code||'',discountDetails,total,status:'new',paymentStatus:'pending',receiptData:req.body.receiptData&&typeof req.body.receiptData==='object'?{merchant:String(req.body.receiptData.merchant||''),date:String(req.body.receiptData.date||''),total:String(req.body.receiptData.total||''),tax:String(req.body.receiptData.tax||''),receiptNo:String(req.body.receiptData.receiptNo||'')}:null,customerConfirmationTokenHash:hashToken(confirmationToken),customerConfirmedAt:null,guestCheckout:!customerPayload,createdAt:now()};
  const changed=[];
  try{
@@ -79,7 +83,8 @@ app.post('/api/orders',async(req,res)=>{try{
   if(error?.status===409)return res.status(409).json({error:error.message});
   if(error?.code===11000&&clientOrderId){
    const existing=await database.collection('orders').findOne({storeId,clientOrderId,customerEmail});
-   if(existing){res.status(200).json({orderId:existing.id,subtotal:existing.subtotal,deliveryFee:existing.deliveryFee,discount:existing.discount,total:existing.total,confirmationToken:hashToken(clientOrderId+String(jwtSecret||'')),replayed:true});return;}
+   if(existing&&customerPayload&&existing.customerId===customerPayload.sub){res.status(200).json({orderId:existing.id,subtotal:existing.subtotal,deliveryFee:existing.deliveryFee,discount:existing.discount,total:existing.total,replayed:true});return;}
+   if(existing)return res.status(409).json({error:'An order with this request identifier already exists. Check your order history or contact the store.',code:'ORDER_ALREADY_EXISTS'});
   }
   throw error;
  }
