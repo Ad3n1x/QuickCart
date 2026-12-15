@@ -7,7 +7,9 @@ const hashValue=value=>createHash("sha256").update(String(value)).digest("hex");
 const genericRecoveryMessage="If the administrator email is registered, a password reset link will be sent shortly.";
 
 export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,adminPasswordHash,bcrypt,randomBytes,randomUUID,sendAdminPasswordResetEmail,sendAdminInvitationEmail,frontendUrl,webauthnRPID,webauthnOrigin}) {
-  const configuredEmail=normalizeEmail(adminEmail);\n  const rpID=String(webauthnRPID||new URL(frontendUrl||"https://quick-cart-ad3n1x.vercel.app").hostname);\n  const expectedOrigin=String(webauthnOrigin||frontendUrl||"https://quick-cart-ad3n1x.vercel.app").replace(/\\/$/,"");
+  const configuredEmail=normalizeEmail(adminEmail);
+  const rpID=String(webauthnRPID||new URL(frontendUrl||"https://quick-cart-ad3n1x.vercel.app").hostname);
+  const expectedOrigin=String(webauthnOrigin||frontendUrl||"https://quick-cart-ad3n1x.vercel.app").replace(/\/$/,"");
 
   // The Render hash is a one-time bootstrap source. Recovery is only enabled
   // after the primary-admin record exists in MongoDB with the exact configured email.
