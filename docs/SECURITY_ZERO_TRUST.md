@@ -50,3 +50,8 @@ The new issuer and audience requirements intentionally invalidate previously iss
 ## Important
 
 This document describes the branch implementation and outstanding verification. It is not a claim that QuickCart has completed an independent penetration test or received a security certification.
+
+
+## Administrator passkeys and recovery
+
+Administrator login requires a registered WebAuthn passkey with authenticator user verification. Enrollment issues ten one-time recovery codes; only their SHA-256 hashes are stored. Recovery requires both the administrator password and an unused code, consumes that code atomically, revokes registered passkeys and outstanding WebAuthn challenges, increments the administrator session version, and issues only a short-lived passkey-enrollment session. The administrator must register a new passkey before accessing privileged routes. Recovery codes are shown once and must be stored offline. This does not replace a separately tested operator break-glass procedure or independent staging validation.
