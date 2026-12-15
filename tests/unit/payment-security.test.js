@@ -7,6 +7,7 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
   const routes = new Map();
   const updates = [];
   const appliedUpdates = [];
+  const paymentEvents = new Set();
   let order = { ...initialOrder };
   let verificationCalls = 0;
   let paymentInitializationCalls = 0;
@@ -32,6 +33,19 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
             for (const key of Object.keys(update.$unset || {})) delete order[key];
             appliedUpdates.push({ filter, update });
             return { matchedCount: 1, modifiedCount: 1 };
+          }
+        };
+      }
+      if (name === "payment_events") {
+        return {
+          async insertOne(document) {
+            if (paymentEvents.has(document._id)) {
+              const error = new Error("duplicate payment event");
+              error.code = 11000;
+              throw error;
+            }
+            paymentEvents.add(document._id);
+            return { acknowledged: true, insertedId: document._id };
           }
         };
       }
@@ -93,7 +107,7 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
   }
 
   return {
-    routes, updates, appliedUpdates,
+    routes, updates, appliedUpdates, paymentEvents,
     get order() { return order; },
     get verificationCalls() { return verificationCalls; },
     get paymentInitializationCalls() { return paymentInitializationCalls; },
@@ -189,7 +203,7 @@ test("payment callback marks an order paid only after matching provider verifica
 
 test("duplicate payment callbacks cannot downgrade or reapply a paid state", async () => {
   const harness = createPaymentHarness({ order: baseOrder, verified: successfulVerification });
-  const handler = harness.routes.get("POST /api/payments/alatpay/callback");
+  const handler = harness.routes.get("SIGNED POST /api/payments/alatpay/callback");
 
   const firstResponse = harness.responseHarness();
   await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, firstResponse);
@@ -199,7 +213,7 @@ test("duplicate payment callbacks cannot downgrade or reapply a paid state", asy
   await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, secondResponse);
   assert.equal(secondResponse.statusCode, 200);
   assert.equal(harness.order.paymentStatus, "paid");
-  assert.equal(harness.updates.length, 2);
+  assert.equal(harness.updates.length, 1);
   assert.equal(harness.appliedUpdates.length, 1);
 });
 
