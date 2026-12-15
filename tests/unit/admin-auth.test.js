@@ -124,7 +124,7 @@ test("passkey recovery requires the password and consumes a single-use recovery 
   const routes=new Map();
   const app={post(path,...handlers){routes.set("POST "+path,handlers)},get(path,...handlers){routes.set("GET "+path,handlers)},patch(path,...handlers){routes.set("PATCH "+path,handlers)},delete(path,...handlers){routes.set("DELETE "+path,handlers)}};
   const {registerAdminRoutes}=await import("../../server/src/routes/admin.js");
-  registerAdminRoutes(app,{db:async()=>database,adminAuth:(_req,_res,next)=>next(),adminEnrollmentAuth:(_req,_res,next)=>next(),adminTokenFor:admin=>admin.mfaSetupOnly?"setup-only-token":"full-token",adminEmail:"owner@example.com",bcrypt:{async compare(){return true},async hash(){return"hashed"}},randomBytes:size=>Buffer.alloc(size,7),randomUUID:()=>"challenge-1",sendAdminPasswordResetEmail:async()=>({messageId:"reset"}),sendAdminInvitationEmail:async()=>({messageId:"invite"}),frontendUrl:"https://quick-cart-ad3n1x.vercel.app"});
+  registerAdminRoutes(app,{db:async()=>database,adminAuth:(_req,_res,next)=>next(),adminEnrollmentAuth:(_req,_res,next)=>next(),adminTokenFor:admin=>admin.mfaSetupOnly?"setup-only-token":"full-token",adminEmail:"owner@example.com",bcrypt:{async compare(password){return password==="correct-password"},async hash(){return"hashed"}},randomBytes:size=>Buffer.alloc(size,7),randomUUID:()=>"challenge-1",sendAdminPasswordResetEmail:async()=>({messageId:"reset"}),sendAdminInvitationEmail:async()=>({messageId:"invite"}),frontendUrl:"https://quick-cart-ad3n1x.vercel.app"});
   const handler=routes.get("POST /api/admin/auth/passkeys/recover").at(-1);
   const invoke=async(recoveryCode,password="correct-password")=>{
     const result={status:200,body:null,headers:{}};
