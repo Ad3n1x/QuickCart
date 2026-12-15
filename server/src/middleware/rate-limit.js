@@ -19,8 +19,11 @@ const POLICIES = [
     return segments.length === 5 && segments[1] === "api" && segments[2] === "orders" &&
       Boolean(segments[3]) && ["customer-update", "customer-confirm", "customer-status", "customer-whatsapp-sent"].includes(segments[4].toLowerCase());
   }, limit: 20, windowMs: 600000 },
+  { name: "admin-passkey-recovery", appliesTo: path => path === "/api/admin/auth/passkeys/recover", limit: 5, windowMs: 900000 },
   { name: "admin-passkeys", appliesTo: path => path.startsWith("/api/admin/auth/passkeys/"), limit: 8, windowMs: 600000 },
+  { name: "admin-invitations", appliesTo: path => path === "/api/admin/auth/accept-invitation", limit: 5, windowMs: 900000 },
   { name: "admin-staff", appliesTo: path => path.startsWith("/api/admin/staff"), limit: 20, windowMs: 60000 },
+  { name: "admin-api", appliesTo: path => path.startsWith("/api/admin/"), limit: 120, credentialLimit: 240, windowMs: 60000 },
   { name: "mcp", appliesTo: path => ["/mcp", "/buyer-mcp", "/developer-mcp"].includes(path), limit: 60, credentialLimit: 120, windowMs: 60000 }
 ];
 
