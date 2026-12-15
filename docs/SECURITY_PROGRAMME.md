@@ -15,7 +15,7 @@ QuickCart uses defence in depth: prevent compromise where possible, limit the im
 | Transport / browser | HTTPS enforcement in production, HSTS, CSP, no-sniff, frame denial, referrer policy, no-store on API/MCP | Review CSP against every deployed frontend/API origin before production |
 | Payment verification | Callback does not trust callback status; transaction is fetched from ALATPay and matched to order, amount and currency; state transitions now accept only unsettled states, preventing duplicate callbacks from reapplying terminal states | Unit regression coverage for duplicate success/failure callbacks is added; provider signature support, provider event IDs, refunds/chargebacks and settlement reconciliation remain |
 | Database | Runtime application account observed with database-scoped readWrite role; unique/index and TTL setup for selected records and rate-limit buckets | Collection-level runtime permissions and separate migration/backup identities remain; network allowlist, encryption-at-rest configuration and restore drills require deployment verification |
-| Admin access | Primary owner plus invited staff identities; single-use hashed invitation tokens, 24-hour expiry, 14-character minimum staff passwords, owner-only staff lifecycle controls, database-backed role ceilings, and session revocation on role/status changes | Phishing-resistant MFA/passkeys, secure recovery factors, and a tested break-glass procedure remain mandatory before privileged production rollout |
+| Admin access | Primary owner plus invited staff identities; single-use hashed invitations, fixed role ceilings, session revocation, and WebAuthn passkey registration/login requiring authenticator user verification. Password-only first login receives a short-lived enrollment-only token that cannot access admin APIs. | Real browser/device passkey ceremonies are not yet exercised in production; recovery for lost authenticators, break-glass, and independent staging verification remain mandatory before privileged rollout |
 | Developer audit | Existing admin MCP audit events | Centralized immutable audit pipeline and alerting remain |
 
 ## Full security control catalogue
@@ -23,7 +23,7 @@ QuickCart uses defence in depth: prevent compromise where possible, limit the im
 The items below are requirements to assess and implement where applicable. They are not claims that every control is already active.
 
 ### 1. Identity, authentication and account lifecycle
-- MFA or passkeys for sellers and administrators; step-up verification for sensitive actions.
+- WebAuthn passkeys are now required for administrator access; sellers and step-up verification for especially sensitive actions remain future work.
 - Secure password hashing, breached-password checks, recovery-token hashing, one-time use and expiry.
 - Session rotation, revocation, device/session management and suspicious-login notifications.
 - Account enumeration resistance, login throttling and credential-stuffing detection.
