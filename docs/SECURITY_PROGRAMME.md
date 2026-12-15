@@ -10,7 +10,7 @@ QuickCart uses defence in depth: prevent compromise where possible, limit the im
 |---|---|---|
 | Identity and sessions | Seller, buyer and admin JWT audience separation; pinned algorithm/issuer; live account checks; session-version revocation | Unit tests; legacy sessions require re-authentication after deployment |
 | Authorization | Seller-owned store selection and tenant-scoped resource operations; deny-by-default and least-privilege standard documented | Current tests cover core store ownership, tenant-scoped update readbacks, fail-closed discount deletion without a store, and conditional customer order confirmation; full route-by-route negative integration suite, granular support/admin permissions and request-tampering tests remain |
-| MCP / integrations | Read-only default grants, explicit write grants, account revalidation and version-based revocation | Tool-by-tool scope and confirmation audit remains |
+| MCP / integrations | Read-only defaults, resource/action-specific seller scopes, separate buyer scopes, account revalidation and version-based revocation | Negative integration tests for every scope boundary and write confirmation remain |
 | Abuse controls | MongoDB shared rate limits on selected sensitive routes | Fixed-window, IP-based controls; additional endpoint coverage, trusted proxy validation and identity-aware quotas remain |
 | Transport / browser | HTTPS enforcement in production, HSTS, CSP, no-sniff, frame denial, referrer policy, no-store on API/MCP | Review CSP against every deployed frontend/API origin before production |
 | Payment verification | Callback does not trust callback status; transaction is fetched from ALATPay and matched to order, amount and currency; paid update is conditional | Provider signature support, replay/concurrency tests, refunds/chargebacks and reconciliation remain |
@@ -89,7 +89,7 @@ The items below are requirements to assess and implement where applicable. They 
 - Accessibility and abuse-resistant UX for verification and recovery flows.
 
 ### 9. MCP and third-party integrations
-- Per-tool scopes and authorization checks at execution time, not just token creation.
+- Negative tests proving each MCP tool is unavailable without its resource/action scope and that every write path still requires confirmation.
 - Read-only by default; explicit consent and confirmation for consequential writes.
 - Short-lived/revocable tokens, rotation, audit trails and rate limits.
 - Validate tool inputs and treat all external content as untrusted data.
