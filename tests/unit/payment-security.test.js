@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { registerPaymentRoutes } from "../../server/src/routes/payments.js";
+import { registerPaymentRoutes, verifyAlatPayWebhookSignature } from "../../server/src/routes/payments.js";
 
 function createPaymentHarness({ order: initialOrder, verified, verifyError } = {}) {
   const routes = new Map();
@@ -288,4 +288,17 @@ test("concurrent payment initialization requests create only one provider accoun
   assert.equal(harness.paymentInitializationCalls, 1);
   assert.equal(harness.order.paymentStatus, "awaiting_transfer");
   assert.equal(harness.order.paymentInitializationLockId, undefined);
+});
+
+
+test("ALATPay webhook signature verifier requires canonical Base64 HMAC and the exact raw body", () => {
+  const secret = "unit-test-webhook-secret-with-more-than-32-characters";
+  const rawBody = Buffer.from('{"data":{"transactionId":"tx-1"}}');
+  const signature = createHmac("sha256", secret).update(rawBody).digest("base64");
+
+  assert.equal(verifyAlatPayWebhookSignature(rawBody, signature, secret), true);
+  assert.equal(verifyAlatPayWebhookSignature(Buffer.from(rawBody.toString() + " "), signature, secret), false);
+  assert.equal(verifyAlatPayWebhookSignature(rawBody, "not-canonical-base64", secret), false);
+  assert.equal(verifyAlatPayWebhookSignature(rawBody, signature, "short"), false);
+  assert.equal(verifyAlatPayWebhookSignature(null, signature, secret), false);
 });
