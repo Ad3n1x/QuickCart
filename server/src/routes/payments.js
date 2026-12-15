@@ -99,9 +99,17 @@ app.post('/api/payments/alatpay/callback',async(req,res)=>{try{
  const successful=['success','successful','completed','paid'];
  const unsuccessful=['failed','failure','cancelled','canceled','expired'];
  if(successful.includes(status)){
-  await orders.updateOne({id:order.id,storeId:order.storeId,paymentTransactionId:transactionId,paymentStatus:{$ne:'paid'}},{$set:{paymentStatus:'paid',paymentVerifiedAt:now(),paymentUpdatedAt:now(),paymentProviderStatus:status}});
+  // Only an unsettled payment can transition. This makes provider callbacks idempotent:
+  // duplicate/replayed notifications cannot reapply a terminal state or downgrade a paid order.
+  await orders.updateOne(
+   {id:order.id,storeId:order.storeId,paymentTransactionId:transactionId,paymentStatus:{$in:['awaiting_transfer','pending','unpaid']}},
+   {$set:{paymentStatus:'paid',paymentVerifiedAt:now(),paymentUpdatedAt:now(),paymentProviderStatus:status}}
+  );
  }else if(unsuccessful.includes(status)){
-  await orders.updateOne({id:order.id,storeId:order.storeId,paymentTransactionId:transactionId,paymentStatus:{$ne:'paid'}},{$set:{paymentStatus:status==='expired'?'expired':'failed',paymentUpdatedAt:now(),paymentProviderStatus:status}});
+  await orders.updateOne(
+   {id:order.id,storeId:order.storeId,paymentTransactionId:transactionId,paymentStatus:{$in:['awaiting_transfer','pending','unpaid']}},
+   {$set:{paymentStatus:status==='expired'?'expired':'failed',paymentUpdatedAt:now(),paymentProviderStatus:status}}
+  );
  }
  res.json({received:true,verified:true});
 }catch(error){console.error('ALATPay callback verification failed:',error?.message||error);res.status(502).json({received:false,error:'Unable to verify ALATPay transaction. Please retry.'});}});
