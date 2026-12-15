@@ -5,7 +5,7 @@ const normalizeEmail=value=>String(value||"").trim().toLowerCase();
 const hashValue=value=>createHash("sha256").update(String(value)).digest("hex");
 const genericRecoveryMessage="If the administrator email is registered, a password reset link will be sent shortly.";
 
-export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,adminPasswordHash,bcrypt,randomBytes,sendAdminPasswordResetEmail,frontendUrl}) {
+export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,adminPasswordHash,bcrypt,randomBytes,randomUUID,sendAdminPasswordResetEmail,sendAdminInvitationEmail,frontendUrl}) {
   const configuredEmail=normalizeEmail(adminEmail);
 
   // The Render hash is a one-time bootstrap source. Recovery is only enabled
@@ -46,12 +46,16 @@ export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,a
       if(!configuredEmail||!process.env.ADMIN_JWT_SECRET)return res.status(503).json({error:"Administrator sign-in has not been configured yet.",code:"ADMIN_AUTH_NOT_CONFIGURED"});
       if(!email||!password||password.length>128)return res.status(400).json({error:"Enter your administrator email and password."});
       const database=await db();
-      const credential=await getPrimaryAdminCredential(database);
+      const credential=email===configuredEmail
+        ? await getPrimaryAdminCredential(database)
+        : await database.collection("admin_credentials").findOne({email});
       const activePasswordHash=credential?.passwordHash;
-      if(!activePasswordHash)return res.status(503).json({error:"Administrator sign-in has not been configured yet.",code:"ADMIN_AUTH_NOT_CONFIGURED"});
-      const passwordMatches=await bcrypt.compare(password,activePasswordHash).catch(()=>false);
-      if(email!==configuredEmail||!passwordMatches)return res.status(401).json({error:"The administrator email or password is incorrect.",code:"ADMIN_CREDENTIALS_INVALID"});
-      const admin={id:"primary-admin",email:configuredEmail,name:"QuickCart Admin",authVersion:Number(credential?.authVersion||0)};
+      const unavailable=!credential||credential.isActive===false||credential.disabled===true||
+        Boolean(credential.suspendedAt)||Boolean(credential.deletedAt)||
+        Boolean(credential.status&&credential.status!=="active");
+      const passwordMatches=activePasswordHash?await bcrypt.compare(password,activePasswordHash).catch(()=>false):false;
+      if(unavailable||!passwordMatches)return res.status(401).json({error:"The administrator email or password is incorrect.",code:"ADMIN_CREDENTIALS_INVALID"});
+      const admin={id:credential.id,email:credential.email,name:credential.name||"QuickCart Admin",authVersion:Number(credential.authVersion||0)};
       res.setHeader("Cache-Control","no-store");
       res.json({token:adminTokenFor(admin),admin:{email:admin.email,name:admin.name}});
     } catch(error) {
@@ -156,5 +160,124 @@ export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,a
       console.error("Admin overview failed:",error?.message||error);
       res.status(500).json({error:"Unable to load platform overview.",code:"ADMIN_OVERVIEW_FAILED"});
     }
+  });
+
+  // Staff invitations are single-use, hashed at rest, and cannot create owner accounts.
+  const staffRoles=new Set(["security_admin","operations_admin","support_agent","auditor"]);
+  const auditAdminAction=async(database,actor,action,targetId,details={})=>{
+    try{await database.collection("admin_audit_events").insertOne({actorId:actor.id,actorEmail:actor.email,action,targetId,details,createdAt:new Date()});}
+    catch(error){console.error("Admin audit event could not be recorded.",error?.message||error);}
+  };
+
+  app.get("/api/admin/staff",adminAuth,requireAdminPermission("admin:staff:manage"),async(_req,res)=>{
+    try{
+      const database=await db();
+      const staff=await database.collection("admin_credentials").find({id:{$ne:"primary-admin"}})
+        .project({id:1,email:1,name:1,role:1,status:1,isActive:1,disabled:1,createdAt:1,lastLoginAt:1,authVersion:1})
+        .sort({createdAt:-1}).limit(200).toArray();
+      const invitations=await database.collection("admin_staff_invitations").find({acceptedAt:{$exists:false},expiresAt:{$gt:new Date()}})
+        .project({id:1,email:1,role:1,createdAt:1,expiresAt:1}).sort({createdAt:-1}).limit(100).toArray();
+      res.setHeader("Cache-Control","no-store");
+      return res.json({staff:staff.map(({authVersion,...item})=>({...item,active:item.isActive!==false&&item.disabled!==true&&item.status!=="suspended"})),invitations});
+    }catch(error){console.error("Admin staff list failed:",error?.message||error);return res.status(500).json({error:"Unable to load administrator staff."});}
+  });
+
+  app.post("/api/admin/staff/invitations",adminAuth,requireAdminPermission("admin:staff:manage"),async(req,res)=>{
+    try{
+      const email=normalizeEmail(req.body?.email);
+      const role=String(req.body?.role||"").toLowerCase();
+      const name=String(req.body?.name||"").trim().slice(0,100);
+      if(!/^\\S+@\\S+\\.\\S+$/.test(email)||email.length>254)return res.status(400).json({error:"Enter a valid staff email address."});
+      if(!staffRoles.has(role))return res.status(400).json({error:"Choose an allowed staff role. Owner access cannot be granted through invitations."});
+      if(email===configuredEmail)return res.status(409).json({error:"The primary owner account cannot be invited as staff."});
+      if(!sendAdminInvitationEmail)return res.status(503).json({error:"Administrator invitation email is not configured."});
+      const database=await db();
+      const existing=await database.collection("admin_credentials").findOne({email});
+      if(existing)return res.status(409).json({error:"An administrator account already uses this email address."});
+      const now=new Date();
+      await database.collection("admin_staff_invitations").deleteMany({email,acceptedAt:{$exists:false}});
+      const token=randomBytes(32).toString("hex");
+      const invitation={id:randomUUID(),email,name,role,tokenHash:hashValue(token),invitedBy:req.admin.id,createdAt:now,expiresAt:new Date(now.getTime()+24*60*60*1000)};
+      await database.collection("admin_staff_invitations").insertOne(invitation);
+      const base=String(frontendUrl||"https://quick-cart-ad3n1x.vercel.app").replace(/\\/$/,"");
+      const inviteUrl=base+"/admin/accept-invitation?token="+encodeURIComponent(token);
+      try{await sendAdminInvitationEmail(email,inviteUrl,role,name);}
+      catch(deliveryError){
+        await database.collection("admin_staff_invitations").deleteOne({id:invitation.id,tokenHash:invitation.tokenHash});
+        throw deliveryError;
+      }
+      await auditAdminAction(database,req.admin,"staff.invitation.created",invitation.id,{email,role});
+      return res.status(201).json({message:"Invitation sent. It expires in 24 hours.",invitation:{id:invitation.id,email,role,expiresAt:invitation.expiresAt}});
+    }catch(error){console.error("Admin staff invitation failed:",error?.message||error);return res.status(500).json({error:"Unable to send the administrator invitation."});}
+  });
+
+  app.post("/api/admin/auth/accept-invitation",async(req,res)=>{
+    try{
+      const token=String(req.body?.token||"");
+      const password=String(req.body?.password||"");
+      if(!/^[a-f0-9]{64}$/i.test(token))return res.status(400).json({error:"This invitation is invalid or has expired."});
+      if(password.length<14||password.length>128)return res.status(400).json({error:"Choose a password between 14 and 128 characters."});
+      const database=await db();
+      const now=new Date();
+      const tokenHash=hashValue(token);
+      const invitation=await database.collection("admin_staff_invitations").findOne({tokenHash,acceptedAt:{$exists:false},expiresAt:{$gt:now}});
+      if(!invitation||!staffRoles.has(invitation.role))return res.status(400).json({error:"This invitation is invalid or has expired."});
+      const claim=await database.collection("admin_staff_invitations").updateOne(
+        {id:invitation.id,tokenHash,acceptedAt:{$exists:false},expiresAt:{$gt:now}},
+        {$set:{acceptedAt:now}}
+      );
+      if(!claim.modifiedCount)return res.status(409).json({error:"This invitation has already been used."});
+      try{
+        await database.collection("admin_credentials").insertOne({
+          id:randomUUID(),email:invitation.email,name:invitation.name||"QuickCart Staff",
+          passwordHash:await bcrypt.hash(password,12),role:invitation.role,status:"active",
+          isActive:true,authVersion:0,createdAt:now,invitedBy:invitation.invitedBy
+        });
+      }catch(error){
+        if(error?.code===11000)return res.status(409).json({error:"An administrator account already exists for this email."});
+        await database.collection("admin_staff_invitations").updateOne({id:invitation.id,acceptedAt:now},{$unset:{acceptedAt:""}});
+        throw error;
+      }
+      await database.collection("admin_staff_invitations").deleteOne({id:invitation.id});
+      return res.status(201).json({message:"Your administrator account is active. Sign in to continue."});
+    }catch(error){console.error("Admin invitation acceptance failed:",error?.message||error);return res.status(500).json({error:"Unable to activate this administrator account."});}
+  });
+
+  app.delete("/api/admin/staff/invitations/:id",adminAuth,requireAdminPermission("admin:staff:manage"),async(req,res)=>{
+    try{
+      const database=await db();
+      const result=await database.collection("admin_staff_invitations").deleteOne({id:String(req.params.id||"")});
+      if(!result.deletedCount)return res.status(404).json({error:"Invitation not found."});
+      await auditAdminAction(database,req.admin,"staff.invitation.revoked",String(req.params.id));
+      return res.json({message:"Invitation revoked."});
+    }catch(error){console.error("Admin invitation revocation failed:",error?.message||error);return res.status(500).json({error:"Unable to revoke invitation."});}
+  });
+
+  app.patch("/api/admin/staff/:id",adminAuth,requireAdminPermission("admin:staff:manage"),async(req,res)=>{
+    try{
+      const id=String(req.params.id||"");
+      if(!id||id==="primary-admin"||id===req.admin.id)return res.status(400).json({error:"The primary owner and your current account cannot be changed here."});
+      const database=await db();
+      const staff=await database.collection("admin_credentials").findOne({id});
+      if(!staff)return res.status(404).json({error:"Staff account not found."});
+      if(staffRoles.has(String(staff.role||"").toLowerCase())===false)return res.status(403).json({error:"This account is not a managed staff account."});
+      const update={$inc:{authVersion:1},$set:{updatedAt:new Date()}};
+      if(req.body?.role!==undefined){
+        const role=String(req.body.role).toLowerCase();
+        if(!staffRoles.has(role))return res.status(400).json({error:"Owner access cannot be assigned through staff management."});
+        update.$set.role=role;
+      }
+      if(req.body?.active!==undefined){
+        if(typeof req.body.active!=="boolean")return res.status(400).json({error:"Active must be true or false."});
+        update.$set.isActive=req.body.active;
+        update.$set.status=req.body.active?"active":"suspended";
+        if(!req.body.active)update.$set.suspendedAt=new Date();
+        else update.$unset={suspendedAt:"",disabled:""};
+      }
+      const changed=await database.collection("admin_credentials").updateOne({id,role:staff.role},update);
+      if(!changed.modifiedCount)return res.status(409).json({error:"The staff account changed. Refresh and try again."});
+      await auditAdminAction(database,req.admin,"staff.account.updated",id,{role:update.$set.role||staff.role,active:req.body?.active});
+      return res.json({message:"Staff account updated. Existing sessions have been revoked."});
+    }catch(error){console.error("Admin staff update failed:",error?.message||error);return res.status(500).json({error:"Unable to update staff account."});}
   });
 }
