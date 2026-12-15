@@ -103,6 +103,11 @@ app.post('/api/payments/alatpay/callback',async(req,res)=>{try{
  const order=await orders.findOne({paymentProvider:'alatpay',paymentTransactionId:transactionId});
  if(!order)return res.status(202).json({received:true,verified:false});
  const verified=await verifyAlatPayTransaction(transactionId);
+ const verifiedTransactionId=String(verified.transactionId||verified.id||verified.nipTransaction?.transactionId||'').trim();
+ if(verifiedTransactionId!==transactionId){
+  console.warn('ALATPay callback rejected: provider transaction identity did not match the requested transaction.');
+  return res.status(202).json({received:true,verified:false});
+ }
  const verifiedOrderId=String(verified.orderId||verified.virtualAccount?.orderId||'').trim();
  const expectedReference=String(order.paymentReference||order.id);
  const verifiedAmount=Number(verified.amount);
@@ -120,18 +125,25 @@ app.post('/api/payments/alatpay/callback',async(req,res)=>{try{
  const status=String(verified.status||verified.nipTransaction?.transactionStatus||'').trim().toLowerCase();
  const successful=['success','successful','completed','paid'];
  const unsuccessful=['failed','failure','cancelled','canceled','expired'];
+ if(!successful.includes(status)&&!unsuccessful.includes(status)){
+  console.warn('ALATPay callback deferred: provider returned an unsupported or non-terminal transaction status.');
+  return res.status(202).json({received:true,verified:false});
+ }
+ let stateTransitionApplied=false;
  if(successful.includes(status)){
   // Only an unsettled payment can transition. This makes provider callbacks idempotent:
   // duplicate/replayed notifications cannot reapply a terminal state or downgrade a paid order.
-  await orders.updateOne(
+  const transition=await orders.updateOne(
    {id:order.id,storeId:order.storeId,paymentTransactionId:transactionId,paymentStatus:{$in:['awaiting_transfer','pending','unpaid']}},
    {$set:{paymentStatus:'paid',paymentVerifiedAt:now(),paymentUpdatedAt:now(),paymentProviderStatus:status}}
   );
+  stateTransitionApplied=Boolean(transition.modifiedCount);
  }else if(unsuccessful.includes(status)){
-  await orders.updateOne(
+  const transition=await orders.updateOne(
    {id:order.id,storeId:order.storeId,paymentTransactionId:transactionId,paymentStatus:{$in:['awaiting_transfer','pending','unpaid']}},
    {$set:{paymentStatus:status==='expired'?'expired':'failed',paymentUpdatedAt:now(),paymentProviderStatus:status}}
   );
+  stateTransitionApplied=Boolean(transition.modifiedCount);
  }
  // Persist after the conditional state transition. If the process stops between
  // these operations, a provider retry can safely complete the receipt write.
@@ -146,7 +158,7 @@ app.post('/api/payments/alatpay/callback',async(req,res)=>{try{
   if(eventError?.code===11000)return res.json({received:true,verified:true,duplicate:true});
   throw eventError;
  }
- res.json({received:true,verified:true});
+ res.json({received:true,verified:true,stateTransitionApplied});
 }catch(error){console.error('ALATPay callback verification failed:',error?.message||error);res.status(502).json({received:false,error:'Unable to verify ALATPay transaction. Please retry.'});}});
 
 // Monetization and promotion APIs
