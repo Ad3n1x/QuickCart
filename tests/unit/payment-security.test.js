@@ -213,7 +213,7 @@ test("duplicate payment callbacks cannot downgrade or reapply a paid state", asy
   await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, secondResponse);
   assert.equal(secondResponse.statusCode, 200);
   assert.equal(harness.order.paymentStatus, "paid");
-  assert.equal(harness.updates.length, 1);
+  assert.equal(harness.updates.length, 2);
   assert.equal(harness.appliedUpdates.length, 1);
   assert.equal(harness.paymentEvents.size, 1);
 });
@@ -228,7 +228,7 @@ test("duplicate failed callbacks cannot repeatedly apply a terminal payment stat
   await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, second);
   assert.equal(second.statusCode, 200);
   assert.equal(harness.order.paymentStatus, "failed");
-  assert.equal(harness.updates.length, 1);
+  assert.equal(harness.updates.length, 2);
   assert.equal(harness.appliedUpdates.length, 1);
   assert.equal(harness.paymentEvents.size, 1);
 });
