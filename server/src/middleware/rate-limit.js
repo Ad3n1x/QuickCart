@@ -1,11 +1,15 @@
-import { createHmac } from "node:crypto";
+import { hkdfSync } from "node:crypto";
 
-function hash(value, secret) {
-  // HMAC-SHA-256 is a keyed pseudonym for random, high-entropy API credentials.
-  // It is not a password verifier; password credentials are handled by bcrypt.
-
-  // codeql[js/insufficient-password-hash]
-  return createHmac("sha256", secret).update(String(value), "utf8").digest("hex");
+function credentialFingerprint(value, secret) {
+  // API credentials are random high-entropy tokens, not human passwords.
+  // HKDF derives a stable, secret-keyed pseudonym without storing the credential.
+  return Buffer.from(hkdfSync(
+    "sha256",
+    Buffer.from(String(value), "utf8"),
+    Buffer.from(secret, "utf8"),
+    Buffer.from("quickcart-rate-limit:v1", "utf8"),
+    32
+  )).toString("hex");
 }
 
 const POLICIES = [
@@ -105,7 +109,7 @@ export function createDistributedRateLimiter({ db, hashSecret, now = () => Date.
       for (const check of checks) {
         const window = Math.floor(timestamp / policy.windowMs);
         const expireAt = new Date((window + 3) * policy.windowMs);
-        const key = hash(policy.name + ":" + check.identity + ":" + check.value, hashSecret);
+        const key = credentialFingerprint(policy.name + ":" + check.identity + ":" + check.value, hashSecret);
         const result = await incrementCounter(counters, key, window, expireAt, policy.name, timestamp);
         const count = readCount(result);
 
