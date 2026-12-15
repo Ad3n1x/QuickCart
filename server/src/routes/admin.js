@@ -27,7 +27,7 @@ export function isValidAdminEmail(value){
 }
 const genericRecoveryMessage="If the administrator email is registered, a password reset link will be sent shortly.";
 
-export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminAuth,adminTokenFor,adminEmail,adminPasswordHash,bcrypt,randomBytes,randomUUID,sendAdminPasswordResetEmail,sendAdminInvitationEmail,frontendUrl,webauthnRPID,webauthnOrigin}) {
+export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminAuth,adminRateLimit=(req,res,next)=>next(),adminTokenFor,adminEmail,adminPasswordHash,bcrypt,randomBytes,randomUUID,sendAdminPasswordResetEmail,sendAdminInvitationEmail,frontendUrl,webauthnRPID,webauthnOrigin}) {
   const configuredEmail=normalizeEmail(adminEmail);
   const rpID=String(webauthnRPID||new URL(frontendUrl||"https://quick-cart-ad3n1x.vercel.app").hostname);
   const expectedOrigin=String(webauthnOrigin||frontendUrl||"https://quick-cart-ad3n1x.vercel.app").replace(/\/$/,"");
@@ -68,7 +68,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     return credential;
   }
 
-  app.post("/api/admin/auth/login",async(req,res)=>{
+  app.post("/api/admin/auth/login",adminRateLimit,async(req,res)=>{
     try {
       const email=normalizeEmail(req.body?.email);
       const password=String(req.body?.password||"");
@@ -106,7 +106,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
   });
 
 
-  app.post("/api/admin/auth/passkeys/login/verify",async(req,res)=>{
+  app.post("/api/admin/auth/passkeys/login/verify",adminRateLimit,async(req,res)=>{
     try{
       const challengeId=String(req.body?.challengeId||"");
       const response=req.body?.response;
@@ -131,7 +131,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     }catch(error){console.error("Admin passkey authentication failed:",error?.message||error);return res.status(401).json({error:"Passkey authentication failed. Try signing in again."});}
   });
 
-  app.post("/api/admin/auth/passkeys/recover",async(req,res)=>{
+  app.post("/api/admin/auth/passkeys/recover",adminRateLimit,async(req,res)=>{
     try{
       const email=normalizeEmail(req.body?.email);
       const password=String(req.body?.password||"");
@@ -163,7 +163,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     }catch(error){console.error("Admin passkey recovery failed:",error?.message||error);return res.status(500).json({error:"Unable to recover administrator access. Try again."});}
   });
 
-  app.post("/api/admin/auth/passkeys/registration/options",adminEnrollmentAuth,async(req,res)=>{
+  app.post("/api/admin/auth/passkeys/registration/options",adminRateLimit,adminEnrollmentAuth,async(req,res)=>{
     try{
       const database=await db();
       const passkeys=await database.collection("admin_passkeys").find({adminId:req.admin.id}).toArray();
@@ -181,7 +181,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     }catch(error){console.error("Admin passkey registration options failed:",error?.message||error);return res.status(500).json({error:"Unable to prepare passkey registration."});}
   });
 
-  app.post("/api/admin/auth/passkeys/registration/verify",adminEnrollmentAuth,async(req,res)=>{
+  app.post("/api/admin/auth/passkeys/registration/verify",adminRateLimit,adminEnrollmentAuth,async(req,res)=>{
     try{
       const challengeId=String(req.body?.challengeId||"");
       const response=req.body?.response;
@@ -215,7 +215,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     }catch(error){console.error("Admin passkey registration failed:",error?.message||error);return res.status(400).json({error:"Passkey registration failed. Try again with a supported authenticator."});}
   });
 
-  app.post("/api/admin/auth/forgot-password",async(req,res)=>{
+  app.post("/api/admin/auth/forgot-password",adminRateLimit,async(req,res)=>{
     const generic=()=>res.status(200).json({message:genericRecoveryMessage});
     try {
       const email=normalizeEmail(req.body?.email);
@@ -256,7 +256,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     }
   });
 
-  app.post("/api/admin/auth/reset-password",async(req,res)=>{
+  app.post("/api/admin/auth/reset-password",adminRateLimit,async(req,res)=>{
     try {
       const token=String(req.body?.token||"");
       const password=String(req.body?.password||"");
@@ -285,12 +285,12 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     }
   });
 
-  app.get("/api/admin/auth/me",adminAuth,requireAdminPermission("platform:overview:read"),(req,res)=>{
+  app.get("/api/admin/auth/me",adminRateLimit,adminAuth,requireAdminPermission("platform:overview:read"),(req,res)=>{
     res.setHeader("Cache-Control","no-store");
     res.json({admin:{email:req.admin.email,name:req.admin.name||"QuickCart Admin"}});
   });
 
-  app.get("/api/admin/overview",adminAuth,requireAdminPermission("platform:overview:read"),async(req,res)=>{
+  app.get("/api/admin/overview",adminRateLimit,adminAuth,requireAdminPermission("platform:overview:read"),async(req,res)=>{
     try {
       const database=await db();
       const [buyers,sellers,stores,products,orders,recentStores,recentOrders]=await Promise.all([
@@ -320,7 +320,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     catch(error){console.error("Admin audit event could not be recorded.",error?.message||error);}
   };
 
-  app.get("/api/admin/staff",adminAuth,requireAdminPermission("admin:staff:manage"),async(_req,res)=>{
+  app.get("/api/admin/staff",adminRateLimit,adminAuth,requireAdminPermission("admin:staff:manage"),async(_req,res)=>{
     try{
       const database=await db();
       const staff=await database.collection("admin_credentials").find({id:{$ne:"primary-admin"}})
@@ -333,7 +333,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     }catch(error){console.error("Admin staff list failed:",error?.message||error);return res.status(500).json({error:"Unable to load administrator staff."});}
   });
 
-  app.post("/api/admin/staff/invitations",adminAuth,requireAdminPermission("admin:staff:manage"),async(req,res)=>{
+  app.post("/api/admin/staff/invitations",adminRateLimit,adminAuth,requireAdminPermission("admin:staff:manage"),async(req,res)=>{
     try{
       const email=normalizeEmail(req.body?.email);
       const role=String(req.body?.role||"").toLowerCase();
@@ -362,7 +362,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     }catch(error){console.error("Admin staff invitation failed:",error?.message||error);return res.status(500).json({error:"Unable to send the administrator invitation."});}
   });
 
-  app.post("/api/admin/auth/accept-invitation",async(req,res)=>{
+  app.post("/api/admin/auth/accept-invitation",adminRateLimit,async(req,res)=>{
     try{
       const token=String(req.body?.token||"");
       const password=String(req.body?.password||"");
@@ -394,7 +394,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     }catch(error){console.error("Admin invitation acceptance failed:",error?.message||error);return res.status(500).json({error:"Unable to activate this administrator account."});}
   });
 
-  app.delete("/api/admin/staff/invitations/:id",adminAuth,requireAdminPermission("admin:staff:manage"),async(req,res)=>{
+  app.delete("/api/admin/staff/invitations/:id",adminRateLimit,adminAuth,requireAdminPermission("admin:staff:manage"),async(req,res)=>{
     try{
       const database=await db();
       const result=await database.collection("admin_staff_invitations").deleteOne({id:String(req.params.id||"")});
@@ -404,7 +404,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     }catch(error){console.error("Admin invitation revocation failed:",error?.message||error);return res.status(500).json({error:"Unable to revoke invitation."});}
   });
 
-  app.patch("/api/admin/staff/:id",adminAuth,requireAdminPermission("admin:staff:manage"),async(req,res)=>{
+  app.patch("/api/admin/staff/:id",adminRateLimit,adminAuth,requireAdminPermission("admin:staff:manage"),async(req,res)=>{
     try{
       const id=String(req.params.id||"");
       if(!id||id==="primary-admin"||id===req.admin.id)return res.status(400).json({error:"The primary owner and your current account cannot be changed here."});
