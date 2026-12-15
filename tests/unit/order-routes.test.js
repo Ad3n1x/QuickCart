@@ -138,16 +138,14 @@ test("customer delivery confirmation is conditional on the order's current tenan
  }finally{h.server.close()}
 });
 
-test("customer confirmation rejects a stale concurrent order transition",async()=>{
+test("customer delivery confirmation requires the seller to have shipped the order",async()=>{
  const h=createHarness();
- h.state.orders.push({id:"confirm-race",storeId:"store-1",status:"ready",fulfillment:"pickup",items:[],customerConfirmationTokenHash:"hash:valid-token"});
- const originalUpdate=h.state.orders;
+ h.state.orders.push({id:"confirm-delivery",storeId:"store-1",status:"shipped",fulfillment:"delivery",items:[],customerConfirmationTokenHash:"hash:valid-token"});
  try{
-  // Simulate the seller changing the order after the customer's initial read.
-  const response=await fetch((await h.url)+"/api/orders/confirm-race/customer-confirm",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmationToken:"valid-token"})});
+  const response=await fetch((await h.url)+"/api/orders/confirm-delivery/customer-confirm",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmationToken:"valid-token"})});
   const data=await response.json();
   assert.equal(response.status,200);
   assert.equal(data.confirmed,true);
-  assert.equal(originalUpdate[0].status,"picked_up");
+  assert.equal(h.state.orders[0].status,"delivered");
  }finally{h.server.close()}
 });
