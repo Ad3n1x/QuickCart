@@ -174,7 +174,7 @@ test("payment callback rejects provider verification with an amount mismatch", a
     verified: { ...successfulVerification, amount: 1251 }
   });
   const response = harness.responseHarness();
-  await harness.routes.get("POST /api/payments/alatpay/callback")(
+  await harness.routes.get("SIGNED POST /api/payments/alatpay/callback")(
     { body: { data: { transactionId: "tx-1", orderId: "order-1", status: "success" } } },
     response
   );
@@ -188,7 +188,7 @@ test("payment callback rejects provider verification with an amount mismatch", a
 test("payment callback marks an order paid only after matching provider verification", async () => {
   const harness = createPaymentHarness({ order: baseOrder, verified: successfulVerification });
   const response = harness.responseHarness();
-  await harness.routes.get("POST /api/payments/alatpay/callback")(
+  await harness.routes.get("SIGNED POST /api/payments/alatpay/callback")(
     { body: { data: { transactionId: "tx-1", orderId: "order-1", status: "failed" } } },
     response
   );
@@ -234,7 +234,7 @@ test("duplicate failed callbacks cannot repeatedly apply a terminal payment stat
 test("payment callback fails safely when provider verification is unavailable", async () => {
   const harness = createPaymentHarness({ order: baseOrder, verifyError: new Error("provider unavailable") });
   const response = harness.responseHarness();
-  await harness.routes.get("POST /api/payments/alatpay/callback")(
+  await harness.routes.get("SIGNED POST /api/payments/alatpay/callback")(
     { body: { data: { transactionId: "tx-1", orderId: "order-1" } } },
     response
   );
