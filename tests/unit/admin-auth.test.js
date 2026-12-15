@@ -197,3 +197,32 @@ test("administrator invitation email validation rejects malformed and oversized 
   assert.equal(isValidAdminEmail("owner@exa_mple.com"),false);
   assert.equal(isValidAdminEmail("a".repeat(100000)+"!@!.".repeat(100000)),false);
 });
+
+test("every administrator endpoint applies the shared rate limiter before route handlers",async()=>{
+  const routes=new Map();
+  const adminRateLimit=(_req,_res,next)=>next();
+  const passThrough=(_req,_res,next)=>next();
+  const app={
+    post(path,...handlers){routes.set("POST "+path,handlers)},
+    get(path,...handlers){routes.set("GET "+path,handlers)},
+    patch(path,...handlers){routes.set("PATCH "+path,handlers)},
+    delete(path,...handlers){routes.set("DELETE "+path,handlers)}
+  };
+  const {registerAdminRoutes}=await import("../../server/src/routes/admin.js");
+  registerAdminRoutes(app,{
+    db:async()=>({collection:()=>({})}),
+    adminAuth:passThrough,
+    adminEnrollmentAuth:passThrough,
+    adminRateLimit,
+    adminTokenFor:()=> "test-token",
+    adminEmail:"owner@example.com",
+    bcrypt:{async compare(){return false},async hash(){return "hash"}},
+    randomBytes:size=>Buffer.alloc(size,1),
+    randomUUID:()=>"test-id",
+    frontendUrl:"https://quick-cart-ad3n1x.vercel.app"
+  });
+  assert.equal(routes.size,14);
+  for(const [route,handlers] of routes){
+    assert.equal(handlers[0],adminRateLimit,route+" must be rate-limited before authentication or route logic");
+  }
+});
