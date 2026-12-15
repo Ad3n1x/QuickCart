@@ -215,6 +215,7 @@ test("duplicate payment callbacks cannot downgrade or reapply a paid state", asy
   assert.equal(harness.order.paymentStatus, "paid");
   assert.equal(harness.updates.length, 1);
   assert.equal(harness.appliedUpdates.length, 1);
+  assert.equal(harness.paymentEvents.size, 1);
 });
 
 test("duplicate failed callbacks cannot repeatedly apply a terminal payment state", async () => {
@@ -229,6 +230,7 @@ test("duplicate failed callbacks cannot repeatedly apply a terminal payment stat
   assert.equal(harness.order.paymentStatus, "failed");
   assert.equal(harness.updates.length, 1);
   assert.equal(harness.appliedUpdates.length, 1);
+  assert.equal(harness.paymentEvents.size, 1);
 });
 
 test("payment callback fails safely when provider verification is unavailable", async () => {
