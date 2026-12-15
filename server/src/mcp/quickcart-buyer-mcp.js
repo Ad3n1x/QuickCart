@@ -154,7 +154,7 @@ export function registerQuickCartBuyerMcp(app,{db,customerAuth,randomUUID,random
    if(!["new","confirmed"].includes(order.status))throw new Error("This order can no longer be cancelled automatically. Contact the seller.");
    if(String(order.paymentStatus||"pending").toLowerCase()==="paid")throw new Error("This order is marked as paid. Contact the seller to arrange cancellation and any refund.");
    const updatedAt=new Date().toISOString();
-   const changed=await orders.updateOne({id:order.id,customerEmail:order.customerEmail,status:{$in:["new","confirmed"]},paymentStatus:{$ne:"paid"}},{$set:{status:"cancelled",updatedAt}});
+   const changed=await orders.updateOne({id:order.id,$or:[{customerId},{customerEmail:email}],status:{$in:["new","confirmed"]},paymentStatus:{$ne:"paid"}},{$set:{status:"cancelled",updatedAt}});
    if(!changed.modifiedCount)throw new Error("The order changed or can no longer be cancelled. Refresh the order status.");
    for(const item of order.items||[]){
     const productId=String(item.id||item.productId||"");
