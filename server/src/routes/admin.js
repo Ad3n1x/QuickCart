@@ -272,7 +272,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
       const token=randomBytes(32).toString("hex");
       const invitation={id:randomUUID(),email,name,role,tokenHash:hashValue(token),invitedBy:req.admin.id,createdAt:now,expiresAt:new Date(now.getTime()+24*60*60*1000)};
       await database.collection("admin_staff_invitations").insertOne(invitation);
-      const base=String(frontendUrl||"https://quick-cart-ad3n1x.vercel.app").replace(/\\/$/,"");
+      const base=String(frontendUrl||"https://quick-cart-ad3n1x.vercel.app").replace(/\/$/,"");
       const inviteUrl=base+"/admin/accept-invitation?token="+encodeURIComponent(token);
       try{await sendAdminInvitationEmail(email,inviteUrl,role,name);}
       catch(deliveryError){
