@@ -19,6 +19,7 @@ import StoryFeaturePage from "../features/demo/StoryFeaturePage.jsx";
 import AdminDashboard from "../features/admin/AdminDashboard.jsx";
 import AdminAuth from "../features/admin/AdminAuth.jsx";
 import AdminPasswordRecovery from "../features/admin/AdminPasswordRecovery.jsx";
+import AdminAcceptInvitation from "../features/admin/AdminAcceptInvitation.jsx";
 import { validateRegistration } from "../lib/registration-validation.js";
 
 import { Logo,Field,Password,Loading,Empty,Notice,Modal } from "../components/common/SharedUI.jsx";
@@ -41,6 +42,7 @@ const routeMatchers=[
  {pattern:/^\/admin\/login$/,resolve:()=>({type:"admin-login"})},
  {pattern:/^\/admin\/forgot-password$/,resolve:()=>({type:"admin-forgot-password"})},
  {pattern:/^\/admin\/reset-password$/,resolve:()=>({type:"admin-reset-password"})},
+ {pattern:/^\/admin\/accept-invitation$/,resolve:()=>({type:"admin-accept-invitation"})},
  {pattern:/^\/admin$/,resolve:()=>({type:"admin"})},
  {pattern:/^\/store\/([^/]+)\/auth\/(login|signup)$/,resolve:m=>({type:"store-auth",slug:safeDecode(m[1]),mode:m[2]})},
  {pattern:/^\/store\/([^/]+)$/,resolve:m=>({type:"store",slug:safeDecode(m[1])})},
@@ -76,6 +78,7 @@ export default function App(){
      :route.type==="admin-login"?{title:"QC Admin Sign In | QuickCart by AD3N1X",description:"Sign in to the private QuickCart administrator console."}
      :route.type==="admin-forgot-password"?{title:"QC Admin Password Recovery | QuickCart by AD3N1X",description:"Recover access to the private QuickCart administrator console."}
      :route.type==="admin-reset-password"?{title:"Reset QC Admin Password | QuickCart by AD3N1X",description:"Set a new password for the private QuickCart administrator account."}
+     :route.type==="admin-accept-invitation"?{title:"Accept QC Admin Invitation | QuickCart by AD3N1X",description:"Activate an invited QuickCart administrator account."}
      :route.type==="app"?{title:(sellerPageNames[route.view]||"Seller Workspace")+" | QuickCart by AD3N1X",description:"QuickCart seller workspace: "+(sellerPageNames[route.view]||"manage your business")+". Private account area for managing your store."}
      :route.type==="auth"?{title:(route.mode==="signup"?"Create Seller Account":"Seller Sign In")+" | QuickCart by AD3N1X",description:route.mode==="signup"?"Create a QuickCart seller account and set up your online storefront.":"Sign in to manage your QuickCart store, products and orders."}
      :route.type==="marketplace-auth"?{title:(route.mode==="signup"?"Create Buyer Account":"Buyer Sign In")+" | QuickCart Marketplace",description:route.mode==="signup"?"Create a QuickCart buyer account to manage your shopping activity.":"Sign in to your QuickCart buyer account."}
@@ -184,6 +187,7 @@ export default function App(){
   if(route.type==="admin-login")return <><UnsignedHomeLink onClick={goHome}/><AdminAuth/></>;
   if(route.type==="admin-forgot-password")return <><UnsignedHomeLink onClick={goHome}/><AdminPasswordRecovery mode="forgot"/></>;
   if(route.type==="admin-reset-password")return <><UnsignedHomeLink onClick={goHome}/><AdminPasswordRecovery mode="reset"/></>;
+  if(route.type==="admin-accept-invitation")return <><UnsignedHomeLink onClick={goHome}/><AdminAcceptInvitation/></>;
   if(route.type==="admin")return <AdminDashboard onSignOut={()=>{sessionStorage.removeItem("quickcart_admin_token");go("/admin/login",true)}}/>;
    if(route.type==="account-recovery")return <PasswordRecovery accountType={route.accountType} mode={route.mode} onBack={()=>go(route.accountType==="buyer"?"/marketplace/auth/login":"/auth/login")} onHome={goHome}/>;
   if(route.type==="demo-hub")return <><UnsignedHomeLink onClick={goHome}/><DemoHub/></>;
