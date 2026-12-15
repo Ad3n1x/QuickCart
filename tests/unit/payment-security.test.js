@@ -219,7 +219,7 @@ test("duplicate payment callbacks cannot downgrade or reapply a paid state", asy
 
 test("duplicate failed callbacks cannot repeatedly apply a terminal payment state", async () => {
   const harness = createPaymentHarness({ order: baseOrder, verified: { ...successfulVerification, status: "failed" } });
-  const handler = harness.routes.get("POST /api/payments/alatpay/callback");
+  const handler = harness.routes.get("SIGNED POST /api/payments/alatpay/callback");
   const first = harness.responseHarness();
   await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, first);
   assert.equal(harness.order.paymentStatus, "failed");
@@ -227,7 +227,7 @@ test("duplicate failed callbacks cannot repeatedly apply a terminal payment stat
   await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, second);
   assert.equal(second.statusCode, 200);
   assert.equal(harness.order.paymentStatus, "failed");
-  assert.equal(harness.updates.length, 2);
+  assert.equal(harness.updates.length, 1);
   assert.equal(harness.appliedUpdates.length, 1);
 });
 
