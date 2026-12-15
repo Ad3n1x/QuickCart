@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 export function createPaymentServices({secretKey,businessId,baseUrl="https://apibox.alatpay.ng/bank-transfer"}) {
  const alatPaySecretKey=secretKey,alatPayBusinessId=businessId,alatPayBaseUrl=baseUrl;
  function makePaymentReference(){return randomBytes(12).toString("hex").toUpperCase();}
