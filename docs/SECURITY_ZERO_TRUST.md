@@ -20,7 +20,7 @@ QuickCart follows a verify-explicitly, least-privilege, assume-breach model. A v
 - Guest checkout remains available; an invalid supplied customer token is rejected rather than silently downgraded to guest checkout.
 - Regression tests cover role separation, account suspension, session revocation, administrator revocation and cross-seller store selection.
 - Seller and buyer MCP credentials are revalidated against current account state and authVersion; password resets revoke previously issued MCP connections.
-- Seller and buyer MCP credentials default to read-only permissions. Write scopes must be explicitly requested, and write-capable tools retain per-action confirmation checks.
+- Seller and buyer MCP credentials default to read-only permissions. Seller tools now use resource/action-specific scopes, while buyer permissions remain separately scoped. Write-capable tools retain per-action confirmation checks.
 - Legacy buyer MCP credentials using a broad read scope are rejected rather than treated as implicit grants to every permission.
 - Sensitive authentication, recovery, checkout, payment-initiation, customer order-action and MCP endpoints use shared MongoDB-backed fixed-window rate limits with atomic counters and TTL cleanup.
 
@@ -28,7 +28,7 @@ QuickCart follows a verify-explicitly, least-privilege, assume-breach model. A v
 
 QuickCart's least-privilege requirements are defined in [LEAST_PRIVILEGE_STANDARD.md](./LEAST_PRIVILEGE_STANDARD.md). Existing foundations include distinct seller/customer/admin token audiences, seller-owned store selection, tenant-scoped core resource operations, and read-only-by-default MCP grants with explicit write scopes and per-action confirmation.
 
-These foundations are not full compliance. Complete route-by-route object authorization tests, request-tampering tests, a granular support/admin permission model, per-service and collection-level database permissions, and full MCP tool/resource scope tests remain required. Every endpoint and background job must deny by default and enforce ownership in the actual resource query or write predicate.
+These foundations are not full compliance. Complete route-by-route object authorization tests, request-tampering tests, a granular support/admin permission model, per-service and collection-level database permissions, and negative MCP tool-scope integration tests remain required. Every endpoint and background job must deny by default and enforce ownership in the actual resource query or write predicate.
 
 ## Deployment compatibility
 
