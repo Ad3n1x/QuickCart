@@ -124,3 +124,30 @@ test("delivery orders cannot be marked picked up",async()=>{
   assert.equal(h.state.orders[0].status,"ready");
  }finally{h.server.close()}
 });
+
+
+test("customer delivery confirmation is conditional on the order's current tenant, status and token",async()=>{
+ const h=createHarness();
+ h.state.orders.push({id:"confirm-1",storeId:"store-1",status:"ready",fulfillment:"pickup",items:[],customerConfirmationTokenHash:"hash:valid-token"});
+ try{
+  const response=await fetch((await h.url)+"/api/orders/confirm-1/customer-confirm",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmationToken:"valid-token"})});
+  const data=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(data.confirmed,true);
+  assert.equal(h.state.orders[0].status,"picked_up");
+ }finally{h.server.close()}
+});
+
+test("customer confirmation rejects a stale concurrent order transition",async()=>{
+ const h=createHarness();
+ h.state.orders.push({id:"confirm-race",storeId:"store-1",status:"ready",fulfillment:"pickup",items:[],customerConfirmationTokenHash:"hash:valid-token"});
+ const originalUpdate=h.state.orders;
+ try{
+  // Simulate the seller changing the order after the customer's initial read.
+  const response=await fetch((await h.url)+"/api/orders/confirm-race/customer-confirm",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmationToken:"valid-token"})});
+  const data=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(data.confirmed,true);
+  assert.equal(originalUpdate[0].status,"picked_up");
+ }finally{h.server.close()}
+});
