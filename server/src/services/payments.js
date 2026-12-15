@@ -11,6 +11,7 @@ export function createPaymentServices({secretKey,businessId,baseUrl="https://api
   const response = await fetch(`${alatPayBaseUrl}/api/v1/bankTransfer/virtualAccount`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Ocp-Apim-Subscription-Key': alatPaySecretKey },
+    signal: AbortSignal.timeout(15000),
     body: JSON.stringify({ businessId: alatPayBusinessId, businessName: 'AD3N1X', amount: Number(order.total), currency: 'NGN', orderId: providerOrderId, description: `QuickCart ${order.storeId?'order':'subscription payment'} ${providerOrderId}`, channel: 'WEB', customer: { email: String(order.customerEmail || ''), phone: String(order.customerPhone || ''), firstName: String(order.customerName || 'Customer').split(' ')[0], lastName: String(order.customerName || '').split(' ').slice(1).join(' ') || 'Customer', metadata: JSON.stringify(order.storeId ? { quickCartOrderId: order.id, storeId: order.storeId, paymentReference: providerOrderId } : { quickCartPaymentType: 'subscription', paymentReference: providerOrderId }) } })
   });
   const data = await response.json().catch(() => ({}));
@@ -24,7 +25,8 @@ export function createPaymentServices({secretKey,businessId,baseUrl="https://api
   if (!transactionId) throw new Error('ALATPay transaction ID is required.');
   const response = await fetch(`${alatPayBaseUrl}/api/v1/bankTransfer/transactions/${encodeURIComponent(transactionId)}`, {
    method: 'GET',
-   headers: { 'Content-Type': 'application/json', 'Ocp-Apim-Subscription-Key': alatPaySecretKey }
+   headers: { 'Content-Type': 'application/json', 'Ocp-Apim-Subscription-Key': alatPaySecretKey },
+   signal: AbortSignal.timeout(15000)
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || payload.status === false || !payload.data) throw new Error(payload.message || 'Unable to verify ALATPay transaction.');
