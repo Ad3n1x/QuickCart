@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
+import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from "@simplewebauthn/server";
 import { requireAdminPermission } from "../middleware/admin-permissions.js";
 
 const normalizeEmail=value=>String(value||"").trim().toLowerCase();
 const hashValue=value=>createHash("sha256").update(String(value)).digest("hex");
 const genericRecoveryMessage="If the administrator email is registered, a password reset link will be sent shortly.";
 
-export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,adminPasswordHash,bcrypt,randomBytes,randomUUID,sendAdminPasswordResetEmail,sendAdminInvitationEmail,frontendUrl}) {
-  const configuredEmail=normalizeEmail(adminEmail);
+export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,adminPasswordHash,bcrypt,randomBytes,randomUUID,sendAdminPasswordResetEmail,sendAdminInvitationEmail,frontendUrl,webauthnRPID,webauthnOrigin}) {
+  const configuredEmail=normalizeEmail(adminEmail);\n  const rpID=String(webauthnRPID||new URL(frontendUrl||"https://quick-cart-ad3n1x.vercel.app").hostname);\n  const expectedOrigin=String(webauthnOrigin||frontendUrl||"https://quick-cart-ad3n1x.vercel.app").replace(/\\/$/,"");
 
   // The Render hash is a one-time bootstrap source. Recovery is only enabled
   // after the primary-admin record exists in MongoDB with the exact configured email.
@@ -56,12 +57,82 @@ export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,a
       const passwordMatches=activePasswordHash?await bcrypt.compare(password,activePasswordHash).catch(()=>false):false;
       if(unavailable||!passwordMatches)return res.status(401).json({error:"The administrator email or password is incorrect.",code:"ADMIN_CREDENTIALS_INVALID"});
       const admin={id:credential.id,email:credential.email,name:credential.name||"QuickCart Admin",authVersion:Number(credential.authVersion||0)};
+      const passkeys=await database.collection("admin_passkeys").find({adminId:admin.id}).toArray();
       res.setHeader("Cache-Control","no-store");
-      res.json({token:adminTokenFor(admin),admin:{email:admin.email,name:admin.name}});
+      if(!passkeys.length){
+        return res.json({passkeySetupRequired:true,token:adminTokenFor({...admin,mfaSetupOnly:true}),admin:{email:admin.email,name:admin.name}});
+      }
+      const options=await generateAuthenticationOptions({rpID,userVerification:"required",allowCredentials:passkeys.map(item=>({id:item.credentialId,transports:item.transports||[]}))});
+      const challengeId=randomUUID();
+      await database.collection("admin_webauthn_challenges").insertOne({id:challengeId,adminId:admin.id,authVersion:admin.authVersion,type:"authentication",challenge:options.challenge,createdAt:new Date(),expiresAt:new Date(Date.now()+5*60*1000)});
+      return res.json({passkeyRequired:true,challengeId,options});
     } catch(error) {
       console.error("Admin sign-in failed:",error?.message||error);
       res.status(500).json({error:"Unable to sign in to administration."});
     }
+  });
+
+
+  app.post("/api/admin/auth/passkeys/login/verify",async(req,res)=>{
+    try{
+      const challengeId=String(req.body?.challengeId||"");
+      const response=req.body?.response;
+      if(!challengeId||!response?.id)return res.status(400).json({error:"The passkey challenge is invalid or expired."});
+      const database=await db();
+      const challenge=await database.collection("admin_webauthn_challenges").findOneAndDelete({id:challengeId,type:"authentication",expiresAt:{$gt:new Date()}});
+      if(!challenge)return res.status(401).json({error:"The passkey challenge is invalid or expired."});
+      const credential=await database.collection("admin_credentials").findOne({id:challenge.adminId});
+      if(!credential||credential.isActive===false||credential.disabled===true||credential.status==="suspended"||Number(credential.authVersion||0)!==Number(challenge.authVersion||0))return res.status(401).json({error:"Administrator account is unavailable. Sign in again."});
+      const passkey=await database.collection("admin_passkeys").findOne({adminId:credential.id,credentialId:String(response.id)});
+      if(!passkey)return res.status(401).json({error:"The passkey could not be verified."});
+      const verification=await verifyAuthenticationResponse({
+        response,expectedChallenge:challenge.challenge,expectedOrigin,expectedRPID:rpID,requireUserVerification:true,
+        credential:{id:passkey.credentialId,publicKey:Buffer.from(passkey.publicKey),counter:Number(passkey.counter||0),transports:passkey.transports||[]}
+      });
+      if(!verification.verified)return res.status(401).json({error:"The passkey could not be verified."});
+      const now=new Date();
+      await database.collection("admin_passkeys").updateOne({id:passkey.id,adminId:credential.id},{$set:{counter:verification.authenticationInfo.newCounter,lastUsedAt:now}});
+      await database.collection("admin_credentials").updateOne({id:credential.id,authVersion:challenge.authVersion},{$set:{lastLoginAt:now}});
+      res.setHeader("Cache-Control","no-store");
+      return res.json({token:adminTokenFor({id:credential.id,email:credential.email,name:credential.name||"QuickCart Admin",authVersion:Number(credential.authVersion||0)}),admin:{email:credential.email,name:credential.name||"QuickCart Admin"}});
+    }catch(error){console.error("Admin passkey authentication failed:",error?.message||error);return res.status(401).json({error:"Passkey authentication failed. Try signing in again."});}
+  });
+
+  app.post("/api/admin/auth/passkeys/registration/options",adminAuth,async(req,res)=>{
+    try{
+      const database=await db();
+      const passkeys=await database.collection("admin_passkeys").find({adminId:req.admin.id}).toArray();
+      const options=await generateRegistrationOptions({
+        rpName:"QuickCart Administration",rpID,userID:Buffer.from(String(req.admin.id)),
+        userName:req.admin.email,userDisplayName:req.admin.name||"QuickCart Administrator",
+        attestationType:"none",authenticatorSelection:{residentKey:"required",userVerification:"required"},
+        excludeCredentials:passkeys.map(item=>({id:item.credentialId,transports:item.transports||[]})),
+        supportedAlgorithmIDs:[-7,-257]
+      });
+      const challengeId=randomUUID();
+      await database.collection("admin_webauthn_challenges").insertOne({id:challengeId,adminId:req.admin.id,authVersion:Number(req.admin.authVersion||0),type:"registration",challenge:options.challenge,createdAt:new Date(),expiresAt:new Date(Date.now()+5*60*1000)});
+      res.setHeader("Cache-Control","no-store");
+      return res.json({challengeId,options});
+    }catch(error){console.error("Admin passkey registration options failed:",error?.message||error);return res.status(500).json({error:"Unable to prepare passkey registration."});}
+  });
+
+  app.post("/api/admin/auth/passkeys/registration/verify",adminAuth,async(req,res)=>{
+    try{
+      const challengeId=String(req.body?.challengeId||"");
+      const response=req.body?.response;
+      if(!challengeId||!response?.id)return res.status(400).json({error:"The passkey registration challenge is invalid or expired."});
+      const database=await db();
+      const challenge=await database.collection("admin_webauthn_challenges").findOneAndDelete({id:challengeId,adminId:req.admin.id,type:"registration",expiresAt:{$gt:new Date()}});
+      if(!challenge||Number(challenge.authVersion||0)!==Number(req.admin.authVersion||0))return res.status(401).json({error:"The passkey registration challenge is invalid or expired."});
+      const verification=await verifyRegistrationResponse({response,expectedChallenge:challenge.challenge,expectedOrigin,expectedRPID:rpID,requireUserVerification:true,supportedAlgorithmIDs:[-7,-257]});
+      if(!verification.verified||!verification.registrationInfo?.credential)return res.status(400).json({error:"The authenticator registration could not be verified."});
+      const credential=verification.registrationInfo.credential;
+      const passkey={id:randomUUID(),adminId:req.admin.id,credentialId:credential.id,publicKey:Buffer.from(credential.publicKey),counter:credential.counter,transports:response.response?.transports||[],deviceType:verification.registrationInfo.credentialDeviceType,backedUp:verification.registrationInfo.credentialBackedUp,createdAt:new Date()};
+      await database.collection("admin_passkeys").insertOne(passkey);
+      await database.collection("admin_credentials").updateOne({id:req.admin.id,authVersion:req.admin.authVersion},{$inc:{authVersion:1},$set:{passkeyEnrolledAt:new Date()}});
+      res.setHeader("Cache-Control","no-store");
+      return res.status(201).json({message:"Passkey registered. Sign in again using your password and passkey."});
+    }catch(error){console.error("Admin passkey registration failed:",error?.message||error);return res.status(400).json({error:"Passkey registration failed. Try again with a supported authenticator."});}
   });
 
   app.post("/api/admin/auth/forgot-password",async(req,res)=>{
