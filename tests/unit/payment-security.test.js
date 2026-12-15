@@ -121,6 +121,22 @@ const successfulVerification = {
   isAmountDiscrepant: false
 };
 
+test("payment callback rejects an invalid ALATPay signature before provider lookup", async () => {
+  const harness = createPaymentHarness({ order: baseOrder, verified: successfulVerification });
+  const response = harness.responseHarness();
+  const rawBody = Buffer.from(JSON.stringify({ data: { transactionId: "tx-1", orderId: "order-1" } }));
+  await harness.routes.get("POST /api/payments/alatpay/callback")(
+    { body: JSON.parse(rawBody.toString("utf8")), rawBody, headers: { "x-signature": "invalid-signature" } },
+    response
+  );
+
+  assert.equal(response.statusCode, 401);
+  assert.equal(response.body.received, false);
+  assert.equal(harness.verificationCalls, 0);
+  assert.equal(harness.order.paymentStatus, "awaiting_transfer");
+  assert.equal(harness.updates.length, 0);
+});
+
 test("payment callback uses the verified provider status and ignores callback status", async () => {
   const harness = createPaymentHarness({
     order: baseOrder,
