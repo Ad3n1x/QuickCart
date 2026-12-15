@@ -45,3 +45,25 @@ test("customer token cannot authenticate as an administrator",async()=>{
   assert.equal(result.next,false);
   assert.equal(result.statusCode,401);
 });
+
+
+test("staff administrator identity is revalidated from its database record",async()=>{
+  const staff={id:"staff-42",email:"support@example.com",name:"Support",role:"support_agent",status:"active",isActive:true,authVersion:2};
+  const database={collection(name){return{async findOne(query){return name==="admin_credentials"&&query.id===staff.id&&query.email===staff.email?staff:null}}}};
+  const auth=createAuthServices("seller-jwt-secret-for-tests","admin-jwt-secret-for-tests",async()=>database);
+  const token=auth.adminTokenFor({id:staff.id,email:staff.email,name:staff.name,authVersion:staff.authVersion});
+  const result=await invoke(auth.adminAuth,token);
+  assert.equal(result.next,true);
+  assert.equal(result.payload.role,"support_agent");
+  assert.deepEqual(result.payload.permissions,["support:cases:read","support:cases:reply","buyers:read_limited","orders:read_limited"]);
+});
+
+test("suspended staff administrator sessions are rejected",async()=>{
+  const staff={id:"staff-43",email:"suspended@example.com",role:"support_agent",status:"suspended",isActive:false,authVersion:0};
+  const database={collection(name){return{async findOne(query){return name==="admin_credentials"&&query.id===staff.id?staff:null}}}};
+  const auth=createAuthServices("seller-jwt-secret-for-tests","admin-jwt-secret-for-tests",async()=>database);
+  const token=auth.adminTokenFor({id:staff.id,email:staff.email,name:"Suspended"});
+  const result=await invoke(auth.adminAuth,token);
+  assert.equal(result.next,false);
+  assert.equal(result.statusCode,401);
+});
