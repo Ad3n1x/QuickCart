@@ -1,8 +1,10 @@
 import { createHmac } from "node:crypto";
 
 function hash(value, secret) {
-  // codeql[js/insufficient-password-hash] This keyed HMAC pseudonymizes high-entropy API credentials for rate-limit bucket IDs; it is not used to store or verify user passwords.
-  return createHmac("sha256", secret).update(String(value)).digest("hex"); // lgtm[js/insufficient-password-hash] High-entropy API-token pseudonym, not password storage.
+  // HMAC-SHA-256 is a keyed pseudonym for random, high-entropy API credentials.
+  // It is not a password verifier; password credentials are handled by bcrypt.
+  // codeql[js/insufficient-password-hash]
+  return createHmac("sha256", secret).update(String(value), "utf8").digest("hex");
 }
 
 const POLICIES = [
@@ -25,10 +27,17 @@ function requestAccountIdentifier(body = {}) {
 }
 
 function requestCredential(req) {
-  const authorization = String(req.headers?.authorization || "");
-  const bearer = authorization.slice(0, 7).toLowerCase() === "bearer " ? authorization.slice(7).trim() : "";
-  const credential = bearer || req.headers?.["x-api-key"];
-  return typeof credential === "string" && credential.length >= 16 ? credential : "";
+  const rawAuthorization = req.headers?.authorization;
+  const authorization = typeof rawAuthorization === "string" && rawAuthorization.length <= 4096
+    ? rawAuthorization
+    : "";
+  const hasBearerPrefix = authorization.length >= 7 && authorization.slice(0, 7).toLowerCase() === "bearer ";
+  const bearer = hasBearerPrefix ? authorization.slice(7).trim() : "";
+  const rawApiKey = req.headers?.["x-api-key"];
+  const credential = bearer || rawApiKey;
+  return typeof credential === "string" && credential.length >= 16 && credential.length <= 4096
+    ? credential
+    : "";
 }
 function readCount(result) {
   return Number(result?.value?.count ?? result?.count ?? 0);
