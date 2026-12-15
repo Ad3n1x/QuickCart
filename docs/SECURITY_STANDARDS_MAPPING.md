@@ -9,7 +9,7 @@ This document maps security work to recognised frameworks. It is an implementati
 | NIST Cybersecurity Framework 2.0 | Overall governance, risk identification, protection, detection, response and recovery programme | Security catalogue and response runbook exist; provider evidence, risk owners, metrics and recurring reviews still need operating ownership |
 | NIST SP 800-207 | Zero Trust architecture | Seller, buyer and administrator roles have separate JWT audiences, current-account checks and session-version revocation in the security branch; MFA and complete resource-level verification remain |
 | Least privilege / deny by default | Minimise authority for users, services, integrations, database identities and operators | Requirements are defined in LEAST_PRIVILEGE_STANDARD.md; current role and tenant foundations exist, but full route-level tests, granular support/admin roles and collection-level database grants remain |
-| NIST SP 800-63B-4 | Authentication and authenticator assurance | Password/session controls exist; phishing-resistant MFA or passkeys and a full authenticator lifecycle have not been implemented |
+| NIST SP 800-63B-4 | Authentication and authenticator assurance | Administrator WebAuthn passkeys with required user verification and one-time recovery codes are implemented in source; staging validation, operator break-glass, seller passkeys and broader step-up coverage remain |
 | OWASP ASVS 5.0.0 | Application security verification baseline | Target Level 2 for the application, with selected Level 3 requirements for admin, payment and integration boundaries; no formal ASVS assessment has been completed |
 | OWASP API Security Top 10:2023 | API abuse, object-level authorization and data exposure review | Zero Trust checks and focused tests exist; a route-by-route BOLA/IDOR test inventory is still required |
 | OWASP Top 10:2025 | Application risk awareness | Used as a threat checklist; not a substitute for ASVS verification |
@@ -40,7 +40,7 @@ This document maps security work to recognised frameworks. It is an implementati
 ## Controls that still require implementation or external evidence
 
 ### Product engineering
-- Passkeys or phishing-resistant MFA for administrators and sellers, including recovery and step-up authentication.
+- Extend phishing-resistant passkeys to seller accounts and add step-up authentication for high-impact actions; validate administrator recovery codes and operator break-glass procedures in staging.
 - Complete route-by-route negative authorization tests for every seller, customer, admin and MCP operation.
 - Comprehensive MCP per-tool scope and write-confirmation integration tests.
 - Verified payment-provider webhook signing support if the provider offers it, plus replay, concurrency, refunds, reversals, chargebacks and settlement reconciliation.
