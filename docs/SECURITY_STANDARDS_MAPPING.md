@@ -30,6 +30,8 @@ This document maps security work to recognised frameworks. It is an implementati
 - Fail-closed authentication when the account-verification database is unavailable, with a service-unavailable response rather than an incorrect invalid-password response.
 - Server-to-server payment verification, amount/reference/currency checks and conditional paid-state updates.
 - Reuse of an existing unexpired ALATPay virtual-account instruction on payment retries, plus a guard against overwriting an order that became paid while payment initialization was in progress.
+- Atomic, expiring payment-initialization claims prevent concurrent retries from creating multiple provider virtual accounts; provider requests have bounded timeouts and release the claim on failure.
+- Payment references use cryptographically secure random bytes rather than `Math.random()`.
 - Automated CodeQL, dependency review, dependency vulnerability audit and Gitleaks scanning in GitHub Actions.
 - Private vulnerability reporting guidance, code ownership and initial incident response/recovery procedures.
 - Regression tests for rate-limit quotas, shared-bucket races, account-verification outages and provider-verified payment callbacks.
