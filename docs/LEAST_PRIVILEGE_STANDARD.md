@@ -25,7 +25,7 @@ A valid JWT, API key, MCP connection or administrator login establishes identity
 - Keep platform-wide administration separate from seller and customer sessions.
 - Use distinct permissions for routine support, account moderation, financial operations, security administration and platform configuration.
 - Support access is read-only by default and must be limited to the minimum customer/store data needed for a case.
-- Require step-up authentication or explicit approval for high-impact actions when privileged MFA is implemented.
+- Require passkey authentication for administrator sessions. Ten one-time recovery codes are issued at enrollment, stored only as hashes, and require the administrator password; using one revokes existing passkeys and forces re-enrollment. Additional step-up authentication or explicit approval for high-impact actions remains a separate control to implement.
 - Record who performed sensitive actions, what resource was affected, when it occurred and the result; avoid logging secrets or unnecessary personal data.
 - Provide a controlled, monitored break-glass process rather than shared permanent superuser accounts.
 
