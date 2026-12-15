@@ -9,12 +9,12 @@ QuickCart uses defence in depth: prevent compromise where possible, limit the im
 | Security area | Current control | Verification / limitation |
 |---|---|---|
 | Identity and sessions | Seller, buyer and admin JWT audience separation; pinned algorithm/issuer; live account checks; session-version revocation | Unit tests; legacy sessions require re-authentication after deployment |
-| Authorization | Seller-owned store selection and tenant-scoped resource operations | Current tests cover core store ownership; full route-by-route negative integration suite remains |
+| Authorization | Seller-owned store selection and tenant-scoped resource operations; deny-by-default and least-privilege standard documented | Current tests cover core store ownership; full route-by-route negative integration suite, granular support/admin permissions and request-tampering tests remain |
 | MCP / integrations | Read-only default grants, explicit write grants, account revalidation and version-based revocation | Tool-by-tool scope and confirmation audit remains |
 | Abuse controls | MongoDB shared rate limits on selected sensitive routes | Fixed-window, IP-based controls; additional endpoint coverage, trusted proxy validation and identity-aware quotas remain |
 | Transport / browser | HTTPS enforcement in production, HSTS, CSP, no-sniff, frame denial, referrer policy, no-store on API/MCP | Review CSP against every deployed frontend/API origin before production |
 | Payment verification | Callback does not trust callback status; transaction is fetched from ALATPay and matched to order, amount and currency; paid update is conditional | Provider signature support, replay/concurrency tests, refunds/chargebacks and reconciliation remain |
-| Database | Unique/index and TTL setup for selected records and rate-limit buckets | Least-privilege DB user, network allowlist, encryption-at-rest configuration and restore drills require deployment verification |
+| Database | Runtime application account observed with database-scoped readWrite role; unique/index and TTL setup for selected records and rate-limit buckets | Collection-level runtime permissions and separate migration/backup identities remain; network allowlist, encryption-at-rest configuration and restore drills require deployment verification |
 | Admin access | Primary-admin session revalidation and revocation | Add hardware-backed MFA / passkeys and break-glass procedures |
 | Developer audit | Existing admin MCP audit events | Centralized immutable audit pipeline and alerting remain |
 
