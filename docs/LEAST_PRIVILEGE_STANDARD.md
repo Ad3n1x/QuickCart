@@ -85,10 +85,11 @@ A valid JWT, API key, MCP connection or administrator login establishes identity
 - Store selection and core product/order/discount operations use seller-owned store boundaries.
 - Seller MCP tools are gated by resource/action scopes; new seller tokens default to store, product and order reads only. Buyer MCP uses separate buyer-specific scopes. Write tools retain per-action confirmation checks.
 - The database application account was observed with database-scoped `readWrite`, rather than Atlas project-owner privileges.
+- Administrator staff invitations use single-use 256-bit tokens stored only as SHA-256 hashes, expire after 24 hours, cannot assign owner access, and require a 14-character minimum password. Role changes and suspension increment `authVersion` to revoke existing sessions.
 
 ### Not yet verified or complete
 - Full route-by-route object-level authorization and cross-tenant negative integration tests.
-- Fine-grained staff/support/admin permission model; the current single primary-admin design is not a complete multi-role RBAC/ABAC system.
+- Fine-grained resource- and case-scoped support permissions and route-by-route negative integration tests remain incomplete. Fixed staff roles, owner-only invitation, role changes, suspension and reactivation are now implemented.
 - Per-service database identities and collection-level runtime permissions.
 - Negative integration tests for every MCP resource/action scope, including attempts to call tools without the matching grant.
 - Production provider IAM review and periodic access recertification.
