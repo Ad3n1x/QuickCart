@@ -160,7 +160,7 @@ These changes are source-level additions on the feature branch. They are not evi
 
 ## Remaining limitations
 
-The rate limiter still protects selected routes rather than every endpoint. The current implementation does not replace edge WAF/DDoS services, and proxy trust must match the actual hosting topology. Concurrent first-time payment initialization still needs a provider-supported idempotency guarantee or an atomic application-level claim before it can be described as fully race-safe. Independent passkey/recovery-flow staging validation, central security alerting, full route-by-route tenant tests, provider-specific webhook event-ID/reconciliation validation and live backup restoration remain incomplete.
+The rate limiter still protects selected routes rather than every endpoint. The current implementation does not replace edge WAF/DDoS services, and proxy trust must match the actual hosting topology. Concurrent payment initialization now uses an atomic expiring application-level claim; a provider-supported idempotency key remains desirable to cover uncertain external outcomes and retries after lock expiry. Independent passkey/recovery-flow staging validation, central security alerting, full route-by-route tenant tests, provider-specific webhook event-ID/reconciliation validation and live backup restoration remain incomplete.
 
 
 ### Rate-limit identifier protection
