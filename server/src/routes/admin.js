@@ -4,6 +4,27 @@ import { requireAdminPermission } from "../middleware/admin-permissions.js";
 
 const normalizeEmail=value=>String(value||"").trim().toLowerCase();
 const hashValue=value=>createHash("sha256").update(String(value)).digest("hex");
+
+export function isValidAdminEmail(value){
+  const email=normalizeEmail(value);
+  if(!email||email.length>254)return false;
+  const at=email.indexOf("@");
+  if(at<1||at!==email.lastIndexOf("@")||at>64)return false;
+  const local=email.slice(0,at),domain=email.slice(at+1);
+  if(!domain||local.startsWith(".")||local.endsWith(".")||local.includes(".."))return false;
+  const localAllowed="abcdefghijklmnopqrstuvwxyz0123456789.!#$%&'*+/=?^`{|}~-";
+  for(const character of local)if(!localAllowed.includes(character))return false;
+  const labels=domain.split(".");
+  if(labels.length<2)return false;
+  for(const label of labels){
+    if(!label||label.length>63||label.startsWith("-")||label.endsWith("-"))return false;
+    for(const character of label){
+      const code=character.charCodeAt(0);
+      if(!(code>=97&&code<=122)&&!(code>=48&&code<=57)&&character!=="-")return false;
+    }
+  }
+  return true;
+}
 const genericRecoveryMessage="If the administrator email is registered, a password reset link will be sent shortly.";
 
 export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminAuth,adminTokenFor,adminEmail,adminPasswordHash,bcrypt,randomBytes,randomUUID,sendAdminPasswordResetEmail,sendAdminInvitationEmail,frontendUrl,webauthnRPID,webauthnOrigin}) {
@@ -317,7 +338,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
       const email=normalizeEmail(req.body?.email);
       const role=String(req.body?.role||"").toLowerCase();
       const name=String(req.body?.name||"").trim().slice(0,100);
-      if(!/^\S+@\S+\.\S+$/.test(email)||email.length>254)return res.status(400).json({error:"Enter a valid staff email address."});
+      if(!isValidAdminEmail(email))return res.status(400).json({error:"Enter a valid staff email address."});
       if(!staffRoles.has(role))return res.status(400).json({error:"Choose an allowed staff role. Owner access cannot be granted through invitations."});
       if(email===configuredEmail)return res.status(409).json({error:"The primary owner account cannot be invited as staff."});
       if(!sendAdminInvitationEmail)return res.status(503).json({error:"Administrator invitation email is not configured."});
