@@ -7,10 +7,11 @@ import {registerBusinessOsRoutes} from "../../server/src/routes/business-os.js";
 function harness(store={id:"store-a",userId:"seller-a"}){
  const records={businessExpenses:[],businessInvoices:[],businessSuppliers:[],stockMovements:[],purchaseOrders:[],deliveries:[],referralCodes:[],recommendationAudit:[],products:[],orders:[]};
  const db={collection(name){const rows=records[name]||(records[name]=[]);return {
-  async insertOne(doc){rows.push(structuredClone(doc));return {insertedId:doc.id}},
+  async insertOne(doc){if(name==="stockMovements"&&rows.some(x=>x.storeId===doc.storeId&&x.id===doc.id))throw Object.assign(new Error("Duplicate stock movement"),{code:11000});rows.push(structuredClone(doc));return {insertedId:doc.id}},
   async findOne(filter){return rows.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v))||null},
   find(filter={}){let selected=rows.filter(x=>Object.entries(filter).every(([k,v])=>x[k]===v));return {sort(){return this},limit(){return this},project(){return this},async toArray(){return selected}}},
-  async updateOne(filter,update){const row=rows.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v));if(!row)return {matchedCount:0,modifiedCount:0};Object.assign(row,update.$set||{});for(const [key,value] of Object.entries(update.$inc||{}))row[key]=(Number(row[key])||0)+Number(value);return {matchedCount:1,modifiedCount:1}}
+  async updateOne(filter,update){const row=rows.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v));if(!row)return {matchedCount:0,modifiedCount:0};Object.assign(row,update.$set||{});for(const [key,value] of Object.entries(update.$inc||{}))row[key]=(Number(row[key])||0)+Number(value);return {matchedCount:1,modifiedCount:1}},
+  async deleteOne(filter){const index=rows.findIndex(x=>Object.entries(filter).every(([k,v])=>x[k]===v));if(index<0)return {deletedCount:0};rows.splice(index,1);return {deletedCount:1}}
  }}};
  const app=express();app.use(express.json());
  registerBusinessOsRoutes(app,{db:async()=>db,auth:(req,_res,next)=>{req.user={sub:"seller-a"};next()},getUserStore:async()=>store,randomUUID,now:()=> "2026-11-03T12:00:00.000Z"});
@@ -80,6 +81,32 @@ test("purchase-order receipt records duplicate product lines independently",asyn
   assert.equal(replay.status,200);
   assert.equal(h.records.products[0].stock,9);
   assert.equal(h.records.stockMovements.length,2);
+ }finally{h.server.close()}
+});
+
+test("concurrent stock adjustments with the same movement ID apply only once",async()=>{
+ const h=harness();
+ h.records.products.push({id:"product-once",storeId:"store-a",name:"Stock item",stock:5});
+ try{
+  const base=await h.url;
+  const send=()=>fetch(base+"/api/business/stock-movements/adjust",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({productId:"product-once",quantity:3,reason:"count correction",movementId:"movement-once"})});
+  const responses=await Promise.all([send(),send()]);
+  assert.deepEqual(responses.map(x=>x.status).sort(),[201,409]);
+  assert.equal(h.records.products[0].stock,8);
+  assert.equal(h.records.stockMovements.length,1);
+  assert.equal(h.records.stockMovements[0].status,"applied");
+ }finally{h.server.close()}
+});
+
+test("pending stock movement blocks replay until reconciliation",async()=>{
+ const h=harness();
+ h.records.products.push({id:"product-pending",storeId:"store-a",name:"Stock item",stock:5});
+ h.records.stockMovements.push({id:"movement-pending",storeId:"store-a",productId:"product-pending",quantity:3,status:"pending"});
+ try{
+  const response=await fetch((await h.url)+"/api/business/stock-movements/adjust",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({productId:"product-pending",quantity:3,reason:"retry",movementId:"movement-pending"})});
+  assert.equal(response.status,409);
+  assert.equal(h.records.products[0].stock,5);
+  assert.equal(h.records.stockMovements.length,1);
  }finally{h.server.close()}
 });
 
