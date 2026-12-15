@@ -15,7 +15,7 @@ QuickCart uses defence in depth: prevent compromise where possible, limit the im
 | Transport / browser | HTTPS enforcement in production, HSTS, CSP, no-sniff, frame denial, referrer policy, no-store on API/MCP | Review CSP against every deployed frontend/API origin before production |
 | Payment verification | Callback does not trust callback status; transaction is fetched from ALATPay and matched to order, amount and currency; state transitions now accept only unsettled states, preventing duplicate callbacks from reapplying terminal states | Unit regression coverage for duplicate success/failure callbacks is added; provider signature support, provider event IDs, refunds/chargebacks and settlement reconciliation remain |
 | Database | Runtime application account observed with database-scoped readWrite role; unique/index and TTL setup for selected records and rate-limit buckets | Collection-level runtime permissions and separate migration/backup identities remain; network allowlist, encryption-at-rest configuration and restore drills require deployment verification |
-| Admin access | Primary owner plus invited staff identities; single-use hashed invitations, fixed role ceilings, session revocation, and WebAuthn passkey registration/login requiring authenticator user verification. Password-only first login receives a short-lived enrollment-only token that cannot access admin APIs. | Real browser/device passkey ceremonies are not yet exercised in production; recovery for lost authenticators, break-glass, and independent staging verification remain mandatory before privileged rollout |
+| Admin access | Primary owner plus invited staff identities; single-use hashed invitations, fixed role ceilings, session revocation, and WebAuthn passkey registration/login requiring authenticator user verification. Password-only first login receives a short-lived enrollment-only token that cannot access admin APIs. | One-time recovery codes are generated at passkey enrollment, stored only as hashes, consumed atomically, and revoke existing passkeys when used. Real browser/device ceremonies and recovery flows still need independent staging verification; a separate operator break-glass procedure remains outstanding |
 | Developer audit | Existing admin MCP audit events | Centralized immutable audit pipeline and alerting remain |
 
 ## Full security control catalogue
@@ -23,7 +23,7 @@ QuickCart uses defence in depth: prevent compromise where possible, limit the im
 The items below are requirements to assess and implement where applicable. They are not claims that every control is already active.
 
 ### 1. Identity, authentication and account lifecycle
-- WebAuthn passkeys are now required for administrator access; sellers and step-up verification for especially sensitive actions remain future work.
+- WebAuthn passkeys with required authenticator user verification are required for administrator access. Ten one-time recovery codes are generated at enrollment, stored as hashes, and each code can be consumed once with the administrator password to revoke old passkeys and force re-enrollment. Sellers and step-up verification for especially sensitive actions remain future work.
 - Secure password hashing, breached-password checks, recovery-token hashing, one-time use and expiry.
 - Session rotation, revocation, device/session management and suspicious-login notifications.
 - Account enumeration resistance, login throttling and credential-stuffing detection.
@@ -152,7 +152,7 @@ The following additional controls and regression tests are now present in this b
 - Seller, customer and administrator authentication distinguish an invalid token from an unavailable account-verification database. Database outages fail closed with HTTP 503.
 - An unexpired ALATPay virtual-account instruction is reused on a payment retry instead of automatically creating another instruction.
 - A payment initialization update cannot overwrite a paid order. Callback state changes are now conditional on the order remaining unsettled (`awaiting_transfer`, `pending` or `unpaid`), so replayed success/failure notifications cannot reapply a terminal state; regression tests cover duplicate success and failure notifications, amount mismatch and provider-verification failure.
-- An administrator permission policy now defines separate owner, security-admin, operations-admin, support-agent and auditor permission ceilings. The current primary-admin login remains the only provisioned administrator identity; staff invitation, account lifecycle and privileged MFA still need implementation before support roles can be used.
+- An administrator permission policy now defines separate owner, security-admin, operations-admin, support-agent and auditor permission ceilings. Owner-only staff invitations and account lifecycle are implemented with fixed non-owner roles, session revocation and audit events. WebAuthn passkey login and one-time recovery codes are implemented in source; staging browser/device validation and a separate operator break-glass process remain outstanding.
 - GitHub Actions now use Node 24-compatible action major versions, CodeQL v4, dependency review, Gitleaks and an npm audit lockfile generated in the workflow because this repository currently has no committed npm lockfile.
 - `SECURITY.md`, `.github/CODEOWNERS`, `docs/SECURITY_OPERATIONS.md` and `docs/SECURITY_STANDARDS_MAPPING.md` document private reporting, source ownership, incident response and standards mapping.
 
@@ -160,7 +160,7 @@ These changes are source-level additions on the feature branch. They are not evi
 
 ## Remaining limitations
 
-The rate limiter still protects selected routes rather than every endpoint. The current implementation does not replace edge WAF/DDoS services, and proxy trust must match the actual hosting topology. Concurrent first-time payment initialization still needs a provider-supported idempotency guarantee or an atomic application-level claim before it can be described as fully race-safe. MFA/passkeys, central security alerting, full route-by-route tenant tests, provider-specific webhook signing validation and live backup restoration remain incomplete.
+The rate limiter still protects selected routes rather than every endpoint. The current implementation does not replace edge WAF/DDoS services, and proxy trust must match the actual hosting topology. Concurrent first-time payment initialization still needs a provider-supported idempotency guarantee or an atomic application-level claim before it can be described as fully race-safe. Independent passkey/recovery-flow staging validation, central security alerting, full route-by-route tenant tests, provider-specific webhook event-ID/reconciliation validation and live backup restoration remain incomplete.
 
 
 ### Rate-limit identifier protection
