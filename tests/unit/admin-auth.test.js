@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createAuthServices } from "../../server/src/middleware/auth.js";
 
 const adminCredential={id:"primary-admin",email:"owner@example.com",authVersion:0};
@@ -97,4 +98,52 @@ test("password-only administrator bootstrap receives an enrollment-only passkey 
     if(originalSecret===undefined)delete process.env.ADMIN_JWT_SECRET;
     else process.env.ADMIN_JWT_SECRET=originalSecret;
   }
+});
+
+
+test("passkey recovery requires the password and consumes a single-use recovery code", async()=>{
+  const code="A1B2C3D4E5F60718293A4B5C6D7E8F90";
+  const codeHash=createHash("sha256").update(code).digest("hex");
+  const credential={id:"primary-admin",email:"owner@example.com",name:"Owner",passwordHash:"bcrypt-hash",authVersion:4,passkeyRecoveryCodeHashes:[codeHash]};
+  let revokedPasskeys=0,clearedChallenges=0,auditEvents=0;
+  const database={collection(name){
+    if(name==="admin_credentials")return{
+      async findOne(){return credential},
+      async updateOne(filter,update){
+        if(filter.authVersion!==credential.authVersion||!credential.passkeyRecoveryCodeHashes.includes(filter.passkeyRecoveryCodeHashes))return{matchedCount:0};
+        credential.passkeyRecoveryCodeHashes=credential.passkeyRecoveryCodeHashes.filter(value=>value!==update.$pull.passkeyRecoveryCodeHashes);
+        credential.authVersion+=Number(update.$inc.authVersion||0);
+        return{matchedCount:1};
+      }
+    };
+    if(name==="admin_passkeys")return{async deleteMany(){revokedPasskeys++;return{deletedCount:1}}};
+    if(name==="admin_webauthn_challenges")return{async deleteMany(){clearedChallenges++;return{deletedCount:1}}};
+    if(name==="admin_audit_events")return{async insertOne(){auditEvents++;return{insertedId:"audit"}}};
+    return{};
+  }};
+  const routes=new Map();
+  const app={post(path,...handlers){routes.set("POST "+path,handlers)},get(path,...handlers){routes.set("GET "+path,handlers)},patch(path,...handlers){routes.set("PATCH "+path,handlers)},delete(path,...handlers){routes.set("DELETE "+path,handlers)}};
+  const {registerAdminRoutes}=await import("../../server/src/routes/admin.js");
+  registerAdminRoutes(app,{db:async()=>database,adminAuth:(_req,_res,next)=>next(),adminEnrollmentAuth:(_req,_res,next)=>next(),adminTokenFor:admin=>admin.mfaSetupOnly?"setup-only-token":"full-token",adminEmail:"owner@example.com",bcrypt:{async compare(){return true},async hash(){return"hashed"}},randomBytes:size=>Buffer.alloc(size,7),randomUUID:()=>"challenge-1",sendAdminPasswordResetEmail:async()=>({messageId:"reset"}),sendAdminInvitationEmail:async()=>({messageId:"invite"}),frontendUrl:"https://quick-cart-ad3n1x.vercel.app"});
+  const handler=routes.get("POST /api/admin/auth/passkeys/recover").at(-1);
+  const invoke=async recoveryCode=>{
+    const result={status:200,body:null,headers:{}};
+    const req={body:{email:"owner@example.com",password:"correct-password",recoveryCode}};
+    const res={setHeader(name,value){result.headers[name]=value},status(code){result.status=code;return this},json(body){result.body=body;return this}};
+    await handler(req,res);
+    return result;
+  };
+  const first=await invoke(code);
+  assert.equal(first.status,200);
+  assert.equal(first.body.passkeySetupRequired,true);
+  assert.equal(first.body.token,"setup-only-token");
+  assert.equal(credential.authVersion,5);
+  assert.deepEqual(credential.passkeyRecoveryCodeHashes,[]);
+  assert.equal(revokedPasskeys,1);
+  assert.equal(clearedChallenges,1);
+  assert.equal(auditEvents,1);
+  assert.equal(first.headers["Cache-Control"],"no-store");
+  const replay=await invoke(code);
+  assert.equal(replay.status,401);
+  assert.equal(revokedPasskeys,1);
 });
