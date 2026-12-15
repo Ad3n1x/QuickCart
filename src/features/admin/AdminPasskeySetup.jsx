@@ -12,7 +12,7 @@ export default function AdminPasskeySetup(){
  const setup=async()=>{
   if(busy)return;setBusy(true);setError("");
   try{
-   const options=await api("/api/admin/auth/passkeys/registration/options");
+   const options=await api("/api/admin/auth/passkeys/registration/options",{method:"POST",body:body({})});
    const credential=await startRegistration({optionsJSON:options.options});
    await api("/api/admin/auth/passkeys/registration/verify",{method:"POST",body:body({challengeId:options.challengeId,response:credential})});
    sessionStorage.removeItem("quickcart_admin_token");
