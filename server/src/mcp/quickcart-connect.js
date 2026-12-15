@@ -20,8 +20,7 @@ export const SELLER_MCP_SCOPES = [
   "quickcart:deliveries:read", "quickcart:deliveries:write",
   "quickcart:referrals:read", "quickcart:referrals:write",
   "quickcart:invoices:read", "quickcart:invoices:write",
-  "quickcart:checkout:read", "quickcart:checkout:write",
-  "quickcart:read", "quickcart:write"
+  "quickcart:checkout:read", "quickcart:checkout:write"
 ];
 export const TOOL_SCOPES = {
   quickcart_store_profile: "quickcart:store:read",
@@ -67,9 +66,7 @@ export function sellerMcpScopeAllowed(scopes, toolName) {
   const requiredScope = TOOL_SCOPES[toolName];
   if (!requiredScope) return false;
   const granted = new Set(Array.isArray(scopes) ? scopes : []);
-  return granted.has(requiredScope) ||
-    (requiredScope.endsWith(":read") && granted.has("quickcart:read")) ||
-    (requiredScope.endsWith(":write") && granted.has("quickcart:write"));
+  return granted.has(requiredScope);
 }
 const tokenHash = token => createHash("sha256").update(token).digest("hex");
 
