@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { requireAdminPermission } from "../middleware/admin-permissions.js";
 
 const normalizeEmail=value=>String(value||"").trim().toLowerCase();
 const hashValue=value=>createHash("sha256").update(String(value)).digest("hex");
@@ -129,12 +130,12 @@ export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,a
     }
   });
 
-  app.get("/api/admin/auth/me",adminAuth,(req,res)=>{
+  app.get("/api/admin/auth/me",adminAuth,requireAdminPermission("platform:overview:read"),(req,res)=>{
     res.setHeader("Cache-Control","no-store");
     res.json({admin:{email:req.admin.email,name:req.admin.name||"QuickCart Admin"}});
   });
 
-  app.get("/api/admin/overview",adminAuth,async(req,res)=>{
+  app.get("/api/admin/overview",adminAuth,requireAdminPermission("platform:overview:read"),async(req,res)=>{
     try {
       const database=await db();
       const [buyers,sellers,stores,products,orders,recentStores,recentOrders]=await Promise.all([
