@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 
-export function registerPaymentRoutes(app,{db,auth,uniquePaymentReference,createAlatPayVirtualAccount,verifyAlatPayTransaction,now,PLAN_CONFIG,planFor,planStoreLimit}) {
+export function registerPaymentRoutes(app,{db,auth,uniquePaymentReference,createAlatPayVirtualAccount,verifyAlatPayTransaction,alatPayWebhookSecret,now,PLAN_CONFIG,planFor,planStoreLimit}) {
 /* FREE LAUNCH: paid plan checkout is paused. Original ALATPay subscription route preserved below for later reactivation.
 app.post('/api/payments/alatpay/plan',auth,async(req,res)=>{try{const database=await db();const plan=String(req.body.plan||'Premium');const plans={Premium:4999,Business:9999};if(!plans[plan])return res.status(400).json({error:'Invalid plan.'});const user=await database.collection('users').findOne({id:req.user.sub});if(!user)return res.status(404).json({error:'User not found.'});const paymentReference=await uniquePaymentReference(database);const paymentId=randomUUID();const paymentContext={id:paymentId,storeName:'AD3N1X',customerName:user.name||'QuickCart Seller',customerEmail:user.email,customerPhone:String(req.body.phone||''),total:plans[plan]};const payment=await createAlatPayVirtualAccount(paymentContext,paymentReference);await database.collection('users').updateOne({id:req.user.sub},{$set:{pendingPlan:plan,pendingPlanPaymentReference:paymentReference,pendingPlanPaymentId:paymentId,pendingPlanPaymentTransactionId:payment.transactionId||payment.id||'',pendingPlanPaymentStatus:'awaiting_transfer',pendingPlanPaymentExpiresAt:payment.expiredAt||null,pendingPlanPaymentUpdatedAt:now()}});res.status(201).json({plan,paymentId,reference:paymentReference,transactionId:payment.transactionId||payment.id||null,accountNumber:payment.virtualBankAccountNumber||null,bankCode:payment.virtualBankCode||null,amount:payment.amount??plans[plan],currency:payment.currency||'NGN',expiresAt:payment.expiredAt||null,status:payment.status||'pending'});}catch(error){console.error(error);res.status(502).json({error:error.message||'Unable to initialize ALATPay plan payment.'});}});
 */
@@ -73,6 +73,24 @@ app.post('/api/payments/alatpay',auth,async(req,res)=>{
 
 // Callback payloads are notifications only. Payment state is changed only after a server-to-server ALATPay lookup.
 app.post('/api/payments/alatpay/callback',async(req,res)=>{try{
+ // ALATPay signs the exact raw request body with HMAC-SHA256 and Base64 in x-signature.
+ if(typeof alatPayWebhookSecret!=='string'||alatPayWebhookSecret.length<32){
+  console.error('ALATPay webhook secret is not configured.');
+  return res.status(503).json({received:false,error:'Webhook verification is temporarily unavailable.'});
+ }
+ const rawBody=Buffer.isBuffer(req.rawBody)?req.rawBody:null;
+ const receivedSignature=req.headers?.['x-signature'];
+ if(!rawBody||typeof receivedSignature!=='string'||receivedSignature.length>128){
+  return res.status(401).json({received:false,error:'Invalid webhook signature.'});
+ }
+ const expectedSignature=createHmac('sha256',alatPayWebhookSecret).update(rawBody).digest();
+ let suppliedSignature;
+ try{suppliedSignature=Buffer.from(receivedSignature,'base64');}catch{return res.status(401).json({received:false,error:'Invalid webhook signature.'});}
+ if(suppliedSignature.length!==expectedSignature.length||
+    suppliedSignature.toString('base64')!==receivedSignature||
+    !timingSafeEqual(expectedSignature,suppliedSignature)){
+  return res.status(401).json({received:false,error:'Invalid webhook signature.'});
+ }
  const database=await db(),payload=req.body||{},data=payload.data||payload;
  const transactionId=String(data.transactionId||data.id||data.nipTransaction?.transactionId||data.virtualAccount?.transactionId||'').trim();
  const callbackOrderId=String(data.orderId||data.virtualAccount?.orderId||'').trim();
