@@ -26,6 +26,7 @@ export function requireAdminPermission(permission) {
   }
   return function adminPermissionGuard(req, res, next) {
     if (!req.admin) return res.status(401).json({ error: "Administrator sign-in required.", code: "ADMIN_AUTH_REQUIRED" });
+    if (req.admin.mfaSetupOnly) return res.status(403).json({ error: "Register a passkey before using administrator features.", code: "ADMIN_PASSKEY_SETUP_REQUIRED" });
     if (!adminHasPermission(req.admin, permission)) {
       return res.status(403).json({ error: "Your administrator role does not permit this action.", code: "ADMIN_PERMISSION_DENIED" });
     }
