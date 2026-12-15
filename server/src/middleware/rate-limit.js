@@ -1,15 +1,12 @@
-import { hkdfSync } from "node:crypto";
+import { createHmac } from "node:crypto";
 
 function credentialFingerprint(value, secret) {
   // API credentials are random high-entropy tokens, not human passwords.
-  // HKDF derives a stable, secret-keyed pseudonym without storing the credential.
-  return Buffer.from(hkdfSync(
-    "sha256",
-    Buffer.from(String(value), "utf8"),
-    Buffer.from(secret, "utf8"),
-    Buffer.from("quickcart-rate-limit:v1", "utf8"),
-    32
-  )).toString("hex");
+  // HMAC creates a stable, secret-keyed pseudonym without storing the credential.
+  return createHmac("sha256", Buffer.from(secret, "utf8"))
+    .update("quickcart-rate-limit:v1:", "utf8")
+    .update(String(value), "utf8")
+    .digest("hex");
 }
 
 const POLICIES = [
