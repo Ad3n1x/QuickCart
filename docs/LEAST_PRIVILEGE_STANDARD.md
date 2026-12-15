@@ -1,0 +1,97 @@
+# QuickCart Least-Privilege Security Standard
+
+## Policy
+
+QuickCart follows least privilege and deny-by-default authorization. Every human identity, application component, integration, credential and operational role must receive only the permissions required for its documented purpose. Grants must be scoped to the smallest practical resource boundary, reviewed, logged where sensitive, and revoked when no longer needed.
+
+A valid JWT, API key, MCP connection or administrator login establishes identity; it does not automatically authorize access to every object or action.
+
+## Authorization requirements
+
+### Buyers and customers
+- Read and change only their own account data.
+- Read only their own orders and permitted order-status information.
+- Never gain seller or platform-administration permissions from customer identity or request-supplied role fields.
+- Guest checkout remains limited to the specific order and proof/confirmation mechanism.
+
+### Sellers and store staff
+- Scope store, product, discount, order, customer, media and analytics queries to a store the authenticated principal is authorized to manage.
+- Never trust a client-supplied store ID as proof of ownership.
+- Do not expose another store's customer records, order data, payment details, private media or configuration.
+- Separate store-owner permissions from future staff roles; staff roles must be explicit, narrow and store-bound.
+- Destructive and sensitive changes require ownership checks and auditable events.
+
+### Platform administrators and support
+- Keep platform-wide administration separate from seller and customer sessions.
+- Use distinct permissions for routine support, account moderation, financial operations, security administration and platform configuration.
+- Support access is read-only by default and must be limited to the minimum customer/store data needed for a case.
+- Require step-up authentication or explicit approval for high-impact actions when privileged MFA is implemented.
+- Record who performed sensitive actions, what resource was affected, when it occurred and the result; avoid logging secrets or unnecessary personal data.
+- Provide a controlled, monitored break-glass process rather than shared permanent superuser accounts.
+
+### MCP and other integrations
+- Grant no write permission by default.
+- Use per-user and per-store scopes, and bind each tool call to the authenticated principal and authorized tenant.
+- Separate read scopes by resource type; do not treat a broad read grant as permission to access all data.
+- Require explicit per-action confirmation for consequential writes.
+- Use short-lived, revocable credentials and re-check current account status and authorization on each operation.
+- Never let an integration inherit the full permissions of the account that connected it.
+
+### Services, APIs and credentials
+- Give each service a distinct identity and narrowly scoped credentials; avoid shared service superusers.
+- Separate development, preview, staging and production identities and secrets.
+- Restrict tokens by audience, scope, lifetime and resource where supported; rotate and revoke them on exposure or role change.
+- Do not allow client-supplied fields such as role, ownerId, userId, storeId or permission lists to elevate privileges.
+- Background jobs must revalidate the resource owner/tenant at execution time rather than relying on stale enqueue-time authorization.
+
+## Database and infrastructure requirements
+
+- Replace broad database roles with separate application identities for runtime, migrations, backup/restore and operational administration where practical.
+- Runtime identities must have only the collection-level actions required by the application; migration and backup credentials must not be available to normal request handlers.
+- Review every collection and operation before narrowing privileges. Verify indexes, TTL cleanup, transactions, background jobs and deployment migrations against the proposed role.
+- Keep database network access restricted to verified stable network paths. Do not apply an allowlist that would lock out a hosting service with changing egress addresses.
+- Restrict GitHub, Vercel, Render, MongoDB and payment-provider project access by named operator role; require MFA and review access periodically.
+- Keep production secrets unavailable to preview builds and unrelated services.
+
+## Required enforcement pattern
+
+1. Authenticate the principal and validate current account/session state.
+2. Resolve the action and resource from server-side data.
+3. Verify the principal has the required action permission on that exact resource and tenant.
+4. Reject by default when identity, permission, ownership or tenant context is missing or ambiguous.
+5. Perform the database write with the ownership/tenant predicate included in the operation where possible.
+6. Record a privacy-safe audit event for sensitive actions.
+7. Revoke or re-evaluate permissions after ownership, role, account or integration changes.
+
+## Verification matrix
+
+| Test family | Required negative cases |
+|---|---|
+| Buyer isolation | Buyer A cannot read or modify Buyer B profile, addresses, orders or confirmation data |
+| Seller isolation | Seller A cannot read, update or delete Seller B stores, products, discounts, orders, media or customer records |
+| Role separation | Buyer or seller tokens cannot invoke administrator operations; administrator tokens cannot be substituted for seller/customer sessions |
+| Request tampering | Changing storeId, ownerId, userId, role, resource IDs or permission fields never grants access |
+| MCP | Read-only grants cannot write; one store's grant cannot access another store; expired/revoked grants fail; each write requires its confirmation |
+| Support/admin | Support permissions cannot perform financial, credential, role-management or platform-configuration actions unless separately granted |
+| Background jobs | Stale or forged job payloads cannot cross tenant boundaries after ownership or role changes |
+| Database identities | Runtime credentials cannot perform migrations, manage users/roles, or access unrelated collections |
+| Lifecycle | Role removal, account suspension, ownership transfer and token revocation take effect without waiting for a long-lived session to expire |
+
+## Current implementation status
+
+### Existing foundations in the security branch
+- Seller, customer and administrator sessions use separate token audiences and role checks.
+- Seller and customer accounts are revalidated against current database state; session versions support revocation.
+- Store selection and core product/order/discount operations use seller-owned store boundaries.
+- MCP credentials default to read-only, require explicit write scopes, and retain per-action confirmation checks.
+- The database application account was observed with database-scoped `readWrite`, rather than Atlas project-owner privileges.
+
+### Not yet verified or complete
+- Full route-by-route object-level authorization and cross-tenant negative integration tests.
+- Fine-grained staff/support/admin permission model; the current single primary-admin design is not a complete multi-role RBAC/ABAC system.
+- Per-service database identities and collection-level runtime permissions.
+- Full MCP per-tool/resource scope matrix and integration tests.
+- Production provider IAM review and periodic access recertification.
+- Production network restrictions, backup/restore evidence and hosting access review.
+
+Do not describe QuickCart as fully least-privilege compliant until the outstanding controls are implemented and verified. This standard is an engineering requirement, not a certification.
