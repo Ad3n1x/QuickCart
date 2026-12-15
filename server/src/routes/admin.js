@@ -100,6 +100,38 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
     }catch(error){console.error("Admin passkey authentication failed:",error?.message||error);return res.status(401).json({error:"Passkey authentication failed. Try signing in again."});}
   });
 
+  app.post("/api/admin/auth/passkeys/recover",async(req,res)=>{
+    try{
+      const email=normalizeEmail(req.body?.email);
+      const password=String(req.body?.password||"");
+      const suppliedCode=String(req.body?.recoveryCode||"").trim().replaceAll("-","").toUpperCase();
+      if(!email||!password||password.length>128||!/^[A-F0-9]{32}$/.test(suppliedCode))return res.status(401).json({error:"The administrator credentials or recovery code are invalid."});
+      const database=await db();
+      const credential=email===configuredEmail
+        ? await getPrimaryAdminCredential(database)
+        : await database.collection("admin_credentials").findOne({email});
+      const unavailable=!credential||credential.isActive===false||credential.disabled===true||
+        Boolean(credential.suspendedAt)||Boolean(credential.deletedAt)||
+        Boolean(credential.status&&credential.status!=="active");
+      const passwordMatches=credential?.passwordHash?await bcrypt.compare(password,credential.passwordHash).catch(()=>false):false;
+      if(unavailable||!passwordMatches)return res.status(401).json({error:"The administrator credentials or recovery code are invalid."});
+      const codeHash=hashValue(suppliedCode);
+      const now=new Date();
+      const consumed=await database.collection("admin_credentials").updateOne(
+        {id:credential.id,email:credential.email,authVersion:Number(credential.authVersion||0),passkeyRecoveryCodeHashes:codeHash,isActive:{$ne:false},disabled:{$ne:true},status:{$ne:"suspended"}},
+        {$pull:{passkeyRecoveryCodeHashes:codeHash},$inc:{authVersion:1},$set:{passkeyRecoveryAt:now}}
+      );
+      if(!consumed.matchedCount)return res.status(401).json({error:"The administrator credentials or recovery code are invalid."});
+      await database.collection("admin_passkeys").deleteMany({adminId:credential.id});
+      await database.collection("admin_webauthn_challenges").deleteMany({adminId:credential.id});
+      try{
+        await database.collection("admin_audit_events").insertOne({actorId:credential.id,actorEmail:credential.email,action:"admin.passkey.recovery",targetId:credential.id,details:{method:"single-use-recovery-code",oldPasskeysRevoked:true},createdAt:now});
+      }catch(auditError){console.error("Administrator passkey recovery audit write failed:",auditError?.message||auditError);}
+      res.setHeader("Cache-Control","no-store");
+      return res.json({passkeySetupRequired:true,token:adminTokenFor({id:credential.id,email:credential.email,name:credential.name||"QuickCart Admin",authVersion:Number(credential.authVersion||0)+1,mfaSetupOnly:true}),message:"Recovery accepted. Register a new passkey before accessing administration."});
+    }catch(error){console.error("Admin passkey recovery failed:",error?.message||error);return res.status(500).json({error:"Unable to recover administrator access. Try again."});}
+  });
+
   app.post("/api/admin/auth/passkeys/registration/options",adminEnrollmentAuth,async(req,res)=>{
     try{
       const database=await db();
@@ -130,10 +162,18 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
       if(!verification.verified||!verification.registrationInfo?.credential)return res.status(400).json({error:"The authenticator registration could not be verified."});
       const credential=verification.registrationInfo.credential;
       const passkey={id:randomUUID(),adminId:req.admin.id,credentialId:credential.id,publicKey:Buffer.from(credential.publicKey),counter:credential.counter,transports:response.response?.transports||[],deviceType:verification.registrationInfo.credentialDeviceType,backedUp:verification.registrationInfo.credentialBackedUp,createdAt:new Date()};
+      const recoveryCodes=Array.from({length:10},()=>randomBytes(16).toString("hex").toUpperCase().match(/.{1,4}/g).join("-"));
       await database.collection("admin_passkeys").insertOne(passkey);
-      await database.collection("admin_credentials").updateOne({id:req.admin.id,authVersion:req.admin.authVersion},{$inc:{authVersion:1},$set:{passkeyEnrolledAt:new Date()}});
+      const enrolled=await database.collection("admin_credentials").updateOne(
+        {id:req.admin.id,authVersion:req.admin.authVersion,isActive:{$ne:false},disabled:{$ne:true}},
+        {$inc:{authVersion:1},$set:{passkeyEnrolledAt:new Date(),passkeyRecoveryCodeHashes:recoveryCodes.map(code=>hashValue(code.replaceAll("-","")))}}
+      );
+      if(!enrolled.matchedCount){
+        await database.collection("admin_passkeys").deleteOne({id:passkey.id,adminId:req.admin.id});
+        return res.status(409).json({error:"The administrator session changed. Sign in again and retry passkey setup."});
+      }
       res.setHeader("Cache-Control","no-store");
-      return res.status(201).json({message:"Passkey registered. Sign in again using your password and passkey."});
+      return res.status(201).json({message:"Passkey registered. Save these one-time recovery codes offline; they will not be shown again.",recoveryCodes});
     }catch(error){console.error("Admin passkey registration failed:",error?.message||error);return res.status(400).json({error:"Passkey registration failed. Try again with a supported authenticator."});}
   });
 
