@@ -83,14 +83,14 @@ A valid JWT, API key, MCP connection or administrator login establishes identity
 - Seller, customer and administrator sessions use separate token audiences and role checks.
 - Seller and customer accounts are revalidated against current database state; session versions support revocation.
 - Store selection and core product/order/discount operations use seller-owned store boundaries.
-- MCP credentials default to read-only, require explicit write scopes, and retain per-action confirmation checks.
+- Seller MCP tools are gated by resource/action scopes; new seller tokens default to store, product and order reads only. Buyer MCP uses separate buyer-specific scopes. Write tools retain per-action confirmation checks.
 - The database application account was observed with database-scoped `readWrite`, rather than Atlas project-owner privileges.
 
 ### Not yet verified or complete
 - Full route-by-route object-level authorization and cross-tenant negative integration tests.
 - Fine-grained staff/support/admin permission model; the current single primary-admin design is not a complete multi-role RBAC/ABAC system.
 - Per-service database identities and collection-level runtime permissions.
-- Full MCP per-tool/resource scope matrix and integration tests.
+- Negative integration tests for every MCP resource/action scope, including attempts to call tools without the matching grant.
 - Production provider IAM review and periodic access recertification.
 - Production network restrictions, backup/restore evidence and hosting access review.
 
