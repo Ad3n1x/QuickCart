@@ -141,3 +141,26 @@ test("MCP credential parser ignores oversized authorization headers", async () =
   assert.equal(result.response.statusCode, 200);
   assert.equal(buckets.size, 1, "only the IP bucket should be created for an oversized credential");
 });
+
+test("administrator invitation acceptance has a strict shared IP quota",async()=>{
+  const {limiter}=createHarness();
+  for(let i=0;i<5;i++){
+    const result=await run(limiter,"admin-invite-client","/api/admin/auth/accept-invitation");
+    assert.equal(result.nextCalled,true);
+  }
+  const blocked=await run(limiter,"admin-invite-client","/api/admin/auth/accept-invitation");
+  assert.equal(blocked.nextCalled,false);
+  assert.equal(blocked.response.statusCode,429);
+});
+
+test("administrator read and management APIs have a shared general quota and credential quota",async()=>{
+  const {limiter}=createHarness();
+  const token="Bearer quickcart_admin_session_with_sufficient_entropy";
+  for(let i=0;i<120;i++){
+    const result=await run(limiter,"admin-api-client-"+i,"/api/admin/overview",{},token);
+    assert.equal(result.nextCalled,true);
+  }
+  const blocked=await run(limiter,"admin-api-new-client","/api/admin/overview",{},token);
+  assert.equal(blocked.nextCalled,false);
+  assert.equal(blocked.response.statusCode,429);
+});
