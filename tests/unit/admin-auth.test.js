@@ -67,3 +67,34 @@ test("suspended staff administrator sessions are rejected",async()=>{
   assert.equal(result.next,false);
   assert.equal(result.statusCode,401);
 });
+
+
+test("password-only administrator bootstrap receives an enrollment-only passkey session", async()=>{
+  const originalSecret=process.env.ADMIN_JWT_SECRET;
+  process.env.ADMIN_JWT_SECRET="unit-test-admin-jwt-secret";
+  const routes=new Map();
+  const app={post(path,...handlers){routes.set("POST "+path,handlers)},get(path,...handlers){routes.set("GET "+path,handlers)},patch(path,...handlers){routes.set("PATCH "+path,handlers)},delete(path,...handlers){routes.set("DELETE "+path,handlers)}};
+  const credential={id:"primary-admin",email:"owner@example.com",passwordHash:"bcrypt-hash",authVersion:0};
+  const database={collection(name){return{
+    async findOne(){return name==="admin_credentials"?credential:null},
+    find(){return{async toArray(){return[]}}},
+    async insertOne(){return{insertedId:"new"}},
+    async deleteMany(){return{deletedCount:0}}
+  }}};
+  const {registerAdminRoutes}=await import("../../server/src/routes/admin.js");
+  registerAdminRoutes(app,{db:async()=>database,adminAuth:(_req,_res,next)=>next(),adminTokenFor:admin=>admin.mfaSetupOnly?"restricted-token":"full-token",adminEmail:"owner@example.com",bcrypt:{async compare(){return true},async hash(){return"hashed"}},randomBytes:size=>Buffer.alloc(size,7),randomUUID:()=>"challenge-1",sendAdminPasswordResetEmail:async()=>({messageId:"reset"}),sendAdminInvitationEmail:async()=>({messageId:"invite"}),frontendUrl:"https://quick-cart-ad3n1x.vercel.app"});
+  const handler=routes.get("POST /api/admin/auth/login").at(-1);
+  const result={status:200,body:null,headers:{}};
+  const req={body:{email:"owner@example.com",password:"correct-password"}};
+  const res={setHeader(name,value){result.headers[name]=value},status(code){result.status=code;return this},json(body){result.body=body;return this}};
+  try{
+    await handler(req,res);
+    assert.equal(result.status,200);
+    assert.equal(result.body.passkeySetupRequired,true);
+    assert.equal(result.body.token,"restricted-token");
+    assert.equal(result.headers["Cache-Control"],"no-store");
+  }finally{
+    if(originalSecret===undefined)delete process.env.ADMIN_JWT_SECRET;
+    else process.env.ADMIN_JWT_SECRET=originalSecret;
+  }
+});
