@@ -74,8 +74,8 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
 
   function adminTokenFor(admin) {
     if (!adminJwtSecret) throw new Error("ADMIN_JWT_SECRET is not configured.");
-    return jwt.sign({ sub: admin.id, email: admin.email, name: admin.name, role: "admin", authVersion: Number(admin.authVersion || 0) }, adminJwtSecret, {
-      algorithm: "HS256", issuer: TOKEN_ISSUER, audience: ADMIN_AUDIENCE, expiresIn: "4h"
+    return jwt.sign({ sub: admin.id, email: admin.email, name: admin.name, role: "admin", authVersion: Number(admin.authVersion || 0), mfaSetupOnly: admin.mfaSetupOnly === true }, adminJwtSecret, {
+      algorithm: "HS256", issuer: TOKEN_ISSUER, audience: ADMIN_AUDIENCE, expiresIn: admin.mfaSetupOnly ? "10m" : "4h"
     });
   }
 
@@ -100,7 +100,7 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
         return res.status(401).json({ error: "Your administrator session has been revoked. Sign in again.", code: "ADMIN_SESSION_REVOKED" });
       }
       const role = String(credential.role || "owner").toLowerCase();
-      req.admin = { ...payload, id: credential.id, email: credential.email, name: credential.name || payload.name || "QuickCart Admin", role, permissions: permissionsForAdminRole(role, credential.permissions) };
+      req.admin = { ...payload, id: credential.id, email: credential.email, name: credential.name || payload.name || "QuickCart Admin", role, mfaSetupOnly: payload.mfaSetupOnly === true, permissions: permissionsForAdminRole(role, credential.permissions) };
       return next();
     } catch {
       if (databaseVerificationStarted) {
