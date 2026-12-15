@@ -26,6 +26,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
           email:configuredEmail,
           passwordHash:initialPasswordHash,
           createdAt:new Date(),
+          authVersion:0,
           source:adminPasswordHash?"render-bootstrap":"recovery-bootstrap"
         });
       } catch(error) {
@@ -34,6 +35,10 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
       credential=await credentials.findOne({id:"primary-admin"});
     }
     if(!credential||!configuredEmail)return null;
+    if(credential.authVersion===undefined){
+      await credentials.updateOne({id:credential.id,authVersion:{$exists:false}},{$set:{authVersion:0}});
+      credential.authVersion=0;
+    }
 
     // Never silently transfer the primary-admin identity when the configured
     // address differs from the database credential. An owner must reconcile
@@ -118,7 +123,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
       const codeHash=hashValue(suppliedCode);
       const now=new Date();
       const consumed=await database.collection("admin_credentials").updateOne(
-        {id:credential.id,email:credential.email,authVersion:Number(credential.authVersion||0),passkeyRecoveryCodeHashes:codeHash,isActive:{$ne:false},disabled:{$ne:true},status:{$ne:"suspended"}},
+        {id:credential.id,email:credential.email,authVersion:Number(credential.authVersion||0),passkeyRecoveryCodeHashes:codeHash,isActive:{$ne:false},disabled:{$ne:true},status:{$ne:"suspended"},suspendedAt:{$exists:false},deletedAt:{$exists:false}},
         {$pull:{passkeyRecoveryCodeHashes:codeHash},$inc:{authVersion:1},$set:{passkeyRecoveryAt:now}}
       );
       if(!consumed.matchedCount)return res.status(401).json({error:"The administrator credentials or recovery code are invalid."});
@@ -165,7 +170,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
       const recoveryCodes=Array.from({length:10},()=>randomBytes(16).toString("hex").toUpperCase().match(/.{1,4}/g).join("-"));
       await database.collection("admin_passkeys").insertOne(passkey);
       const enrolled=await database.collection("admin_credentials").updateOne(
-        {id:req.admin.id,authVersion:req.admin.authVersion,isActive:{$ne:false},disabled:{$ne:true}},
+        {id:req.admin.id,authVersion:req.admin.authVersion,isActive:{$ne:false},disabled:{$ne:true},status:{$ne:"suspended"},suspendedAt:{$exists:false},deletedAt:{$exists:false}},
         {$inc:{authVersion:1},$set:{passkeyEnrolledAt:new Date(),passkeyRecoveryCodeHashes:recoveryCodes.map(code=>hashValue(code.replaceAll("-","")))}}
       );
       if(!enrolled.matchedCount){
