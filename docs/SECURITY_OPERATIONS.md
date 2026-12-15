@@ -64,6 +64,21 @@ For each restore exercise, record:
 
 QuickCart's Recovery Point Objective (RPO) and Recovery Time Objective (RTO) must be agreed based on business requirements and provider capabilities. Do not publish assumed targets as achieved service commitments.
 
+## Inventory movement reconciliation
+
+Stock adjustments and purchase-order receipts use a unique tenant-scoped movement ID. The application writes a `pending` movement reservation before changing product quantity and changes it to `applied` only after the quantity update succeeds.
+
+If an endpoint returns a reconciliation error, or a movement remains `pending` after an interrupted request:
+
+1. Do not retry using a new movement ID and do not manually repeat the stock adjustment.
+2. Identify the movement by store ID and movement ID, then inspect its product ID, quantity, reason, reference and creation time.
+3. Compare the current product stock with the last verified stock count and any related purchase-order receipt.
+4. Determine from database/deployment evidence whether the quantity update happened before the interruption.
+5. Reconcile the stock count and movement ledger under an authorized operator review. Preserve the original record and document the correction as a separate movement; do not silently rewrite history.
+6. Mark the original movement resolved only after the quantity and ledger agree. If the evidence is inconclusive, keep it blocked and escalate.
+
+A pending movement is deliberately fail-closed: it prevents duplicate stock application, but it is not proof that the quantity update did or did not happen. This workflow is an operator procedure; automated reconciliation is not yet implemented.
+
 ## 5. Closure and learning
 
 Before closing an incident:
