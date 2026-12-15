@@ -14,7 +14,7 @@ QuickCart uses defence in depth: prevent compromise where possible, limit the im
 | Abuse controls | MongoDB shared rate limits on authentication, recovery, checkout, payments, customer-order actions and MCP; administrator routes use explicit route-level rate limiting with stricter passkey-recovery, invitation and staff quotas plus a general admin API IP/credential quota | Additional non-admin endpoint coverage, trusted proxy validation, edge WAF/DDoS protection and production quota tuning remain |
 | Transport / browser | HTTPS enforcement in production, HSTS, CSP, no-sniff, frame denial, referrer policy, no-store on API/MCP | Review CSP against every deployed frontend/API origin before production |
 | Payment verification | ALATPay webhook verifies the exact raw body with HMAC-SHA256/Base64; server-to-server transaction identity, order reference, amount and NGN currency are checked; unsupported/non-terminal statuses are deferred; conditional transitions and deterministic payment-event IDs provide replay-safe processing | Automated regression coverage includes invalid signatures, provider failures, mismatched amounts/transaction IDs, non-terminal statuses and duplicate terminal callbacks; provider event-ID contract, settlement reconciliation, refunds/chargebacks and live provider validation remain |
-| Database | Runtime application account observed with database-scoped readWrite role; unique/index and TTL setup for selected records and rate-limit buckets | Collection-level runtime permissions and separate migration/backup identities remain; network allowlist, encryption-at-rest configuration and restore drills require deployment verification |
+| Database | Runtime application account observed with database-scoped readWrite role; unique tenant-scoped inventory movement IDs; stock changes reserve a pending ledger entry before applying quantity and mark it applied afterward; selected unique/TTL indexes | Collection-level runtime permissions and separate migration/backup identities remain; pending inventory entries after interrupted writes require reconciliation; network allowlist, encryption-at-rest configuration and restore drills require deployment verification |
 | Admin access | Primary owner plus invited staff identities; single-use hashed invitations, fixed role ceilings, session revocation, WebAuthn passkey registration/login requiring authenticator user verification, and explicit route-level rate limits. Password-only first login receives a short-lived enrollment-only token that cannot access admin APIs. | One-time recovery codes are generated at enrollment, stored only as hashes, consumed atomically, and revoke old passkeys. A recovery-required state forces replacement enrollment even if cleanup is interrupted. Real browser/device ceremonies and recovery flows still need independent staging verification; separate operator break-glass remains outstanding |
 | Developer audit | Existing admin MCP audit events | Centralized immutable audit pipeline and alerting remain |
 
@@ -141,6 +141,14 @@ Do not describe QuickCart as fully secured or deploy this branch as a finished s
 
 The current security work is on a feature branch and an open pull request. These controls are not active in production until reviewed, merged and deployed. Some controls require provider dashboard configuration and cannot be enabled by source-code changes alone.
 
+
+## Inventory integrity hardening — 15 December 2026
+
+- Stock adjustment and purchase-order receipt now reserve a tenant-scoped inventory movement before changing product quantity.
+- A unique compound index on `stockMovements(storeId, id)` makes the reservation atomic across concurrent requests.
+- A duplicate request replays only an already-applied movement. A pending movement returns a conflict and cannot apply the quantity a second time.
+- If a process stops after reserving a movement, or after changing stock but before marking the movement applied, the pending record intentionally blocks automatic retry. An operator must reconcile the product quantity against the movement before resolving it; the application does not guess whether the stock write completed.
+- Regression tests cover simultaneous requests with the same movement ID and pending-movement replay blocking.
 
 ## Implementation update — security foundation branch
 
