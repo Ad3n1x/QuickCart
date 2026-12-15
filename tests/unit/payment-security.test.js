@@ -302,3 +302,39 @@ test("ALATPay webhook signature verifier requires canonical Base64 HMAC and the 
   assert.equal(verifyAlatPayWebhookSignature(rawBody, signature, "short"), false);
   assert.equal(verifyAlatPayWebhookSignature(null, signature, secret), false);
 });
+
+test("payment callback rejects a provider transaction identity mismatch", async () => {
+  const harness = createPaymentHarness({
+    order: baseOrder,
+    verified: { ...successfulVerification, transactionId: "another-transaction" }
+  });
+  const response = harness.responseHarness();
+  await harness.routes.get("SIGNED POST /api/payments/alatpay/callback")(
+    { body: { data: { transactionId: "tx-1", orderId: "order-1" } } },
+    response
+  );
+
+  assert.equal(response.statusCode, 202);
+  assert.equal(response.body.verified, false);
+  assert.equal(harness.order.paymentStatus, "awaiting_transfer");
+  assert.equal(harness.updates.length, 0);
+  assert.equal(harness.paymentEvents.size, 0);
+});
+
+test("payment callback defers non-terminal provider statuses without recording a settlement event", async () => {
+  const harness = createPaymentHarness({
+    order: baseOrder,
+    verified: { ...successfulVerification, status: "pending" }
+  });
+  const response = harness.responseHarness();
+  await harness.routes.get("SIGNED POST /api/payments/alatpay/callback")(
+    { body: { data: { transactionId: "tx-1", orderId: "order-1" } } },
+    response
+  );
+
+  assert.equal(response.statusCode, 202);
+  assert.equal(response.body.verified, false);
+  assert.equal(harness.order.paymentStatus, "awaiting_transfer");
+  assert.equal(harness.updates.length, 0);
+  assert.equal(harness.paymentEvents.size, 0);
+});
