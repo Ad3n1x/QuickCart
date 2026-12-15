@@ -29,6 +29,8 @@ const app = express();
 app.disable('x-powered-by');
 
 const frontendUrl = (process.env.FRONTEND_URL || 'https://quick-cart-ad3n1x.vercel.app').replace(/\/+$/, '');
+const adminWebAuthnOrigin = process.env.ADMIN_WEBAUTHN_ORIGIN || frontendUrl;
+const adminWebAuthnRPID = process.env.ADMIN_WEBAUTHN_RP_ID || new URL(adminWebAuthnOrigin).hostname;
 const allowedOrigins = new Set([frontendUrl, 'https://quick-cart-three-chi.vercel.app', 'https://quick-cart-adeniran-victor-adebowales-projects.vercel.app', 'https://quick-cart-git-main-adeniran-victor-adebowales-projects.vercel.app', 'https://quick-cart-three-chi.vercel.app', 'https://ad3n1x.github.io', 'http://localhost:5173', 'http://localhost:4173']);
 const isAllowedOrigin = origin => !origin || allowedOrigins.has(origin) || /^https:\/\/quick-cart-[a-z0-9-]+-adeniran-victor-adebowales-projects\.vercel\.app$/i.test(origin);
 app.set('trust proxy',1);
@@ -122,7 +124,7 @@ registerPaymentRoutes(app, routeDependencies);
 registerDiscountRoutes(app, routeDependencies);
 registerOrderRoutes(app, routeDependencies);
 registerBusinessOsRoutes(app, routeDependencies);
-registerAdminRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminTokenFor, adminEmail, adminPasswordHash, bcrypt, randomBytes, randomUUID, sendAdminPasswordResetEmail, sendAdminInvitationEmail, frontendUrl });
+registerAdminRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminTokenFor, adminEmail, adminPasswordHash, bcrypt, randomBytes, randomUUID, sendAdminPasswordResetEmail, sendAdminInvitationEmail, frontendUrl, webauthnOrigin:adminWebAuthnOrigin, webauthnRPID:adminWebAuthnRPID });
 registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, randomBytes });
 registerQuickCartBuyerMcp(app, { db, customerAuth, randomUUID, randomBytes });
 registerQuickCartDeveloperMcp(app, { db, adminAuth:requireCurrentAdminSession, adminEmail, randomUUID, randomBytes });
