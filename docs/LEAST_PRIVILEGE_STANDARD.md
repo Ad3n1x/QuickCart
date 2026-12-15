@@ -86,6 +86,7 @@ A valid JWT, API key, MCP connection or administrator login establishes identity
 - Seller MCP tools are gated by resource/action scopes; new seller tokens default to store, product and order reads only. Buyer MCP uses separate buyer-specific scopes. Write tools retain per-action confirmation checks.
 - The database application account was observed with database-scoped `readWrite`, rather than Atlas project-owner privileges.
 - Administrator staff invitations use single-use 256-bit tokens stored only as SHA-256 hashes, expire after 24 hours, cannot assign owner access, and require a 14-character minimum password. Role changes and suspension increment `authVersion` to revoke existing sessions.
+- Administrator login requires WebAuthn passkeys with required authenticator user verification. Password-only first login receives a 10-minute enrollment-only token that is accepted solely by passkey registration endpoints; successful registration increments `authVersion` and invalidates that token. Challenges expire after five minutes and are single-use.
 
 ### Not yet verified or complete
 - Full route-by-route object-level authorization and cross-tenant negative integration tests.
