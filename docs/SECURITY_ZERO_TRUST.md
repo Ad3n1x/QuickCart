@@ -22,6 +22,12 @@ QuickCart follows a verify-explicitly, least-privilege, assume-breach model. A v
 - Legacy buyer MCP credentials using a broad read scope are rejected rather than treated as implicit grants to every permission.
 - Sensitive authentication, recovery, checkout, payment-initiation, customer order-action and MCP endpoints use shared MongoDB-backed fixed-window rate limits with atomic counters and TTL cleanup.
 
+## Least privilege
+
+QuickCart's least-privilege requirements are defined in [LEAST_PRIVILEGE_STANDARD.md](./LEAST_PRIVILEGE_STANDARD.md). Existing foundations include distinct seller/customer/admin token audiences, seller-owned store selection, tenant-scoped core resource operations, and read-only-by-default MCP grants with explicit write scopes and per-action confirmation.
+
+These foundations are not full compliance. Complete route-by-route object authorization tests, request-tampering tests, a granular support/admin permission model, per-service and collection-level database permissions, and full MCP tool/resource scope tests remain required. Every endpoint and background job must deny by default and enforce ownership in the actual resource query or write predicate.
+
 ## Deployment compatibility
 
 The new issuer and audience requirements intentionally invalidate previously issued seller, customer and administrator access tokens. Users must sign in again after the change is deployed.
