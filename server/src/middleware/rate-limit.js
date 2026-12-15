@@ -5,6 +5,7 @@ function hash(value, secret) {
   // It is not a password verifier; password credentials are handled by bcrypt.
 
   // codeql[js/insufficient-password-hash]
+
   return createHmac("sha256", secret).update(String(value), "utf8").digest("hex");
 }
 
