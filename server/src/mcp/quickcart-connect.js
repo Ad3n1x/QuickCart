@@ -7,7 +7,7 @@ import { GridFSBucket, ObjectId } from "mongodb";
 const MAX_LIMIT = 100;
 const TOKEN_TTL_DAYS = 90;
 const MAX_ACTIVE_TOKENS_PER_STORE = 3;
-const SELLER_MCP_SCOPES = [
+export const SELLER_MCP_SCOPES = [
   "quickcart:store:read", "quickcart:store:write",
   "quickcart:products:read", "quickcart:products:write",
   "quickcart:orders:read", "quickcart:orders:write",
@@ -23,7 +23,7 @@ const SELLER_MCP_SCOPES = [
   "quickcart:checkout:read", "quickcart:checkout:write",
   "quickcart:read", "quickcart:write"
 ];
-const TOOL_SCOPES = {
+export const TOOL_SCOPES = {
   quickcart_store_profile: "quickcart:store:read",
   quickcart_list_products: "quickcart:products:read",
   quickcart_list_orders: "quickcart:orders:read",
@@ -62,6 +62,15 @@ const TOOL_SCOPES = {
   quickcart_list_abandoned_checkouts: "quickcart:checkout:read",
   quickcart_prepare_checkout_followup: "quickcart:checkout:write"
 };
+
+export function sellerMcpScopeAllowed(scopes, toolName) {
+  const requiredScope = TOOL_SCOPES[toolName];
+  if (!requiredScope) return false;
+  const granted = new Set(Array.isArray(scopes) ? scopes : []);
+  return granted.has(requiredScope) ||
+    (requiredScope.endsWith(":read") && granted.has("quickcart:read")) ||
+    (requiredScope.endsWith(":write") && granted.has("quickcart:write"));
+}
 const tokenHash = token => createHash("sha256").update(token).digest("hex");
 
 function textResult(value) {
@@ -201,13 +210,9 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       { capabilities: { tools: {} } }
     );
     const grantedScopes = new Set(authInfo?.scopes || []);
-    const hasScope = scope => grantedScopes.has(scope) ||
-      (scope.endsWith(":read") && grantedScopes.has("quickcart:read")) ||
-      (scope.endsWith(":write") && grantedScopes.has("quickcart:write"));
     const registerTool = (name, config, handler) => {
-      const requiredScope = TOOL_SCOPES[name];
-      if (!requiredScope) throw new Error("MCP tool is missing an explicit permission mapping: " + name);
-      if (hasScope(requiredScope)) server.registerTool(name, config, handler);
+      if (!TOOL_SCOPES[name]) throw new Error("MCP tool is missing an explicit permission mapping: " + name);
+      if (sellerMcpScopeAllowed([...grantedScopes], name)) server.registerTool(name, config, handler);
     };
 
     registerTool(
