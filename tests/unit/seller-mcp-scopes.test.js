@@ -8,6 +8,8 @@ test("seller MCP tools require their exact resource and action scope", () => {
   assert.equal(sellerMcpScopeAllowed(["quickcart:products:read"], "quickcart_create_product"), false);
   assert.equal(sellerMcpScopeAllowed(["quickcart:products:write"], "quickcart_list_products"), false);
   assert.equal(sellerMcpScopeAllowed(["quickcart:orders:read"], "quickcart_list_products"), false);
+  assert.equal(sellerMcpScopeAllowed(["quickcart:orders:read"], "quickcart_get_order_details"), false);
+  assert.equal(sellerMcpScopeAllowed(["quickcart:orders:details:read"], "quickcart_get_order_details"), true);
 });
 
 test("seller MCP legacy read and write grants remain separate", () => {
