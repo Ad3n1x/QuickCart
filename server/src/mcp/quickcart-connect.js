@@ -10,7 +10,7 @@ const MAX_ACTIVE_TOKENS_PER_STORE = 3;
 export const SELLER_MCP_SCOPES = [
   "quickcart:store:read", "quickcart:store:write",
   "quickcart:products:read", "quickcart:products:write",
-  "quickcart:orders:read", "quickcart:orders:write",
+  "quickcart:orders:read", "quickcart:orders:details:read", "quickcart:orders:write",
   "quickcart:analytics:read", "quickcart:customers:read",
   "quickcart:finance:read", "quickcart:finance:write",
   "quickcart:discounts:read", "quickcart:discounts:write",
@@ -50,7 +50,7 @@ export const TOOL_SCOPES = {
   quickcart_list_deliveries: "quickcart:deliveries:read",
   quickcart_list_referrals: "quickcart:referrals:read",
   quickcart_create_referral: "quickcart:referrals:write",
-  quickcart_get_order_details: "quickcart:orders:read",
+  quickcart_get_order_details: "quickcart:orders:details:read",
   quickcart_list_expenses: "quickcart:finance:read",
   quickcart_list_invoices: "quickcart:invoices:read",
   quickcart_create_invoice: "quickcart:invoices:write",
