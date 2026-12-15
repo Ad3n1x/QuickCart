@@ -43,3 +43,18 @@ test("permission middleware refuses an empty or missing policy", () => {
   assert.throws(() => requireAdminPermission(""), /explicit administrator permission/);
   assert.throws(() => requireAdminPermission(null), /explicit administrator permission/);
 });
+
+
+test("passkey-enrollment-only administrator sessions cannot access privileged routes", () => {
+  const guard = requireAdminPermission("platform:overview:read");
+  const result = { status: 200, body: null, next: false };
+  const req = { admin: { mfaSetupOnly: true, permissions: ["*"] } };
+  const res = {
+    status(code) { result.status = code; return this; },
+    json(body) { result.body = body; return this; }
+  };
+  guard(req, res, () => { result.next = true; });
+  assert.equal(result.status, 403);
+  assert.equal(result.body.code, "ADMIN_PASSKEY_SETUP_REQUIRED");
+  assert.equal(result.next, false);
+});
