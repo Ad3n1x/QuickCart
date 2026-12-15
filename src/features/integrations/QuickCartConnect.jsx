@@ -11,6 +11,7 @@ const SELLER_SCOPE_OPTIONS=[
  ["quickcart:products:read","Product catalogue","Read product details and stock levels."],
  ["quickcart:products:write","Manage products","Create, edit and delete products."],
  ["quickcart:orders:read","Order summaries","Read order summaries without customer contact or delivery details."],
+ ["quickcart:orders:details:read","Order fulfilment details","Read buyer contact and delivery details needed to fulfil an order."],
  ["quickcart:orders:write","Manage order fulfilment","Update allowed order statuses."],
  ["quickcart:analytics:read","Sales and recommendations","Read sales summaries and business recommendations."],
  ["quickcart:customers:read","Customer records","Read customer information stored for this shop."],
