@@ -22,7 +22,10 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
           async updateOne(filter, update) {
             updates.push({ filter, update });
             if (filter.paymentStatus?.$ne === "paid" && order.paymentStatus === "paid") return { modifiedCount: 0 };
+            if (filter.paymentInitializationLockId && order.paymentInitializationLockId !== filter.paymentInitializationLockId) return { modifiedCount: 0 };
+            if (filter.$or && order.paymentInitializationLockId && new Date(order.paymentInitializationLockExpiresAt).getTime() > Date.now()) return { modifiedCount: 0 };
             Object.assign(order, update.$set || {});
+            for (const key of Object.keys(update.$unset || {})) delete order[key];
             return { modifiedCount: 1 };
           }
         };
@@ -200,4 +203,25 @@ test("retries reuse an unexpired virtual account instead of creating another pay
   assert.equal(response.body.reused, true);
   assert.equal(response.body.transactionId, "tx-1");
   assert.equal(harness.paymentInitializationCalls, 0);
+});
+
+
+test("concurrent payment initialization requests create only one provider account", async () => {
+  const harness = createPaymentHarness({
+    order: { ...baseOrder, paymentProvider: "", paymentStatus: "unpaid", paymentTransactionId: "" }
+  });
+  const handler = harness.routes.get("POST /api/payments/alatpay");
+  const firstResponse = harness.responseHarness();
+  const secondResponse = harness.responseHarness();
+
+  await Promise.all([
+    handler({ body: { orderId: "order-1" }, user: { sub: "seller-1" } }, firstResponse),
+    handler({ body: { orderId: "order-1" }, user: { sub: "seller-1" } }, secondResponse)
+  ]);
+
+  assert.equal([firstResponse.statusCode, secondResponse.statusCode].filter(code => code === 201).length, 1);
+  assert.equal([firstResponse.statusCode, secondResponse.statusCode].filter(code => code === 409).length, 1);
+  assert.equal(harness.paymentInitializationCalls, 1);
+  assert.equal(harness.order.paymentStatus, "awaiting_transfer");
+  assert.equal(harness.order.paymentInitializationLockId, undefined);
 });
