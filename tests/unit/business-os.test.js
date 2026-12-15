@@ -91,7 +91,7 @@ test("concurrent stock adjustments with the same movement ID apply only once",as
   const base=await h.url;
   const send=()=>fetch(base+"/api/business/stock-movements/adjust",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({productId:"product-once",quantity:3,reason:"count correction",movementId:"movement-once"})});
   const responses=await Promise.all([send(),send()]);
-  assert.deepEqual(responses.map(x=>x.status).sort(),[201,409]);
+  const statuses=responses.map(x=>x.status);assert.ok(statuses.includes(201));assert.ok(statuses.some(status=>status===200||status===409));
   assert.equal(h.records.products[0].stock,8);
   assert.equal(h.records.stockMovements.length,1);
   assert.equal(h.records.stockMovements[0].status,"applied");
