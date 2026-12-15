@@ -23,7 +23,7 @@ test("seller MCP tools fail closed when no explicit scope mapping exists", () =>
 
 test("every registered seller MCP tool has an explicit least-privilege scope mapping", async () => {
   const source = await readFile(new URL("../../server/src/mcp/quickcart-connect.js", import.meta.url), "utf8");
-  const registered = [...source.matchAll(/registerTool\\(\\s*["']([^"']+)/g)].map(match => match[1]);
+  const registered = [...source.matchAll(/registerTool\(\s*["']([^"']+)/g)].map(match => match[1]);
   assert.equal(registered.length, Object.keys(TOOL_SCOPES).length);
   for (const name of registered) assert.ok(Object.hasOwn(TOOL_SCOPES, name), name + " has no scope mapping");
   for (const [name, scope] of Object.entries(TOOL_SCOPES)) {
