@@ -104,8 +104,11 @@ app.get('/api/media/:id', async (req,res) => {
   }
 });
 
-const { tokenFor, auth, hashToken, customerTokenFor, customerAuth, adminTokenFor, adminAuth } = createAuthServices(jwtSecret, adminJwtSecret, db);
-const requireCurrentAdminSession = adminAuth;
+const { tokenFor, auth, hashToken, customerTokenFor, customerAuth, adminTokenFor, adminAuth:authenticateAdmin } = createAuthServices(jwtSecret, adminJwtSecret, db);
+const requireCurrentAdminSession = (req,res,next)=>authenticateAdmin(req,res,()=>{
+  if(req.admin?.mfaSetupOnly)return res.status(403).json({error:"Register a passkey before accessing administrator features.",code:"ADMIN_PASSKEY_SETUP_REQUIRED"});
+  return next();
+});
 const sendVerificationEmail = createVerificationEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
 const sendOrderUpdateEmail = createOrderUpdateEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
 const sendAdminPasswordResetEmail = createAdminPasswordResetEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
@@ -124,7 +127,7 @@ registerPaymentRoutes(app, routeDependencies);
 registerDiscountRoutes(app, routeDependencies);
 registerOrderRoutes(app, routeDependencies);
 registerBusinessOsRoutes(app, routeDependencies);
-registerAdminRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminTokenFor, adminEmail, adminPasswordHash, bcrypt, randomBytes, randomUUID, sendAdminPasswordResetEmail, sendAdminInvitationEmail, frontendUrl, webauthnOrigin:adminWebAuthnOrigin, webauthnRPID:adminWebAuthnRPID });
+registerAdminRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminEnrollmentAuth:authenticateAdmin, adminTokenFor, adminEmail, adminPasswordHash, bcrypt, randomBytes, randomUUID, sendAdminPasswordResetEmail, sendAdminInvitationEmail, frontendUrl, webauthnOrigin:adminWebAuthnOrigin, webauthnRPID:adminWebAuthnRPID });
 registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, randomBytes });
 registerQuickCartBuyerMcp(app, { db, customerAuth, randomUUID, randomBytes });
 registerQuickCartDeveloperMcp(app, { db, adminAuth:requireCurrentAdminSession, adminEmail, randomUUID, randomBytes });
