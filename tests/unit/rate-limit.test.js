@@ -153,10 +153,22 @@ test("administrator invitation acceptance has a strict shared IP quota",async()=
   assert.equal(blocked.response.statusCode,429);
 });
 
-test("administrator read and management APIs have a shared general quota and credential quota",async()=>{
+test("administrator read and management APIs have a shared general IP quota",async()=>{
   const {limiter}=createHarness();
   const token="Bearer quickcart_admin_session_with_sufficient_entropy";
   for(let i=0;i<120;i++){
+    const result=await run(limiter,"admin-api-client","/api/admin/overview",{},token);
+    assert.equal(result.nextCalled,true);
+  }
+  const blocked=await run(limiter,"admin-api-client","/api/admin/overview",{},token);
+  assert.equal(blocked.nextCalled,false);
+  assert.equal(blocked.response.statusCode,429);
+});
+
+test("administrator read and management APIs have a shared credential quota across IPs",async()=>{
+  const {limiter}=createHarness();
+  const token="Bearer quickcart_admin_session_with_sufficient_entropy";
+  for(let i=0;i<240;i++){
     const result=await run(limiter,"admin-api-client-"+i,"/api/admin/overview",{},token);
     assert.equal(result.nextCalled,true);
   }
