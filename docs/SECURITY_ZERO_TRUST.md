@@ -23,6 +23,7 @@ QuickCart follows a verify-explicitly, least-privilege, assume-breach model. A v
 - Seller and buyer MCP credentials default to read-only permissions. Seller tools now use resource/action-specific scopes, while buyer permissions remain separately scoped. Write-capable tools retain per-action confirmation checks.
 - Legacy buyer MCP credentials using a broad read scope are rejected rather than treated as implicit grants to every permission.
 - Sensitive authentication, recovery, checkout, payment-initiation, customer order-action and MCP endpoints use shared MongoDB-backed fixed-window rate limits with atomic counters and TTL cleanup.
+- ALATPay callbacks capture the exact raw JSON request body and verify the provider's documented HMAC-SHA256/Base64 signature from the `x-signature` header using a dedicated `ALATPAY_WEBHOOK_SECRET`; invalid signatures are rejected before any transaction lookup. Payment state still requires a server-to-server transaction verification.
 
 ## Least privilege
 
@@ -38,7 +39,7 @@ The new issuer and audience requirements intentionally invalidate previously iss
 
 - Run and pass all CI checks and the complete backend test suite.
 - Add end-to-end negative tests for cross-tenant access across every seller resource and MCP tool.
-- Verify ALATPay callback handling against provider documentation and replay scenarios.
+- Configure `ALATPAY_WEBHOOK_SECRET` in the deployment environment using the merchant-specific webhook secret from the ALATPay dashboard; never commit or share this value. Exercise provider retry/replay scenarios and verify operational alerting.
 - Extend rate-limit coverage to additional public endpoints using observed traffic and abuse patterns.
 - Complete tool-by-tool MCP authorization integration tests, including every write operation and its confirmation guard.
 - Confirm MongoDB credentials use least privilege and network access restrictions.
