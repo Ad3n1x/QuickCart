@@ -114,20 +114,6 @@ app.post('/api/payments/alatpay/callback',async(req,res)=>{try{
    return res.status(202).json({received:true,verified:false});
  }
  const status=String(verified.status||verified.nipTransaction?.transactionStatus||'').trim().toLowerCase();
- // Persist a minimal, deterministic event receipt. MongoDB's built-in unique _id
- // makes concurrent provider retries idempotent without assuming ALATPay supplies
- // a globally unique webhook-event identifier.
- const paymentEventKey=`alatpay:${transactionId}:${status}`;
- try {
-  await database.collection('payment_events').insertOne({
-   _id:paymentEventKey,provider:'alatpay',transactionId,orderId:order.id,
-   verifiedStatus:status,verifiedAmount,verifiedCurrency:currency,
-   receivedAt:now()
-  });
- } catch(eventError) {
-  if(eventError?.code===11000)return res.json({received:true,verified:true,duplicate:true});
-  throw eventError;
- }
  const successful=['success','successful','completed','paid'];
  const unsuccessful=['failed','failure','cancelled','canceled','expired'];
  if(successful.includes(status)){
@@ -142,6 +128,19 @@ app.post('/api/payments/alatpay/callback',async(req,res)=>{try{
    {id:order.id,storeId:order.storeId,paymentTransactionId:transactionId,paymentStatus:{$in:['awaiting_transfer','pending','unpaid']}},
    {$set:{paymentStatus:status==='expired'?'expired':'failed',paymentUpdatedAt:now(),paymentProviderStatus:status}}
   );
+ }
+ // Persist after the conditional state transition. If the process stops between
+ // these operations, a provider retry can safely complete the receipt write.
+ const paymentEventKey=`alatpay:${transactionId}:${status}`;
+ try {
+  await database.collection('payment_events').insertOne({
+   _id:paymentEventKey,provider:'alatpay',transactionId,orderId:order.id,
+   verifiedStatus:status,verifiedAmount,verifiedCurrency:currency,
+   receivedAt:now()
+  });
+ } catch(eventError) {
+  if(eventError?.code===11000)return res.json({received:true,verified:true,duplicate:true});
+  throw eventError;
  }
  res.json({received:true,verified:true});
 }catch(error){console.error('ALATPay callback verification failed:',error?.message||error);res.status(502).json({received:false,error:'Unable to verify ALATPay transaction. Please retry.'});}});
