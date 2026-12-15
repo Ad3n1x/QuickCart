@@ -91,8 +91,8 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
       databaseVerificationStarted = true;
       const database = await db();
       const credential = await database.collection("admin_credentials").findOne(
-        { id: "primary-admin", email: String(payload.email).trim().toLowerCase() },
-        { projection: { email: 1, passwordChangedAt: 1, authVersion: 1, role: 1, permissions: 1, isActive: 1, disabled: 1, suspendedAt: 1, deletedAt: 1, status: 1 } }
+        { id: payload.sub, email: String(payload.email).trim().toLowerCase() },
+        { projection: { id: 1, email: 1, name: 1, passwordChangedAt: 1, authVersion: 1, role: 1, permissions: 1, isActive: 1, disabled: 1, suspendedAt: 1, deletedAt: 1, status: 1 } }
       );
       if (accountIsUnavailable(credential)) return res.status(401).json({ error: "Administrator account is unavailable.", code: "ADMIN_ACCOUNT_UNAVAILABLE" });
       const changedAt = credential.passwordChangedAt ? Math.floor(new Date(credential.passwordChangedAt).getTime() / 1000) : 0;
@@ -100,7 +100,7 @@ export function createAuthServices(jwtSecret, adminJwtSecret, db) {
         return res.status(401).json({ error: "Your administrator session has been revoked. Sign in again.", code: "ADMIN_SESSION_REVOKED" });
       }
       const role = String(credential.role || "owner").toLowerCase();
-      req.admin = { ...payload, id: payload.sub, role, permissions: permissionsForAdminRole(role, credential.permissions) };
+      req.admin = { ...payload, id: credential.id, email: credential.email, name: credential.name || payload.name || "QuickCart Admin", role, permissions: permissionsForAdminRole(role, credential.permissions) };
       return next();
     } catch {
       if (databaseVerificationStarted) {
