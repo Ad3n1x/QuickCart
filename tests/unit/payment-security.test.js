@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { registerPaymentRoutes } from "../../server/src/routes/payments.js";
 
 function createPaymentHarness({ order: initialOrder, verified, verifyError } = {}) {
@@ -9,6 +10,7 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
   let order = { ...initialOrder };
   let verificationCalls = 0;
   let paymentInitializationCalls = 0;
+  const webhookSecret = "unit-test-webhook-secret-with-more-than-32-characters";
 
   const db = async () => ({
     collection(name) {
@@ -47,7 +49,17 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
   });
 
   const app = {
-    post(path, ...handlers) { routes.set("POST " + path, handlers.at(-1)); },
+    post(path, ...handlers) {
+      const handler = handlers.at(-1);
+      routes.set("POST " + path, handler);
+      if (path === "/api/payments/alatpay/callback") {
+        routes.set("SIGNED POST " + path, (req, res) => {
+          const rawBody = Buffer.from(JSON.stringify(req.body || {}));
+          const signature = createHmac("sha256", webhookSecret).update(rawBody).digest("base64");
+          return handler({ ...req, rawBody, headers: { "x-signature": signature } }, res);
+        });
+      }
+    },
     get(path, ...handlers) { routes.set("GET " + path, handlers.at(-1)); }
   };
 
@@ -59,6 +71,7 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
       paymentInitializationCalls += 1;
       return { transactionId: "tx-created", virtualBankAccountNumber: "0123456789", virtualBankCode: "000", amount: order.total, currency: "NGN" };
     },
+    alatPayWebhookSecret: webhookSecret,
     verifyAlatPayTransaction: async () => {
       verificationCalls += 1;
       if (verifyError) throw verifyError;
@@ -114,7 +127,7 @@ test("payment callback uses the verified provider status and ignores callback st
     verified: { ...successfulVerification, status: "failed" }
   });
   const response = harness.responseHarness();
-  await harness.routes.get("POST /api/payments/alatpay/callback")(
+  await harness.routes.get("SIGNED POST /api/payments/alatpay/callback")(
     { body: { data: { transactionId: "tx-1", orderId: "order-1", status: "success" } } },
     response
   );
