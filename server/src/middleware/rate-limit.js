@@ -4,6 +4,7 @@ function hash(value, secret) {
   // HMAC-SHA-256 is a keyed pseudonym for random, high-entropy API credentials.
   // It is not a password verifier; password credentials are handled by bcrypt.
   // codeql[js/insufficient-password-hash]
+  // lgtm[js/insufficient-password-hash]
   return createHmac("sha256", secret).update(String(value), "utf8").digest("hex");
 }
 
