@@ -66,6 +66,11 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
       const admin={id:credential.id,email:credential.email,name:credential.name||"QuickCart Admin",authVersion:Number(credential.authVersion||0)};
       const passkeys=await database.collection("admin_passkeys").find({adminId:admin.id}).toArray();
       res.setHeader("Cache-Control","no-store");
+      // Recovery must force a fresh authenticator even if cleanup of old passkeys
+      // was interrupted after the recovery code had already been consumed.
+      if(credential.passkeyEnrollmentRequired===true){
+        return res.json({passkeySetupRequired:true,token:adminTokenFor({...admin,mfaSetupOnly:true}),admin:{email:admin.email,name:admin.name}});
+      }
       if(!passkeys.length){
         return res.json({passkeySetupRequired:true,token:adminTokenFor({...admin,mfaSetupOnly:true}),admin:{email:admin.email,name:admin.name}});
       }
@@ -124,7 +129,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
       const now=new Date();
       const consumed=await database.collection("admin_credentials").updateOne(
         {id:credential.id,email:credential.email,authVersion:Number(credential.authVersion||0),passkeyRecoveryCodeHashes:codeHash,isActive:{$ne:false},disabled:{$ne:true},status:{$ne:"suspended"},suspendedAt:{$exists:false},deletedAt:{$exists:false}},
-        {$pull:{passkeyRecoveryCodeHashes:codeHash},$inc:{authVersion:1},$set:{passkeyRecoveryAt:now}}
+        {$pull:{passkeyRecoveryCodeHashes:codeHash},$inc:{authVersion:1},$set:{passkeyRecoveryAt:now,passkeyEnrollmentRequired:true}}
       );
       if(!consumed.matchedCount)return res.status(401).json({error:"The administrator credentials or recovery code are invalid."});
       await database.collection("admin_passkeys").deleteMany({adminId:credential.id});
@@ -166,12 +171,19 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
       const verification=await verifyRegistrationResponse({response,expectedChallenge:challenge.challenge,expectedOrigin,expectedRPID:rpID,requireUserVerification:true,supportedAlgorithmIDs:[-7,-257]});
       if(!verification.verified||!verification.registrationInfo?.credential)return res.status(400).json({error:"The authenticator registration could not be verified."});
       const credential=verification.registrationInfo.credential;
+      const adminCredential=await database.collection("admin_credentials").findOne({id:req.admin.id});
+      if(!adminCredential||Number(adminCredential.authVersion||0)!==Number(req.admin.authVersion||0))return res.status(401).json({error:"The administrator session changed. Sign in again and retry passkey setup."});
+      // If recovery cleanup was interrupted, remove every old authenticator before
+      // accepting the replacement. The enrollment-only session remains restricted.
+      if(adminCredential.passkeyEnrollmentRequired===true){
+        await database.collection("admin_passkeys").deleteMany({adminId:req.admin.id});
+      }
       const passkey={id:randomUUID(),adminId:req.admin.id,credentialId:credential.id,publicKey:Buffer.from(credential.publicKey),counter:credential.counter,transports:response.response?.transports||[],deviceType:verification.registrationInfo.credentialDeviceType,backedUp:verification.registrationInfo.credentialBackedUp,createdAt:new Date()};
       const recoveryCodes=Array.from({length:10},()=>randomBytes(16).toString("hex").toUpperCase().match(/.{1,4}/g).join("-"));
       await database.collection("admin_passkeys").insertOne(passkey);
       const enrolled=await database.collection("admin_credentials").updateOne(
         {id:req.admin.id,authVersion:req.admin.authVersion,isActive:{$ne:false},disabled:{$ne:true},status:{$ne:"suspended"},suspendedAt:{$exists:false},deletedAt:{$exists:false}},
-        {$inc:{authVersion:1},$set:{passkeyEnrolledAt:new Date(),passkeyRecoveryCodeHashes:recoveryCodes.map(code=>hashValue(code.replaceAll("-","")))}}
+        {$inc:{authVersion:1},$set:{passkeyEnrolledAt:new Date(),passkeyEnrollmentRequired:false,passkeyRecoveryCodeHashes:recoveryCodes.map(code=>hashValue(code.replaceAll("-","")))}}
       );
       if(!enrolled.matchedCount){
         await database.collection("admin_passkeys").deleteOne({id:passkey.id,adminId:req.admin.id});
