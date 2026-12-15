@@ -5,6 +5,7 @@ import { registerPaymentRoutes } from "../../server/src/routes/payments.js";
 function createPaymentHarness({ order: initialOrder, verified, verifyError } = {}) {
   const routes = new Map();
   const updates = [];
+  const appliedUpdates = [];
   let order = { ...initialOrder };
   let verificationCalls = 0;
   let paymentInitializationCalls = 0;
@@ -21,12 +22,14 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
           },
           async updateOne(filter, update) {
             updates.push({ filter, update });
-            if (filter.paymentStatus?.$ne === "paid" && order.paymentStatus === "paid") return { modifiedCount: 0 };
-            if (filter.paymentInitializationLockId && order.paymentInitializationLockId !== filter.paymentInitializationLockId) return { modifiedCount: 0 };
+            if (filter.paymentStatus?.$ne === "paid" && order.paymentStatus === "paid") return { matchedCount: 0, modifiedCount: 0 };
+            if (filter.paymentStatus?.$in && !filter.paymentStatus.$in.includes(order.paymentStatus)) return { matchedCount: 0, modifiedCount: 0 };
+            if (filter.paymentInitializationLockId && order.paymentInitializationLockId !== filter.paymentInitializationLockId) return { matchedCount: 0, modifiedCount: 0 };
             if (filter.$or && order.paymentInitializationLockId && new Date(order.paymentInitializationLockExpiresAt).getTime() > Date.now()) return { modifiedCount: 0 };
             Object.assign(order, update.$set || {});
             for (const key of Object.keys(update.$unset || {})) delete order[key];
-            return { modifiedCount: 1 };
+            appliedUpdates.push({ filter, update });
+            return { matchedCount: 1, modifiedCount: 1 };
           }
         };
       }
@@ -77,7 +80,7 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
   }
 
   return {
-    routes, updates,
+    routes, updates, appliedUpdates,
     get order() { return order; },
     get verificationCalls() { return verificationCalls; },
     get paymentInitializationCalls() { return paymentInitializationCalls; },
@@ -151,7 +154,8 @@ test("payment callback marks an order paid only after matching provider verifica
   assert.equal(response.body.verified, true);
   assert.equal(harness.order.paymentStatus, "paid");
   assert.equal(harness.updates.length, 1);
-  assert.equal(harness.updates[0].filter.paymentStatus.$ne, "paid");
+  assert.deepEqual(harness.updates[0].filter.paymentStatus.$in, ["awaiting_transfer", "pending", "unpaid"]);
+  assert.equal(harness.appliedUpdates.length, 1);
 });
 
 test("duplicate payment callbacks cannot downgrade or reapply a paid state", async () => {
@@ -167,6 +171,21 @@ test("duplicate payment callbacks cannot downgrade or reapply a paid state", asy
   assert.equal(secondResponse.statusCode, 200);
   assert.equal(harness.order.paymentStatus, "paid");
   assert.equal(harness.updates.length, 2);
+  assert.equal(harness.appliedUpdates.length, 1);
+});
+
+test("duplicate failed callbacks cannot repeatedly apply a terminal payment state", async () => {
+  const harness = createPaymentHarness({ order: baseOrder, verified: { ...successfulVerification, status: "failed" } });
+  const handler = harness.routes.get("POST /api/payments/alatpay/callback");
+  const first = harness.responseHarness();
+  await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, first);
+  assert.equal(harness.order.paymentStatus, "failed");
+  const second = harness.responseHarness();
+  await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, second);
+  assert.equal(second.statusCode, 200);
+  assert.equal(harness.order.paymentStatus, "failed");
+  assert.equal(harness.updates.length, 2);
+  assert.equal(harness.appliedUpdates.length, 1);
 });
 
 test("payment callback fails safely when provider verification is unavailable", async () => {
