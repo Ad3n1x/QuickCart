@@ -16,7 +16,7 @@ function createHarness() {
       };
     }
   });
-  return { limiter: createDistributedRateLimiter({ db, hashSecret: "unit-test-rate-limit-secret-000000000000000000000000", now: () => 1800000000000 }) };
+  return { buckets, limiter: createDistributedRateLimiter({ db, hashSecret: "unit-test-rate-limit-secret-000000000000000000000000", now: () => 1800000000000 }) };
 }
 
 async function run(limiter, ip, path, body = {}, authorization = "") {
@@ -129,4 +129,15 @@ test("distributed limiter fails closed when no keyed-hash secret is configured",
   assert.equal(result.response.statusCode, 503);
   assert.equal(result.response.body.code, "RATE_LIMIT_UNAVAILABLE");
   assert.ok(limiter);
+});
+
+
+test("MCP credential parser ignores oversized authorization headers", async () => {
+  const { limiter, buckets } = createHarness();
+  const oversizedBearer = "Bearer " + "x".repeat(5000);
+  const result = await run(limiter, "203.0.113.20", "/mcp", {}, oversizedBearer);
+
+  assert.equal(result.nextCalled, true);
+  assert.equal(result.response.statusCode, 200);
+  assert.equal(buckets.size, 1, "only the IP bucket should be created for an oversized credential");
 });
