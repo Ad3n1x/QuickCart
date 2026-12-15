@@ -83,7 +83,7 @@ test("password-only administrator bootstrap receives an enrollment-only passkey 
     async deleteMany(){return{deletedCount:0}}
   }}};
   const {registerAdminRoutes}=await import("../../server/src/routes/admin.js");
-  registerAdminRoutes(app,{db:async()=>database,adminAuth:(_req,_res,next)=>next(),adminTokenFor:admin=>admin.mfaSetupOnly?"restricted-token":"full-token",adminEmail:"owner@example.com",bcrypt:{async compare(){return true},async hash(){return"hashed"}},randomBytes:size=>Buffer.alloc(size,7),randomUUID:()=>"challenge-1",sendAdminPasswordResetEmail:async()=>({messageId:"reset"}),sendAdminInvitationEmail:async()=>({messageId:"invite"}),frontendUrl:"https://quick-cart-ad3n1x.vercel.app"});
+  registerAdminRoutes(app,{db:async()=>database,adminAuth:(_req,_res,next)=>next(),adminTokenFor:admin=>admin.mfaSetupOnly?"restricted-token":"full-token",adminEmail:"owner@example.com",bcrypt:{async compare(password){return password==="correct-password"},async hash(){return"hashed"}},randomBytes:size=>Buffer.alloc(size,7),randomUUID:()=>"challenge-1",sendAdminPasswordResetEmail:async()=>({messageId:"reset"}),sendAdminInvitationEmail:async()=>({messageId:"invite"}),frontendUrl:"https://quick-cart-ad3n1x.vercel.app"});
   const handler=routes.get("POST /api/admin/auth/login").at(-1);
   const result={status:200,body:null,headers:{}};
   const req={body:{email:"owner@example.com",password:"correct-password"}};
@@ -126,14 +126,18 @@ test("passkey recovery requires the password and consumes a single-use recovery 
   const {registerAdminRoutes}=await import("../../server/src/routes/admin.js");
   registerAdminRoutes(app,{db:async()=>database,adminAuth:(_req,_res,next)=>next(),adminEnrollmentAuth:(_req,_res,next)=>next(),adminTokenFor:admin=>admin.mfaSetupOnly?"setup-only-token":"full-token",adminEmail:"owner@example.com",bcrypt:{async compare(){return true},async hash(){return"hashed"}},randomBytes:size=>Buffer.alloc(size,7),randomUUID:()=>"challenge-1",sendAdminPasswordResetEmail:async()=>({messageId:"reset"}),sendAdminInvitationEmail:async()=>({messageId:"invite"}),frontendUrl:"https://quick-cart-ad3n1x.vercel.app"});
   const handler=routes.get("POST /api/admin/auth/passkeys/recover").at(-1);
-  const invoke=async recoveryCode=>{
+  const invoke=async(recoveryCode,password="correct-password")=>{
     const result={status:200,body:null,headers:{}};
-    const req={body:{email:"owner@example.com",password:"correct-password",recoveryCode}};
+    const req={body:{email:"owner@example.com",password,recoveryCode}};
     const res={setHeader(name,value){result.headers[name]=value},status(code){result.status=code;return this},json(body){result.body=body;return this}};
     await handler(req,res);
     return result;
   };
-  const first=await invoke(code);
+  const invalidPassword=await invoke(code,"wrong-password");
+  assert.equal(invalidPassword.status,401);
+  assert.deepEqual(credential.passkeyRecoveryCodeHashes,[codeHash]);
+  const formattedCode=code.match(/.{1,4}/g).join("-");
+  const first=await invoke(formattedCode);
   assert.equal(first.status,200);
   assert.equal(first.body.passkeySetupRequired,true);
   assert.equal(first.body.token,"setup-only-token");
