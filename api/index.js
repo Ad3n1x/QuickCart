@@ -73,7 +73,8 @@ if (!alatPayBusinessId) console.warn('ALATPAY_BUSINESS_ID is not configured.');
 
 
 const db = createDatabaseConnection(mongoUri);
-app.use(createDistributedRateLimiter({ db, hashSecret: process.env.RATE_LIMIT_HASH_SECRET || jwtSecret || adminJwtSecret }));
+const distributedRateLimiter=createDistributedRateLimiter({ db, hashSecret: process.env.RATE_LIMIT_HASH_SECRET || jwtSecret || adminJwtSecret });
+app.use((req,res,next)=>req.path.startsWith("/api/admin/")?next():distributedRateLimiter(req,res,next));
 
 // Public, immutable image delivery for product and storefront images stored in MongoDB GridFS.
 app.get('/api/media/:id', async (req,res) => {
@@ -127,7 +128,7 @@ registerPaymentRoutes(app, routeDependencies);
 registerDiscountRoutes(app, routeDependencies);
 registerOrderRoutes(app, routeDependencies);
 registerBusinessOsRoutes(app, routeDependencies);
-registerAdminRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminEnrollmentAuth:authenticateAdmin, adminTokenFor, adminEmail, adminPasswordHash, bcrypt, randomBytes, randomUUID, sendAdminPasswordResetEmail, sendAdminInvitationEmail, frontendUrl, webauthnOrigin:adminWebAuthnOrigin, webauthnRPID:adminWebAuthnRPID });
+registerAdminRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminEnrollmentAuth:authenticateAdmin, adminRateLimit:distributedRateLimiter, adminTokenFor, adminEmail, adminPasswordHash, bcrypt, randomBytes, randomUUID, sendAdminPasswordResetEmail, sendAdminInvitationEmail, frontendUrl, webauthnOrigin:adminWebAuthnOrigin, webauthnRPID:adminWebAuthnRPID });
 registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, randomBytes });
 registerQuickCartBuyerMcp(app, { db, customerAuth, randomUUID, randomBytes });
 registerQuickCartDeveloperMcp(app, { db, adminAuth:requireCurrentAdminSession, adminEmail, randomUUID, randomBytes });
