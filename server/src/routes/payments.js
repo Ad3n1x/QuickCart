@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 export function registerPaymentRoutes(app,{db,auth,uniquePaymentReference,createAlatPayVirtualAccount,verifyAlatPayTransaction,now,PLAN_CONFIG,planFor,planStoreLimit}) {
 /* FREE LAUNCH: paid plan checkout is paused. Original ALATPay subscription route preserved below for later reactivation.
 app.post('/api/payments/alatpay/plan',auth,async(req,res)=>{try{const database=await db();const plan=String(req.body.plan||'Premium');const plans={Premium:4999,Business:9999};if(!plans[plan])return res.status(400).json({error:'Invalid plan.'});const user=await database.collection('users').findOne({id:req.user.sub});if(!user)return res.status(404).json({error:'User not found.'});const paymentReference=await uniquePaymentReference(database);const paymentId=randomUUID();const paymentContext={id:paymentId,storeName:'AD3N1X',customerName:user.name||'QuickCart Seller',customerEmail:user.email,customerPhone:String(req.body.phone||''),total:plans[plan]};const payment=await createAlatPayVirtualAccount(paymentContext,paymentReference);await database.collection('users').updateOne({id:req.user.sub},{$set:{pendingPlan:plan,pendingPlanPaymentReference:paymentReference,pendingPlanPaymentId:paymentId,pendingPlanPaymentTransactionId:payment.transactionId||payment.id||'',pendingPlanPaymentStatus:'awaiting_transfer',pendingPlanPaymentExpiresAt:payment.expiredAt||null,pendingPlanPaymentUpdatedAt:now()}});res.status(201).json({plan,paymentId,reference:paymentReference,transactionId:payment.transactionId||payment.id||null,accountNumber:payment.virtualBankAccountNumber||null,bankCode:payment.virtualBankCode||null,amount:payment.amount??plans[plan],currency:payment.currency||'NGN',expiresAt:payment.expiredAt||null,status:payment.status||'pending'});}catch(error){console.error(error);res.status(502).json({error:error.message||'Unable to initialize ALATPay plan payment.'});}});
@@ -23,9 +25,27 @@ app.post('/api/payments/alatpay',auth,async(req,res)=>{
    });
   }
 
-  const payment=await createAlatPayVirtualAccount(order);
+  // Atomically claim payment initialization so concurrent retries cannot create multiple provider accounts.
+  const initializationLockId=randomUUID();
+  const lockExpiry=new Date(Date.now()+120000).toISOString();
+  const lock=await orders.updateOne(
+   {id:order.id,storeId:order.storeId,paymentStatus:{$ne:'paid'},$or:[
+    {paymentInitializationLockExpiresAt:{$exists:false}},
+    {paymentInitializationLockExpiresAt:{$lte:new Date().toISOString()}}
+   ]},
+   {$set:{paymentInitializationLockId:initializationLockId,paymentInitializationLockExpiresAt:lockExpiry}}
+  );
+  if(!lock.modifiedCount)return res.status(409).json({error:'Payment initialization is already in progress. Refresh the order shortly and retry.'});
+
+  let payment;
+  try {
+   payment=await createAlatPayVirtualAccount(order);
+  } catch(error) {
+   await orders.updateOne({id:order.id,storeId:order.storeId,paymentInitializationLockId:initializationLockId},{$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
+   throw error;
+  }
   const updated=await orders.updateOne(
-   {id:order.id,storeId:order.storeId,paymentStatus:{$ne:'paid'}},
+   {id:order.id,storeId:order.storeId,paymentInitializationLockId:initializationLockId,paymentStatus:{$ne:'paid'}},
    {$set:{
     paymentProvider:'alatpay',paymentStatus:'awaiting_transfer',
     paymentTransactionId:payment.transactionId||payment.id||'',
@@ -33,9 +53,12 @@ app.post('/api/payments/alatpay',auth,async(req,res)=>{
     paymentAccountNumber:payment.virtualBankAccountNumber||'',
     paymentBankCode:payment.virtualBankCode||'',
     paymentExpiresAt:payment.expiredAt||null,paymentUpdatedAt:now()
-   }}
+   },$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}}
   );
-  if(!updated.modifiedCount)return res.status(409).json({error:'The order payment state changed. Refresh the order before trying again.'});
+  if(!updated.modifiedCount) {
+   await orders.updateOne({id:order.id,storeId:order.storeId,paymentInitializationLockId:initializationLockId},{$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
+   return res.status(409).json({error:'The order payment state changed. Refresh the order before trying again.'});
+  }
   return res.status(201).json({
    orderId:order.id,transactionId:payment.transactionId||payment.id||null,
    accountNumber:payment.virtualBankAccountNumber||null,bankCode:payment.virtualBankCode||null,
