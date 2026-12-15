@@ -21,7 +21,8 @@ test("dedicated admin token is accepted by admin middleware",async()=>{
   const token=services.adminTokenFor({id:"primary-admin",email:"owner@example.com",name:"Admin"});
   const result=await invoke(services.adminAuth,token);
   assert.equal(result.next,true);
-  assert.equal(result.payload.role,"admin");
+  assert.equal(result.payload.role,"owner");
+  assert.deepEqual(result.payload.permissions,["*"]);
 });
 
 test("admin token cannot authenticate as a seller",async()=>{
