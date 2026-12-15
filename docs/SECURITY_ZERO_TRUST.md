@@ -14,6 +14,8 @@ QuickCart follows a verify-explicitly, least-privilege, assume-breach model. A v
 - Administrator sessions are checked against the current primary-admin credential and its session version.
 - Customer order changes validate the customer token against the current customer record and order email.
 - Store selection scopes the requested store to the authenticated seller.
+- Store and product update responses re-read records using the same seller/tenant ownership predicate used for the write; discount deletion fails closed when no owned store exists.
+- Customer order completion uses a conditional update bound to the order ID, tenant, previously observed status and confirmation-token hash, preventing a stale confirmation from overwriting a concurrent state change.
 - Product, order, discount and Business OS operations use the selected seller-owned store as their tenant boundary.
 - Guest checkout remains available; an invalid supplied customer token is rejected rather than silently downgraded to guest checkout.
 - Regression tests cover role separation, account suspension, session revocation, administrator revocation and cross-seller store selection.
