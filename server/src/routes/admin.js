@@ -305,7 +305,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminA
       const email=normalizeEmail(req.body?.email);
       const role=String(req.body?.role||"").toLowerCase();
       const name=String(req.body?.name||"").trim().slice(0,100);
-      if(!/^\\S+@\\S+\\.\\S+$/.test(email)||email.length>254)return res.status(400).json({error:"Enter a valid staff email address."});
+      if(!/^\S+@\S+\.\S+$/.test(email)||email.length>254)return res.status(400).json({error:"Enter a valid staff email address."});
       if(!staffRoles.has(role))return res.status(400).json({error:"Choose an allowed staff role. Owner access cannot be granted through invitations."});
       if(email===configuredEmail)return res.status(409).json({error:"The primary owner account cannot be invited as staff."});
       if(!sendAdminInvitationEmail)return res.status(503).json({error:"Administrator invitation email is not configured."});
