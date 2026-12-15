@@ -6,7 +6,7 @@ const normalizeEmail=value=>String(value||"").trim().toLowerCase();
 const hashValue=value=>createHash("sha256").update(String(value)).digest("hex");
 const genericRecoveryMessage="If the administrator email is registered, a password reset link will be sent shortly.";
 
-export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,adminPasswordHash,bcrypt,randomBytes,randomUUID,sendAdminPasswordResetEmail,sendAdminInvitationEmail,frontendUrl,webauthnRPID,webauthnOrigin}) {
+export function registerAdminRoutes(app,{db,adminAuth,adminEnrollmentAuth=adminAuth,adminTokenFor,adminEmail,adminPasswordHash,bcrypt,randomBytes,randomUUID,sendAdminPasswordResetEmail,sendAdminInvitationEmail,frontendUrl,webauthnRPID,webauthnOrigin}) {
   const configuredEmail=normalizeEmail(adminEmail);
   const rpID=String(webauthnRPID||new URL(frontendUrl||"https://quick-cart-ad3n1x.vercel.app").hostname);
   const expectedOrigin=String(webauthnOrigin||frontendUrl||"https://quick-cart-ad3n1x.vercel.app").replace(/\/$/,"");
@@ -100,7 +100,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,a
     }catch(error){console.error("Admin passkey authentication failed:",error?.message||error);return res.status(401).json({error:"Passkey authentication failed. Try signing in again."});}
   });
 
-  app.post("/api/admin/auth/passkeys/registration/options",adminAuth,async(req,res)=>{
+  app.post("/api/admin/auth/passkeys/registration/options",adminEnrollmentAuth,async(req,res)=>{
     try{
       const database=await db();
       const passkeys=await database.collection("admin_passkeys").find({adminId:req.admin.id}).toArray();
@@ -118,7 +118,7 @@ export function registerAdminRoutes(app,{db,adminAuth,adminTokenFor,adminEmail,a
     }catch(error){console.error("Admin passkey registration options failed:",error?.message||error);return res.status(500).json({error:"Unable to prepare passkey registration."});}
   });
 
-  app.post("/api/admin/auth/passkeys/registration/verify",adminAuth,async(req,res)=>{
+  app.post("/api/admin/auth/passkeys/registration/verify",adminEnrollmentAuth,async(req,res)=>{
     try{
       const challengeId=String(req.body?.challengeId||"");
       const response=req.body?.response;
