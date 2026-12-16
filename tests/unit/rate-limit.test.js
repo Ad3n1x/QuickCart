@@ -176,3 +176,16 @@ test("administrator read and management APIs have a shared credential quota acro
   assert.equal(blocked.nextCalled,false);
   assert.equal(blocked.response.statusCode,429);
 });
+
+test("signed payment webhook callbacks have a shared IP quota to bound replay and provider-lookup work", async () => {
+  const { limiter } = createHarness();
+  for (let i = 0; i < 300; i++) {
+    const result = await run(limiter, "payment-provider-client", "/api/payments/alatpay/callback");
+    assert.equal(result.nextCalled, true);
+  }
+
+  const blocked = await run(limiter, "payment-provider-client", "/api/payments/alatpay/callback");
+  assert.equal(blocked.nextCalled, false);
+  assert.equal(blocked.response.statusCode, 429);
+  assert.equal(blocked.response.body.code, "RATE_LIMITED");
+});
