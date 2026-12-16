@@ -14,6 +14,8 @@ const POLICIES = [
   { name: "recovery", appliesTo: path => ["forgot", "password-reset", "reset-password", "account-password-recovery"].some(segment => path.toLowerCase().includes(segment)), limit: 5, accountLimit: 10, windowMs: 900000 },
   { name: "checkout", appliesTo: path => path === "/api/orders", limit: 15, windowMs: 600000 },
   { name: "payment-init", appliesTo: path => path === "/api/payments/alatpay", limit: 8, windowMs: 600000 },
+  // Signed provider callbacks can still be replayed; cap verification work before provider lookups.
+  { name: "payment-webhook", appliesTo: path => path === "/api/payments/alatpay/callback", limit: 300, windowMs: 60000 },
   { name: "customer-order-actions", appliesTo: path => {
     const segments = path.split("/");
     return segments.length === 5 && segments[1] === "api" && segments[2] === "orders" &&
