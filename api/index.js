@@ -32,6 +32,7 @@ import { createPaymentServices } from "../server/src/services/payments.js";
 import { getUserStore } from "../server/src/services/stores.js";
 import { describeWebAuthnConfig } from "../server/src/services/webauthn-config.js";
 import { createWhatsAppMessageSender, normalizeWhatsAppPhone } from "../server/src/services/whatsapp.js";
+import { registerWhatsAppConnectionRoutes, getWhatsAppCredentialsForStore } from "../server/src/routes/whatsapp-connections.js";
 
 const app = express();
 app.disable('x-powered-by');
@@ -98,8 +99,19 @@ const whatsappWebhook = createWhatsAppWebhookHandlers({ db });
 app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
 app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
 
-const sendWhatsAppText = createWhatsAppMessageSender();
-const sendWhatsAppTemplate = sendWhatsAppText.sendTemplateMessage;
+const sendWhatsAppText = async ({ storeId, ...message }) => {
+  const database = await db();
+  const credentials = await getWhatsAppCredentialsForStore(database, storeId);
+  if (!credentials) throw Object.assign(new Error('WhatsApp Cloud API credentials are not configured for this store.'), { code: 'WHATSAPP_NOT_CONFIGURED' });
+  return createWhatsAppMessageSender(credentials)(message);
+};
+const sendWhatsAppTemplate = async ({ storeId, ...message }) => {
+  const database = await db();
+  const credentials = await getWhatsAppCredentialsForStore(database, storeId);
+  if (!credentials) throw Object.assign(new Error('WhatsApp Cloud API credentials are not configured for this store.'), { code: 'WHATSAPP_NOT_CONFIGURED' });
+  return createWhatsAppMessageSender(credentials).sendTemplateMessage(message);
+};
+registerWhatsAppConnectionRoutes(app, { db, auth, getUserStore });
 const whatsappMessageRateLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many WhatsApp messages. Try again shortly.', code: 'WHATSAPP_RATE_LIMITED' } });
 
 app.get('/api/whatsapp/conversations', auth, async (req, res) => {
@@ -167,7 +179,7 @@ app.post('/api/whatsapp/messages', auth, whatsappMessageRateLimit, async (req, r
     if (!recentInbound) {
       return res.status(403).json({ error: 'Free-form replies are only available within 24 hours of the customer\'s latest message. Order notifications use the approved order-update template.', code: 'WHATSAPP_SERVICE_WINDOW_CLOSED' });
     }
-    const result = await sendWhatsAppText({ to: customer.phone, body: message });
+    const result = await sendWhatsAppText({ storeId: store.id, to: customer.phone, body: message });
     const outboundType = 'text';
     const sentAt = new Date();
     await database.collection('whatsapp_webhook_events').updateOne(
@@ -175,7 +187,7 @@ app.post('/api/whatsapp/messages', auth, whatsappMessageRateLimit, async (req, r
       { $setOnInsert: {
         eventKey: 'outbound:' + result.messageId,
         eventType: 'outbound',
-        phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
+        phoneNumberId: (await getWhatsAppCredentialsForStore(database, store.id))?.phoneNumberId || '',
         messageId: result.messageId,
         recipient: result.recipient,
         storeId: store.id,
