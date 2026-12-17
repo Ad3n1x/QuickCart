@@ -123,7 +123,7 @@ export function createWhatsAppWebhookHandlers({
               // message. Match both that order and the sender's verified phone before
               // assigning the shared-number conversation to a seller.
               const inboundBody = message?.type === 'text' ? boundedString(message?.text?.body, 4096) : '';
-              const orderIdMatch = inboundBody.match(/\\bOrder ID:\\s*([a-z0-9-]{8,80})/i);
+              const orderIdMatch = inboundBody.match(/\bOrder ID:\s*([a-z0-9-]{8,80})/i);
               const matchedOrder = orderIdMatch
                 ? await database.collection('orders').findOne({ id: orderIdMatch[1], customerPhone: { $in: phoneVariants } }, { projection: { id: 1, storeId: 1, customerName: 1, customerPhone: 1 } })
                 : null;
