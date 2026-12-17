@@ -108,7 +108,7 @@ app.get('/api/whatsapp/conversations', auth, async (req, res) => {
     if (!store) return res.status(404).json({ error: 'Store not found.' });
     const events = await database.collection('whatsapp_webhook_events')
       .find({ storeId: store.id, eventType: { $in: ['message', 'outbound'] } })
-      .sort({ receivedAt: -1, sentAt: -1 }).limit(250).toArray();
+      .sort({ createdAt: -1 }).limit(250).toArray();
     const grouped = new Map();
     for (const event of events) {
       const phone = String(event.eventType === 'message' ? event.sender : event.recipient || '');
@@ -119,7 +119,7 @@ app.get('/api/whatsapp/conversations', auth, async (req, res) => {
         direction: event.eventType === 'message' ? 'inbound' : 'outbound',
         body: typeof event.content?.text === 'string' ? event.content.text : event.content?.type === 'interactive' ? (event.content.interactiveReply?.title || 'Interactive message') : '[' + String(event.content?.type || 'message') + ']',
         type: event.content?.type || 'text',
-        timestamp: event.receivedAt || event.sentAt || new Date(),
+        timestamp: event.createdAt || event.receivedAt || event.sentAt || new Date(),
         deliveryStatus: event.deliveryStatus || (event.eventType === 'outbound' ? 'sent' : 'received'),
         errors: event.deliveryErrors || []
       });
@@ -186,6 +186,7 @@ app.post('/api/whatsapp/messages', auth, async (req, res) => {
         storeId: store.id,
         content: { type: outboundType, text: message, ...(outboundType === 'template' ? { templateName: process.env.WHATSAPP_SELLER_MESSAGE_TEMPLATE } : {}) },
         sentAt,
+        createdAt: sentAt,
         deliveryStatus: 'sent',
         expiresAt: new Date(sentAt.getTime() + 30 * 24 * 60 * 60 * 1000)
       } },
