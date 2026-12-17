@@ -123,6 +123,18 @@ export function createWhatsAppWebhookHandlers({
               const matchingStores = [...new Set(matchingCustomers.map(customer => String(customer.storeId || '')).filter(Boolean))];
               const matchedStoreId = matchingStores.length === 1 ? matchingStores[0] : null;
               const matchedCustomer = matchedStoreId ? matchingCustomers.find(customer => String(customer.storeId) === matchedStoreId) : null;
+              const inboundText = message?.type === 'text' ? boundedString(message?.text?.body, 128).trim().toUpperCase() : '';
+              if (matchedStoreId && matchedCustomer && ['STOP', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'].includes(inboundText)) {
+                await database.collection('customers').updateOne(
+                  { storeId: matchedStoreId, phone: matchedCustomer.phone },
+                  { $set: { whatsappOptIn: false, whatsappOptOutAt: receivedAt, whatsappConsentSource: 'whatsapp-keyword', updatedAt: receivedAt } }
+                );
+              } else if (matchedStoreId && matchedCustomer && inboundText === 'START') {
+                await database.collection('customers').updateOne(
+                  { storeId: matchedStoreId, phone: matchedCustomer.phone },
+                  { $set: { whatsappOptIn: true, whatsappOptInAt: receivedAt, whatsappConsentSource: 'whatsapp-keyword', updatedAt: receivedAt }, $unset: { whatsappOptOutAt: '' } }
+                );
+              }
               const document = {
                 eventKey,
                 eventType: 'message',
