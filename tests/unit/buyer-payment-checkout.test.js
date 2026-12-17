@@ -69,6 +69,7 @@ test("buyer can initialize an exact-amount ALATPay virtual account", async () =>
   assert.equal(res.body.amount, 2400);
   assert.equal(h.order.paymentStatus, "awaiting_transfer");
   assert.equal(h.order.paymentProvider, "alatpay");
+  assert.equal(h.order.paymentBusinessId, "seller-business-1");
   assert.equal(h.order.paymentMethod, "alatpay_bank_transfer");
   assert.equal(h.creates, 1);
 });
@@ -87,7 +88,7 @@ test("buyer retries reuse the active virtual account instead of creating another
 });
 
 test("buyer payment initialization rejects a provider amount mismatch", async () => {
-  const h = harness({ paymentOverride: { transactionId: "alat-tx-1", virtualBankAccountNumber: "0123456789", amount: 2401, currency: "NGN" } });
+  const h = harness({ paymentOverride: { transactionId: "alat-tx-1", businessId: "seller-business-1", virtualBankAccountNumber: "0123456789", amount: 2401, currency: "NGN" } });
   const res = h.response();
   await h.routes.get("POST /api/payments/alatpay/buyer")({ body: { orderId: "buyer-order-1", confirmationToken: token } }, res);
   assert.equal(res.statusCode, 502);
