@@ -87,7 +87,7 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
     setCart(prev=>{const next={...prev};for(const item of group.items)delete next[item.id];return next});
     completed++;
    }
-   setMessage(targetGroup?(paymentChoice==="bank_transfer"?"Order created. Complete the bank transfer shown below; WhatsApp handoff is also available.":"Order created for "+targetGroup.store.storeName+"."):(paymentChoice==="bank_transfer"?"Orders created. Complete each seller's bank transfer shown below; WhatsApp handoff remains available.":"Orders created for "+completed+" sellers. Open each seller's WhatsApp link to complete the handoff."));
+   setMessage(targetGroup?(paymentChoice==="bank_transfer"?"Order created. Review the transfer details below; if setup failed, use WhatsApp to arrange payment.":"Order created for "+targetGroup.store.storeName+"."):(paymentChoice==="bank_transfer"?"Orders created. Review each seller's transfer details below; if setup failed, use WhatsApp to arrange payment.":"Orders created for "+completed+" sellers. Open each seller's WhatsApp link to complete the handoff."));
   }catch(e){setMessage((completed?completed+" seller order(s) were created. ":"")+ (e.message||"Checkout could not be completed."));}
   finally{setBusy(false)}
  };
