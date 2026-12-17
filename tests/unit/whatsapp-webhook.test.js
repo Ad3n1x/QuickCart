@@ -14,16 +14,44 @@ function response() {
   };
 }
 
-function fakeDatabase() {
+function fakeDatabase(customerRecords = []) {
   const documents = new Map();
   return {
     documents,
+    customerRecords,
     collection(name) {
+      if (name === 'customers') {
+        return {
+          find(filter) {
+            const matches = customerRecords.filter(customer => filter.phone.$in.includes(customer.phone));
+            return { limit() { return this; }, async toArray() { return matches; } };
+          },
+          async updateOne(filter, update) {
+            const customer = customerRecords.find(item => item.storeId === filter.storeId && item.phone === filter.phone);
+            if (customer) Object.assign(customer, update.$set || {});
+            return { modifiedCount: customer ? 1 : 0 };
+          },
+          async updateMany(filter, update) {
+            const matches = customerRecords.filter(item => filter.phone.$in.includes(item.phone));
+            for (const customer of matches) Object.assign(customer, update.$set || {});
+            return { modifiedCount: matches.length };
+          }
+        };
+      }
       assert.equal(name, 'whatsapp_webhook_events');
       return {
+        async findOne(filter) {
+          return [...documents.values()].find(document => Object.entries(filter).every(([key, value]) => document[key] === value)) || null;
+        },
         async updateOne(filter, update) {
           if (!documents.has(filter.eventKey)) documents.set(filter.eventKey, update.$setOnInsert);
           return { upsertedCount: documents.has(filter.eventKey) ? 1 : 0 };
+        },
+        async updateMany(filter, update) {
+          for (const document of documents.values()) {
+            if (document.eventType === filter.eventType && document.phoneNumberId === filter.phoneNumberId && document.messageId === filter.messageId) Object.assign(document, update.$set || {});
+          }
+          return { modifiedCount: 0 };
         }
       };
     }
@@ -64,6 +92,7 @@ test('GET verification reports missing token configuration', () => {
 
 test('POST persists incoming WhatsApp messages and status updates after valid HMAC verification', async () => {
   const database = fakeDatabase();
+  database.documents.set('outbound:wamid.out.1', { eventType: 'outbound', phoneNumberId: 'phone-123', messageId: 'wamid.out.1', deliveryStatus: 'sent' });
   const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
   const payload = {
     object: 'whatsapp_business_account',
@@ -85,10 +114,11 @@ test('POST persists incoming WhatsApp messages and status updates after valid HM
   await handlers.receive(signedRequest(payload), res);
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body, { received: true, processed: 3, ignored: 0 });
-  assert.equal(database.documents.size, 3);
+  assert.equal(database.documents.size, 4);
   assert.equal(database.documents.get('message:phone-123:wamid.in.1').content.text, 'Hello QuickCart');
   assert.equal(database.documents.get('message:phone-123:wamid.in.2').content.media.id, 'media-1');
   assert.equal(database.documents.get('status:phone-123:wamid.out.1:delivered:1766000002').status, 'delivered');
+  assert.equal(database.documents.get('outbound:wamid.out.1').deliveryStatus, 'delivered');
 });
 
 test('POST deduplicates repeated message and status deliveries', async () => {
@@ -137,7 +167,11 @@ test('POST rejects malformed payloads and reports missing storage configuration'
 test('POST returns a retryable error when persistence fails', async () => {
   const handlers = createWhatsAppWebhookHandlers({
     appSecret: 'test-app-secret',
-    db: async () => ({ collection: () => ({ updateOne: async () => { throw new Error('database unavailable'); } }) })
+    db: async () => ({
+      collection: name => name === 'customers'
+        ? { find: () => ({ limit() { return this; }, async toArray() { return []; } }) }
+        : { updateOne: async () => { throw new Error('database unavailable'); }, updateMany: async () => ({ modifiedCount: 0 }) }
+    })
   });
   const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
     metadata: { phone_number_id: 'phone-123' },
@@ -146,4 +180,102 @@ test('POST returns a retryable error when persistence fails', async () => {
   const res = response();
   await handlers.receive(signedRequest(payload), res);
   assert.equal(res.statusCode, 500);
+});
+
+test('uses both supported Render naming conventions for webhook secrets', async () => {
+  const previousVerify = process.env.META_WHATSAPP_VERIFY_TOKEN;
+  const previousVerifyAlias = process.env.WHATSAPP_VERIFY_TOKEN;
+  const previousSecret = process.env.META_APP_SECRET;
+  const previousSecretAlias = process.env.WHATSAPP_APP_SECRET;
+  try {
+    delete process.env.META_WHATSAPP_VERIFY_TOKEN;
+    delete process.env.META_APP_SECRET;
+    process.env.WHATSAPP_VERIFY_TOKEN = 'render-verify-token';
+    process.env.WHATSAPP_APP_SECRET = 'render-app-secret';
+    const handlers = createWhatsAppWebhookHandlers();
+    const res = response();
+    handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'render-verify-token', 'hub.challenge': '12345' } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body, '12345');
+    const database = fakeDatabase();
+    const aliasHandlers = createWhatsAppWebhookHandlers({ db: async () => database });
+    const signed = signedRequest({ object: 'whatsapp_business_account', entry: [] }, 'render-app-secret');
+    const webhookResponse = response();
+    await aliasHandlers.receive(signed, webhookResponse);
+    assert.equal(webhookResponse.statusCode, 200);
+  } finally {
+    if (previousVerify === undefined) delete process.env.META_WHATSAPP_VERIFY_TOKEN; else process.env.META_WHATSAPP_VERIFY_TOKEN = previousVerify;
+    if (previousVerifyAlias === undefined) delete process.env.WHATSAPP_VERIFY_TOKEN; else process.env.WHATSAPP_VERIFY_TOKEN = previousVerifyAlias;
+    if (previousSecret === undefined) delete process.env.META_APP_SECRET; else process.env.META_APP_SECRET = previousSecret;
+    if (previousSecretAlias === undefined) delete process.env.WHATSAPP_APP_SECRET; else process.env.WHATSAPP_APP_SECRET = previousSecretAlias;
+  }
+});
+
+test('maps an inbound customer conversation to one store and processes STOP consent', async () => {
+  const database = fakeDatabase([{ storeId: 'store-1', phone: '2348012345678', name: 'Customer One', whatsappOptIn: true }]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    messages: [{ id: 'wamid.stop', from: '2348012345678', type: 'text', text: { body: 'STOP' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  const event = database.documents.get('message:phone-123:wamid.stop');
+  assert.equal(event.storeId, 'store-1');
+  assert.equal(event.customerName, 'Customer One');
+  assert.equal(database.customerRecords[0].whatsappOptIn, false);
+});
+
+test('does not assign a shared WhatsApp conversation when the sender belongs to multiple stores', async () => {
+  const database = fakeDatabase([
+    { storeId: 'store-1', phone: '2348012345678', name: 'Customer One' },
+    { storeId: 'store-2', phone: '2348012345678', name: 'Customer One' }
+  ]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    messages: [{ id: 'wamid.ambiguous', from: '2348012345678', type: 'text', text: { body: 'STOP' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.documents.get('message:phone-123:wamid.ambiguous').storeId, undefined);
+  assert.equal(database.customerRecords.every(customer => customer.whatsappOptIn === false), true);
+});
+
+test('START restores WhatsApp consent for a uniquely matched store customer', async () => {
+  const database = fakeDatabase([{ storeId: 'store-1', phone: '2348012345678', name: 'Customer One', whatsappOptIn: false }]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    messages: [{ id: 'wamid.start', from: '2348012345678', type: 'text', text: { body: 'START' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.customerRecords[0].whatsappOptIn, true);
+});
+
+test('routes a reply to the store of the original outbound WhatsApp message', async () => {
+  const database = fakeDatabase([
+    { storeId: 'store-1', phone: '2348012345678', name: 'Buyer One' },
+    { storeId: 'store-2', phone: '2348012345678', name: 'Buyer One' }
+  ]);
+  database.documents.set('outbound:wamid.order.notice', {
+    eventType: 'outbound',
+    phoneNumberId: 'phone-123',
+    messageId: 'wamid.order.notice',
+    recipient: '2348012345678',
+    storeId: 'store-2'
+  });
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    messages: [{ id: 'wamid.reply', from: '2348012345678', type: 'text', text: { body: 'Thanks' }, context: { id: 'wamid.order.notice' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.documents.get('message:phone-123:wamid.reply').storeId, 'store-2');
 });

@@ -44,8 +44,8 @@ function messageContent(message) {
 }
 
 export function createWhatsAppWebhookHandlers({
-  verifyToken = process.env.META_WHATSAPP_VERIFY_TOKEN,
-  appSecret = process.env.META_APP_SECRET,
+  verifyToken = process.env.META_WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN,
+  appSecret = process.env.META_APP_SECRET || process.env.WHATSAPP_APP_SECRET,
   db
 } = {}) {
   return {
@@ -112,16 +112,51 @@ export function createWhatsAppWebhookHandlers({
                 continue;
               }
               const eventKey = 'message:' + phoneNumberId + ':' + messageId;
+              // Route a shared-platform-number conversation only when the sender maps
+              // unambiguously to one store. Ambiguous phone matches stay unassigned rather
+              // than exposing a customer's conversation to multiple sellers.
+              const phoneVariants = [sender, '+' + sender];
+              if (sender.startsWith('234') && sender.length >= 13) phoneVariants.push('0' + sender.slice(3));
+              const matchingCustomers = await database.collection('customers')
+                .find({ phone: { $in: phoneVariants } }, { projection: { storeId: 1, name: 1, phone: 1 } })
+                .limit(21).toArray();
+              const contextMessageId = boundedString(message?.context?.id, 256);
+              const repliedToOutbound = contextMessageId ? await events.findOne(
+                { eventType: 'outbound', phoneNumberId, messageId: contextMessageId, recipient: sender },
+                { projection: { storeId: 1 } }
+              ) : null;
+              const matchingStores = [...new Set(matchingCustomers.map(customer => String(customer.storeId || '')).filter(Boolean))];
+              const matchedStoreId = repliedToOutbound?.storeId
+                ? String(repliedToOutbound.storeId)
+                : matchingCustomers.length <= 20 && matchingStores.length === 1 ? matchingStores[0] : null;
+              const matchedCustomer = matchedStoreId ? (matchingCustomers.find(customer => String(customer.storeId) === matchedStoreId) || await database.collection('customers').findOne({ storeId: matchedStoreId, phone: { $in: phoneVariants } }, { projection: { storeId: 1, name: 1, phone: 1 } })) : null;
+              const inboundText = message?.type === 'text' ? boundedString(message?.text?.body, 128).trim().toUpperCase() : '';
+              if (['STOP', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'].includes(inboundText)) {
+                // A STOP to the shared platform number opts the sender out across every
+                // matching store record, including when their number appears in multiple stores.
+                await database.collection('customers').updateMany(
+                  { phone: { $in: phoneVariants } },
+                  { $set: { whatsappOptIn: false, whatsappOptOutAt: receivedAt, whatsappConsentSource: 'whatsapp-keyword', updatedAt: receivedAt } }
+                );
+              } else if (matchedStoreId && matchedCustomer && inboundText === 'START') {
+                await database.collection('customers').updateOne(
+                  { storeId: matchedStoreId, phone: matchedCustomer.phone },
+                  { $set: { whatsappOptIn: true, whatsappOptInAt: receivedAt, whatsappConsentSource: 'whatsapp-keyword', updatedAt: receivedAt }, $unset: { whatsappOptOutAt: '' } }
+                );
+              }
               const document = {
                 eventKey,
                 eventType: 'message',
                 phoneNumberId,
                 messageId,
                 sender,
+                ...(matchedStoreId ? { storeId: matchedStoreId } : {}),
+                ...(matchedCustomer?.name ? { customerName: boundedString(matchedCustomer.name, 160) } : {}),
                 timestamp: boundedString(message.timestamp, 32),
                 content: messageContent(message),
                 contextMessageId: boundedString(message?.context?.id, 256),
                 receivedAt,
+                createdAt: receivedAt,
                 expiresAt
               };
               await events.updateOne({ eventKey }, { $setOnInsert: document }, { upsert: true });
@@ -156,6 +191,10 @@ export function createWhatsAppWebhookHandlers({
                 expiresAt
               };
               await events.updateOne({ eventKey }, { $setOnInsert: document }, { upsert: true });
+              await events.updateMany(
+                { eventType: 'outbound', phoneNumberId, messageId },
+                { $set: { deliveryStatus: state, deliveryTimestamp: timestamp, deliveryErrors: errors, deliveryUpdatedAt: receivedAt } }
+              );
               processed += 1;
             }
           }
