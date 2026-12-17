@@ -14,19 +14,26 @@ function response() {
   };
 }
 
-test('GET verification returns challenge for matching subscription token', () => {
+test('GET verification returns a decimal challenge for matching subscription token', () => {
   const handlers = createWhatsAppWebhookHandlers({ verifyToken: 'token', appSecret: 'secret' });
   const res = response();
-  handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'token', 'hub.challenge': 'challenge-123' } }, res);
+  handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'token', 'hub.challenge': '123456789' } }, res);
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body, 'challenge-123');
+  assert.equal(res.body, '123456789');
   assert.equal(res.headers.type, 'text/plain');
+});
+
+test('GET verification rejects an unsafe challenge value', () => {
+  const handlers = createWhatsAppWebhookHandlers({ verifyToken: 'token', appSecret: 'secret' });
+  const res = response();
+  handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'token', 'hub.challenge': '<script>alert(1)</script>' } }, res);
+  assert.equal(res.statusCode, 403);
 });
 
 test('GET verification rejects an incorrect token', () => {
   const handlers = createWhatsAppWebhookHandlers({ verifyToken: 'token', appSecret: 'secret' });
   const res = response();
-  handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'wrong', 'hub.challenge': 'challenge-123' } }, res);
+  handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'wrong', 'hub.challenge': '123456789' } }, res);
   assert.equal(res.statusCode, 403);
 });
 
