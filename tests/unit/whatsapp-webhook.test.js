@@ -147,3 +147,26 @@ test('POST returns a retryable error when persistence fails', async () => {
   await handlers.receive(signedRequest(payload), res);
   assert.equal(res.statusCode, 500);
 });
+
+test('uses both supported Render naming conventions for webhook secrets', () => {
+  const previousVerify = process.env.META_WHATSAPP_VERIFY_TOKEN;
+  const previousVerifyAlias = process.env.WHATSAPP_VERIFY_TOKEN;
+  const previousSecret = process.env.META_APP_SECRET;
+  const previousSecretAlias = process.env.WHATSAPP_APP_SECRET;
+  try {
+    delete process.env.META_WHATSAPP_VERIFY_TOKEN;
+    delete process.env.META_APP_SECRET;
+    process.env.WHATSAPP_VERIFY_TOKEN = 'render-verify-token';
+    process.env.WHATSAPP_APP_SECRET = 'render-app-secret';
+    const handlers = createWhatsAppWebhookHandlers();
+    const res = response();
+    handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'render-verify-token', 'hub.challenge': '12345' } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body, '12345');
+  } finally {
+    if (previousVerify === undefined) delete process.env.META_WHATSAPP_VERIFY_TOKEN; else process.env.META_WHATSAPP_VERIFY_TOKEN = previousVerify;
+    if (previousVerifyAlias === undefined) delete process.env.WHATSAPP_VERIFY_TOKEN; else process.env.WHATSAPP_VERIFY_TOKEN = previousVerifyAlias;
+    if (previousSecret === undefined) delete process.env.META_APP_SECRET; else process.env.META_APP_SECRET = previousSecret;
+    if (previousSecretAlias === undefined) delete process.env.WHATSAPP_APP_SECRET; else process.env.WHATSAPP_APP_SECRET = previousSecretAlias;
+  }
+});
