@@ -53,6 +53,8 @@ export function registerWhatsAppConnectionRoutes(app, { db, auth, getUserStore, 
         return res.status(409).json({ error: 'The connected WhatsApp number must match this store’s saved phone number.', code: 'WHATSAPP_STORE_PHONE_MISMATCH' });
       }
       const connections = database.collection('whatsapp_connections');
+      await connections.createIndex({ phoneNumberId: 1 }, { unique: true, partialFilterExpression: { status: 'connected' }, name: 'uniq_connected_whatsapp_phone_number' });
+      await connections.createIndex({ storeId: 1 }, { unique: true, name: 'uniq_whatsapp_connection_store' });
       const existing = await connections.findOne({ phoneNumberId, status: 'connected', storeId: { $ne: store.id } });
       if (existing) return res.status(409).json({ error: 'This WhatsApp Business number is already connected to another store.', code: 'WHATSAPP_NUMBER_ALREADY_ASSIGNED' });
       const encryptedAccessToken = encryptWhatsAppCredential(accessToken);
@@ -77,6 +79,7 @@ export function registerWhatsAppConnectionRoutes(app, { db, auth, getUserStore, 
         connection: { status: 'connected', phoneNumberId, displayPhoneNumber: metadata.display_phone_number, verifiedName: metadata.verified_name || '', connectedAt }
       });
     } catch (error) {
+      if (error?.code === 11000) return res.status(409).json({ error: 'This WhatsApp number or store already has a connection. Refresh and try again.', code: 'WHATSAPP_CONNECTION_CONFLICT' });
       if (error?.code === 'WHATSAPP_ENCRYPTION_NOT_CONFIGURED' || error?.code === 'WHATSAPP_ENCRYPTION_KEY_INVALID') {
         return res.status(503).json({ error: 'WhatsApp credential encryption is not configured on the server.' });
       }
