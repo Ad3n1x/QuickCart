@@ -18,6 +18,7 @@
 const SUCCESSFUL_STATUSES = new Set(["success", "successful", "completed", "paid"]);
 const FAILED_STATUSES = new Set(["failed", "failure", "cancelled", "canceled", "expired"]);
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SEVERITY_RANK = Object.freeze({ critical: 0, high: 1, medium: 2, low: 3 });
 
 const money = value => Math.round(Number(value || 0) * 100) / 100;
 const isSuccessful = event => SUCCESSFUL_STATUSES.has(String(event?.verifiedStatus || "").trim().toLowerCase());
@@ -172,9 +173,10 @@ export function reconcilePayments({ orders = [], events = [], staleAfterHours = 
     balanced: findings.filter(finding => finding.severity !== "low").length === 0,
     totalFindings: findings.length,
     bySeverity,
-    // Deterministic order so operators can diff two runs.
+    // Strict severity rank first, then stable identity keys, so an operator reads
+    // the worst drift first and two runs can still be diffed line by line.
     findings: findings.sort((left, right) =>
-      (left.severity === right.severity ? 0 : left.severity === "critical" ? -1 : right.severity === "critical" ? 1 : 0) ||
+      SEVERITY_RANK[left.severity] - SEVERITY_RANK[right.severity] ||
       String(left.orderId).localeCompare(String(right.orderId)) || left.type.localeCompare(right.type))
   };
 }
