@@ -168,7 +168,7 @@ These changes are source-level additions on the feature branch. They are not evi
 
 ## Remaining limitations
 
-The rate limiter still protects selected routes rather than every endpoint. The current implementation does not replace edge WAF/DDoS services, and proxy trust must match the actual hosting topology. Concurrent payment initialization now uses an atomic expiring application-level claim; a provider-supported idempotency key remains desirable to cover uncertain external outcomes and retries after lock expiry. Independent passkey/recovery-flow staging validation, central security alerting, full route-by-route tenant tests, provider-specific webhook event-ID/reconciliation validation and live backup restoration remain incomplete.
+The rate limiter still protects selected routes rather than every endpoint. The current implementation does not replace edge WAF/DDoS services, and proxy trust must match the actual hosting topology. Concurrent payment initialization now uses an atomic expiring application-level claim; a provider-supported idempotency key remains desirable to cover uncertain external outcomes and retries after lock expiry. Independent passkey/recovery-flow staging validation, central security alerting, full route-by-route tenant tests, provider-specific webhook event-ID validation and live backup restoration remain incomplete. A bounded, owner-only provider reconciliation endpoint is now implemented; its live ALATPay behavior still requires production verification.
 
 
 ### Rate-limit identifier protection
