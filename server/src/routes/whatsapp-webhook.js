@@ -1,6 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const DECIMAL_DIGITS = Object.freeze(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+const EVENT_RETENTION_DAYS = 30;
+const MAX_ENTRIES = 1000;
+const MAX_CHANGES_PER_ENTRY = 1000;
 
 function safeEqualText(left, right) {
   if (typeof left !== 'string' || typeof right !== 'string') return false;
@@ -9,9 +12,41 @@ function safeEqualText(left, right) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+function boundedString(value, maxLength = 4096) {
+  return typeof value === 'string' ? value.slice(0, maxLength) : '';
+}
+
+function messageContent(message) {
+  const type = boundedString(message?.type, 32) || 'unknown';
+  const content = { type };
+  if (type === 'text') content.text = boundedString(message?.text?.body);
+  if (type === 'button') content.button = {
+    text: boundedString(message?.button?.text, 1024),
+    payload: boundedString(message?.button?.payload, 1024)
+  };
+  if (type === 'interactive') {
+    const reply = message?.interactive?.button_reply || message?.interactive?.list_reply;
+    if (reply && typeof reply === 'object') content.interactiveReply = {
+      id: boundedString(reply.id, 512),
+      title: boundedString(reply.title, 1024)
+    };
+  }
+  if (['image', 'audio', 'video', 'document', 'sticker'].includes(type)) {
+    const media = message?.[type];
+    if (media && typeof media === 'object') content.media = {
+      id: boundedString(media.id, 256),
+      mimeType: boundedString(media.mime_type, 128),
+      sha256: boundedString(media.sha256, 128),
+      filename: boundedString(media.filename, 256)
+    };
+  }
+  return content;
+}
+
 export function createWhatsAppWebhookHandlers({
   verifyToken = process.env.META_WHATSAPP_VERIFY_TOKEN,
-  appSecret = process.env.META_APP_SECRET
+  appSecret = process.env.META_APP_SECRET,
+  db
 } = {}) {
   return {
     verify(req, res) {
@@ -20,20 +55,15 @@ export function createWhatsAppWebhookHandlers({
       const challenge = req.query?.['hub.challenge'];
 
       if (!verifyToken) return res.status(503).type('text/plain').send('Webhook verification is not configured.');
-      // Meta sends hub.challenge as a decimal string. Reject markup and unexpected
-      // characters so request-controlled data cannot be reflected as active content.
       const validChallenge = typeof challenge === 'string' && /^[0-9]{1,512}$/.test(challenge);
       if (mode === 'subscribe' && safeEqualText(token, verifyToken) && validChallenge) {
-        // Rebuild the response exclusively from fixed digit literals. This preserves
-        // Meta's exact decimal challenge (including leading zeroes) without reflecting
-        // the request string into the HTTP response.
         const safeChallenge = Array.from(challenge, digit => DECIMAL_DIGITS[digit.charCodeAt(0) - 48]).join('');
         return res.status(200).type('text/plain').send(safeChallenge);
       }
       return res.status(403).type('text/plain').send('Forbidden');
     },
 
-    receive(req, res) {
+    async receive(req, res) {
       if (!appSecret) return res.status(503).json({ error: 'Webhook signature verification is not configured.' });
       const rawBody = req.rawBody;
       const signature = req.get('x-hub-signature-256');
@@ -42,7 +72,102 @@ export function createWhatsAppWebhookHandlers({
       }
       const expected = 'sha256=' + createHmac('sha256', appSecret).update(rawBody).digest('hex');
       if (!safeEqualText(signature.toLowerCase(), expected)) return res.status(401).json({ error: 'Invalid webhook signature.' });
-      return res.status(200).json({ received: true });
+
+      if (typeof db !== 'function') return res.status(503).json({ error: 'Webhook event storage is not configured.' });
+      const payload = req.body;
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload) || payload.object !== 'whatsapp_business_account' || !Array.isArray(payload.entry) || payload.entry.length > MAX_ENTRIES) {
+        return res.status(400).json({ error: 'Invalid WhatsApp webhook payload.' });
+      }
+
+      try {
+        const database = await db();
+        const events = database.collection('whatsapp_webhook_events');
+        const receivedAt = new Date();
+        const expiresAt = new Date(receivedAt.getTime() + EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+        let processed = 0;
+        let ignored = 0;
+
+        for (const entry of payload.entry) {
+          if (!entry || typeof entry !== 'object' || !Array.isArray(entry.changes)) {
+            ignored += 1;
+            continue;
+          }
+          if (entry.changes.length > MAX_CHANGES_PER_ENTRY) return res.status(400).json({ error: 'Too many changes in a WhatsApp webhook entry.' });
+
+          for (const change of entry.changes) {
+            if (!change || change.field !== 'messages' || !change.value || typeof change.value !== 'object') {
+              ignored += 1;
+              continue;
+            }
+            const value = change.value;
+            const phoneNumberId = boundedString(value.metadata?.phone_number_id, 128);
+            const messages = Array.isArray(value.messages) ? value.messages : [];
+            const statuses = Array.isArray(value.statuses) ? value.statuses : [];
+
+            for (const message of messages) {
+              const messageId = boundedString(message?.id, 256);
+              const sender = boundedString(message?.from, 64);
+              if (!messageId || !sender || !phoneNumberId) {
+                ignored += 1;
+                continue;
+              }
+              const eventKey = 'message:' + phoneNumberId + ':' + messageId;
+              const document = {
+                eventKey,
+                eventType: 'message',
+                phoneNumberId,
+                messageId,
+                sender,
+                timestamp: boundedString(message.timestamp, 32),
+                content: messageContent(message),
+                contextMessageId: boundedString(message?.context?.id, 256),
+                receivedAt,
+                expiresAt
+              };
+              await events.updateOne({ eventKey }, { $setOnInsert: document }, { upsert: true });
+              processed += 1;
+            }
+
+            for (const status of statuses) {
+              const messageId = boundedString(status?.id, 256);
+              const state = boundedString(status?.status, 32);
+              const recipient = boundedString(status?.recipient_id, 64);
+              const timestamp = boundedString(status?.timestamp, 32);
+              if (!messageId || !state || !phoneNumberId) {
+                ignored += 1;
+                continue;
+              }
+              const eventKey = ['status', phoneNumberId, messageId, state, timestamp].join(':');
+              const errors = Array.isArray(status.errors) ? status.errors.slice(0, 5).map(error => ({
+                code: boundedString(String(error?.code ?? ''), 32),
+                title: boundedString(error?.title, 256),
+                message: boundedString(error?.message, 512)
+              })) : [];
+              const document = {
+                eventKey,
+                eventType: 'status',
+                phoneNumberId,
+                messageId,
+                recipient,
+                status: state,
+                timestamp,
+                errors,
+                receivedAt,
+                expiresAt
+              };
+              await events.updateOne({ eventKey }, { $setOnInsert: document }, { upsert: true });
+              processed += 1;
+            }
+          }
+        }
+
+        return res.status(200).json({ received: true, processed, ignored });
+      } catch (error) {
+        // Return a retryable response when durable storage fails; never acknowledge data
+        // that has not been persisted. Do not log message bodies or webhook payloads.
+        console.error('WhatsApp webhook event persistence failed:', error?.message || error);
+        return res.status(500).json({ error: 'Unable to persist WhatsApp webhook events.' });
+      }
     }
   };
 }

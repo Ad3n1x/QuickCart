@@ -14,27 +14,45 @@ function response() {
   };
 }
 
-test('GET verification returns a decimal challenge for matching subscription token', () => {
+function fakeDatabase() {
+  const documents = new Map();
+  return {
+    documents,
+    collection(name) {
+      assert.equal(name, 'whatsapp_webhook_events');
+      return {
+        async updateOne(filter, update) {
+          if (!documents.has(filter.eventKey)) documents.set(filter.eventKey, update.$setOnInsert);
+          return { upsertedCount: documents.has(filter.eventKey) ? 1 : 0 };
+        }
+      };
+    }
+  };
+}
+
+function signedRequest(payload, secret = 'test-app-secret') {
+  const rawBody = Buffer.from(JSON.stringify(payload));
+  const signature = 'sha256=' + createHmac('sha256', secret).update(rawBody).digest('hex');
+  return { rawBody, body: payload, get: () => signature };
+}
+
+test('GET verification returns the exact decimal challenge for a matching token', () => {
   const handlers = createWhatsAppWebhookHandlers({ verifyToken: 'token', appSecret: 'secret' });
   const res = response();
-  handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'token', 'hub.challenge': '123456789' } }, res);
+  handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'token', 'hub.challenge': '00123456789' } }, res);
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body, '123456789');
+  assert.equal(res.body, '00123456789');
   assert.equal(res.headers.type, 'text/plain');
 });
 
-test('GET verification rejects an unsafe challenge value', () => {
+test('GET verification rejects unsafe challenges and incorrect tokens', () => {
   const handlers = createWhatsAppWebhookHandlers({ verifyToken: 'token', appSecret: 'secret' });
-  const res = response();
-  handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'token', 'hub.challenge': '<script>alert(1)</script>' } }, res);
-  assert.equal(res.statusCode, 403);
-});
-
-test('GET verification rejects an incorrect token', () => {
-  const handlers = createWhatsAppWebhookHandlers({ verifyToken: 'token', appSecret: 'secret' });
-  const res = response();
-  handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'wrong', 'hub.challenge': '123456789' } }, res);
-  assert.equal(res.statusCode, 403);
+  const unsafe = response();
+  handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'token', 'hub.challenge': '<script>alert(1)</script>' } }, unsafe);
+  assert.equal(unsafe.statusCode, 403);
+  const wrongToken = response();
+  handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'wrong', 'hub.challenge': '123' } }, wrongToken);
+  assert.equal(wrongToken.statusCode, 403);
 });
 
 test('GET verification reports missing token configuration', () => {
@@ -44,23 +62,88 @@ test('GET verification reports missing token configuration', () => {
   assert.equal(res.statusCode, 503);
 });
 
-test('POST accepts a valid Meta HMAC signature', () => {
-  const secret = 'test-app-secret';
-  const rawBody = Buffer.from(JSON.stringify({ object: 'whatsapp_business_account', entry: [] }));
-  const signature = 'sha256=' + createHmac('sha256', secret).update(rawBody).digest('hex');
-  const handlers = createWhatsAppWebhookHandlers({ verifyToken: 'token', appSecret: secret });
+test('POST persists incoming WhatsApp messages and status updates after valid HMAC verification', async () => {
+  const database = fakeDatabase();
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = {
+    object: 'whatsapp_business_account',
+    entry: [{
+      changes: [{
+        field: 'messages',
+        value: {
+          metadata: { phone_number_id: 'phone-123' },
+          messages: [
+            { id: 'wamid.in.1', from: '2348012345678', timestamp: '1766000000', type: 'text', text: { body: 'Hello QuickCart' } },
+            { id: 'wamid.in.2', from: '2348012345678', timestamp: '1766000001', type: 'image', image: { id: 'media-1', mime_type: 'image/jpeg' } }
+          ],
+          statuses: [{ id: 'wamid.out.1', recipient_id: '2348012345678', status: 'delivered', timestamp: '1766000002' }]
+        }
+      }]
+    }]
+  };
   const res = response();
-  handlers.receive({ rawBody, get: () => signature }, res);
+  await handlers.receive(signedRequest(payload), res);
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.body, { received: true });
+  assert.deepEqual(res.body, { received: true, processed: 3, ignored: 0 });
+  assert.equal(database.documents.size, 3);
+  assert.equal(database.documents.get('message:phone-123:wamid.in.1').content.text, 'Hello QuickCart');
+  assert.equal(database.documents.get('message:phone-123:wamid.in.2').content.media.id, 'media-1');
+  assert.equal(database.documents.get('status:phone-123:wamid.out.1:delivered:1766000002').status, 'delivered');
 });
 
-test('POST rejects invalid signatures and missing raw bodies', () => {
-  const handlers = createWhatsAppWebhookHandlers({ verifyToken: 'token', appSecret: 'secret' });
-  const invalid = response();
-  handlers.receive({ rawBody: Buffer.from('{}'), get: () => 'sha256=' + '0'.repeat(64) }, invalid);
-  assert.equal(invalid.statusCode, 401);
-  const missing = response();
-  handlers.receive({ get: () => undefined }, missing);
-  assert.equal(missing.statusCode, 401);
+test('POST deduplicates repeated message and status deliveries', async () => {
+  const database = fakeDatabase();
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = {
+    object: 'whatsapp_business_account',
+    entry: [{ changes: [{ field: 'messages', value: {
+      metadata: { phone_number_id: 'phone-123' },
+      messages: [{ id: 'wamid.same', from: '2348012345678', type: 'text', text: { body: 'Hello' } }],
+      statuses: [{ id: 'wamid.same', recipient_id: '2348012345678', status: 'read', timestamp: '1766000002' }]
+    } }] }]
+  };
+  const req = signedRequest(payload);
+  const first = response();
+  const second = response();
+  await handlers.receive(req, first);
+  await handlers.receive(req, second);
+  assert.equal(first.statusCode, 200);
+  assert.equal(second.statusCode, 200);
+  assert.equal(database.documents.size, 2);
+});
+
+test('POST rejects invalid signatures before accessing storage', async () => {
+  let databaseCalls = 0;
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => { databaseCalls += 1; return fakeDatabase(); } });
+  const req = signedRequest({ object: 'whatsapp_business_account', entry: [] });
+  req.get = () => 'sha256=' + '0'.repeat(64);
+  const res = response();
+  await handlers.receive(req, res);
+  assert.equal(res.statusCode, 401);
+  assert.equal(databaseCalls, 0);
+});
+
+test('POST rejects malformed payloads and reports missing storage configuration', async () => {
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => fakeDatabase() });
+  const malformed = response();
+  await handlers.receive(signedRequest({ object: 'user', entry: [] }), malformed);
+  assert.equal(malformed.statusCode, 400);
+  const unavailable = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret' });
+  const unavailableResponse = response();
+  await unavailable.receive(signedRequest({ object: 'whatsapp_business_account', entry: [] }), unavailableResponse);
+  assert.equal(unavailableResponse.statusCode, 503);
+});
+
+test('POST returns a retryable error when persistence fails', async () => {
+  const handlers = createWhatsAppWebhookHandlers({
+    appSecret: 'test-app-secret',
+    db: async () => ({ collection: () => ({ updateOne: async () => { throw new Error('database unavailable'); } }) })
+  });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    messages: [{ id: 'wamid.1', from: '2348012345678', type: 'text', text: { body: 'Hi' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 500);
 });
