@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createWhatsAppMessageSender } from '../../server/src/services/whatsapp.js';
+
+test('sends a WhatsApp text message through the Cloud API', async () => {
+  let request;
+  const send = createWhatsAppMessageSender({
+    accessToken: 'test-token',
+    phoneNumberId: 'phone-id',
+    graphVersion: 'v23.0',
+    fetchImpl: async (url, options) => {
+      request = { url, options };
+      return { ok: true, json: async () => ({ messages: [{ id: 'wamid.test' }] }) };
+    }
+  });
+  const result = await send({ to: '+234 703 345 5023', body: 'Hello from QuickCart' });
+  assert.equal(result.messageId, 'wamid.test');
+  assert.equal(result.recipient, '2347033455023');
+  assert.equal(request.url, 'https://graph.facebook.com/v23.0/phone-id/messages');
+  assert.equal(request.options.headers.Authorization, 'Bearer test-token');
+  assert.deepEqual(JSON.parse(request.options.body), {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: '2347033455023',
+    type: 'text',
+    text: { preview_url: false, body: 'Hello from QuickCart' }
+  });
+});
+
+test('rejects invalid recipients and missing credentials before making a request', async () => {
+  let calls = 0;
+  const send = createWhatsAppMessageSender({ accessToken: '', phoneNumberId: '', fetchImpl: async () => { calls += 1; } });
+  await assert.rejects(send({ to: 'not-a-number', body: 'Hello' }), { code: 'WHATSAPP_NOT_CONFIGURED' });
+  const configured = createWhatsAppMessageSender({ accessToken: 'token', phoneNumberId: 'id', fetchImpl: async () => { calls += 1; } });
+  await assert.rejects(configured({ to: 'not-a-number', body: 'Hello' }), { code: 'INVALID_WHATSAPP_RECIPIENT' });
+  assert.equal(calls, 0);
+});
+
+test('does not expose provider error details or accept empty messages', async () => {
+  const send = createWhatsAppMessageSender({
+    accessToken: 'token',
+    phoneNumberId: 'id',
+    fetchImpl: async () => ({ ok: false, status: 400, json: async () => ({ error: { code: 131030, message: 'private provider detail' } }) })
+  });
+  await assert.rejects(send({ to: '2347033455023', body: 'Hello' }), error => {
+    assert.equal(error.code, 'WHATSAPP_PROVIDER_ERROR');
+    assert.equal(error.message.includes('private provider detail'), false);
+    assert.equal(error.providerCode, '131030');
+    return true;
+  });
+  await assert.rejects(send({ to: '2347033455023', body: '  ' }), { code: 'INVALID_WHATSAPP_MESSAGE' });
+});
