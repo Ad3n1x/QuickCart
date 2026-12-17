@@ -44,8 +44,8 @@ function messageContent(message) {
 }
 
 export function createWhatsAppWebhookHandlers({
-  verifyToken = process.env.META_WHATSAPP_VERIFY_TOKEN,
-  appSecret = process.env.META_APP_SECRET,
+  verifyToken = process.env.META_WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN,
+  appSecret = process.env.META_APP_SECRET || process.env.WHATSAPP_APP_SECRET,
   db
 } = {}) {
   return {
