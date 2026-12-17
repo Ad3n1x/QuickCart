@@ -30,6 +30,11 @@ function fakeDatabase(customerRecords = []) {
             const customer = customerRecords.find(item => item.storeId === filter.storeId && item.phone === filter.phone);
             if (customer) Object.assign(customer, update.$set || {});
             return { modifiedCount: customer ? 1 : 0 };
+          },
+          async updateMany(filter, update) {
+            const matches = customerRecords.filter(item => filter.phone.$in.includes(item.phone));
+            for (const customer of matches) Object.assign(customer, update.$set || {});
+            return { modifiedCount: matches.length };
           }
         };
       }
