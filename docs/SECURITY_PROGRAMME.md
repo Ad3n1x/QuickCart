@@ -219,3 +219,29 @@ The controls below are known, owned and compensated for rather than missing. Eac
 | R10 | Alerting is limited to workflow failures and the uptime monitor; there is no 24/7 on-call rotation. | A launch-stage product cannot staff a rotation. | The uptime probe runs on a schedule and opens a tracking issue on failure, closing it on recovery; reconciliation surfaces silent payment drift. | Add an on-call rota and page a human once traffic justifies it. | 2027-03-01 |
 
 Accepted risk is re-reviewed at each date above, and any entry whose closing action is complete is deleted rather than kept as history. A new finding that is not in this table must be fixed or added here with an owner and a date before release.
+
+
+## MVP accepted risks — review by 17 March 2027
+
+These four constraints are consciously accepted for the MVP and must be revisited by the date above, or sooner after a security incident, major architecture change or material growth. This summary does not override the detailed risk register above; it makes the launch-specific decisions explicit.
+
+| Accepted risk | MVP boundary and compensating control | Revisit / exit condition |
+|---|---|---|
+| One shared runtime database identity across API components | API modules share one least-privilege runtime identity scoped to `quickcart`. The backup workflow is explicitly excluded and uses a separate read-only identity. No Atlas project-owner or database-administrator credential may enter application or deployment configuration. | Split runtime identities by service when trust boundaries, scale or operational volume justify it. Review by 17 March 2027. |
+| In-memory ceiling for public storefront reads (36 routes) | The bounded per-process ceiling is accepted for the MVP; adding a database round-trip to every hot public read is not justified. This is not an authorization boundary and does not replace endpoint-specific quotas. | Reassess on multi-instance scaling, uneven traffic, resource exhaustion or abuse that bypasses per-process limits. Review by 17 March 2027. |
+| Single owner administrator; no second break-glass approver | One owner remains the sole highest-privilege administrator. Passkey-only access, required authenticator user verification, recovery controls and admin audit events remain mandatory. | Add an independently controlled second approver before expanding staff administration or materially increasing payment volume. Review by 17 March 2027. |
+| No WAF or dedicated bot-management service | The MVP relies on application rate limits, platform controls, monitoring and provider-side protections. These are not equivalent to a WAF and leave residual exposure to distributed automation and volumetric abuse. | Reassess before major public traffic campaigns, sustained abuse or material growth in checkout volume. Review by 17 March 2027. |
+
+Acceptance is time-bounded and does not waive privacy, payment-provider, legal or platform requirements. Record the reviewer, evidence and changed decision at the next review.
+
+## Operator-owned production gates
+
+Repository tests cannot prove these provider-side controls. Keep them open until evidence is recorded:
+
+1. **Atlas identities:** create a runtime user with only `readWrite` on `quickcart`, a separate backup user with only `read` on `quickcart`, and no database-admin/project-owner credential in Render, Vercel, GitHub Actions or application configuration. Configure the backup workflow secret as `MONGODB_BACKUP_URI`.
+2. **Atlas network access:** allow the verified Render API outbound IPs. Vercel frontend serverless egress is not a direct MongoDB client and should not be allowlisted. The GitHub-hosted backup runner also has changing egress; use a trusted static-egress runner or move backups to an approved Render Cron Job rather than broadening Atlas access to the world.
+3. **Restore drill:** execute `docs/BACKUP_AND_RESTORE.md` against `quickcart_restore_test`, record counts and elapsed recovery time, and revoke the temporary restore identity. A `mongorestore --dryRun` is archive validation, not a completed restore.
+4. **Production WebAuthn:** `ADMIN_WEBAUTHN_RP_ID` must be the canonical production hostname only; `ADMIN_WEBAUTHN_ORIGIN` must be the exact HTTPS origin. Complete a real production passkey ceremony and confirm authenticator user verification satisfies the configured policy.
+5. **Secret rotation:** rotate `JWT_SECRET`, `ADMIN_JWT_SECRET`, `RATE_LIMIT_HASH_SECRET` (random and at least 32 characters) and `ALATPAY_WEBHOOK_SECRET` at their issuing/configuration points. Update all environments as a coordinated rollout and confirm old values are rejected. Never place values in source control, issues or chat.
+6. **Brevo sender DNS:** publish and verify the exact SPF and DKIM records Brevo supplies; publish an aligned DMARC policy; test verification mail at multiple mailbox providers and inspect authentication results and spam placement.
+7. **DAST:** the 17 December ZAP baseline is triaged in `docs/DAST_TRIAGE_2026-12-17.md`. Re-run after deployment and verify the live headers. Do not call DAST a pass until injection, transport and disclosure findings are closed or explicitly accepted.
