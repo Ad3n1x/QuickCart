@@ -108,3 +108,16 @@ Rate-limit bucket identifiers use HMAC-SHA-256 with a server-side secret. Config
 ## Payment reconciliation
 
 An owner can request a bounded reconciliation sweep with `POST /api/admin/payments/reconcile`. The endpoint accepts an optional integer `limit` from 1 to 100 (default 50), obtains each unsettled ALATPay transaction directly from the provider, and compares transaction identity, order reference, amount and NGN currency before attempting a conditional payment-state transition. It never trusts callback status, initializes payments, issues refunds or changes fulfilment status. Outcomes distinguish reconciled, already-settled, mismatch, deferred and provider-verification errors. Run it after a provider incident or as an approved operational check; investigate every mismatch and verification error rather than manually marking an order paid. A successful HTTP response is not proof that every order reconciled.
+
+
+## Scheduled payment reconciliation
+
+The recurring job entry point is `npm run payments:reconcile` (script: `scripts/reconcile-payments.mjs`). Configure it as a Render Cron Job for the QuickCart API environment:
+
+- **Command:** `npm run payments:reconcile`
+- **Schedule:** every 15 minutes (UTC).
+- **Environment:** the runtime `MONGODB_URI`, `ALATPAY_SECRET_KEY`, `ALATPAY_BUSINESS_ID`, optional `ALATPAY_BASE_URL`, and optional `PAYMENT_RECONCILIATION_BATCH_SIZE` (default 50, maximum 100).
+- **Database permissions:** use the least-privilege runtime account scoped to `quickcart`; no Atlas administrator or project-owner credential is required.
+- **Exit codes:** 0 means the batch completed without mismatches or provider-verification errors; 2 means one or more orders need operator review; 1 means the job could not run. Keep the Render job's run history and alert on non-zero exit codes.
+
+The job logs order IDs and reconciliation outcomes only; it does not log customer details or provider credentials. The owner-only API endpoint remains available for an approved manual sweep. Configure the Cron Job in Render after the branch is merged/deployed; a source commit alone does not create the hosted schedule.
