@@ -60,11 +60,13 @@ test("a request with no Origin header is not a browser cross-origin request", ()
 test("the frontend URL is normalised, so a trailing slash does not create a dead origin", () => {
   const trailing = createOriginPolicy({ frontendUrl: "https://example.com/" });
   assert.equal(trailing.isAllowedOrigin("https://example.com"), true);
-  assert.ok(trailing.allowedOrigins.includes("https://example.com"));
+  // Exact membership, not a substring check: an origin list should never be
+  // asserted with `includes`, which is how lookalike hosts slip through.
+  assert.deepEqual(trailing.allowedOrigins.filter(value => value === "https://example.com"), ["https://example.com"]);
 });
 
 test("extra origins are honoured and the list is exposed for review", () => {
   const extended = createOriginPolicy({ frontendUrl: "https://a.example", extraOrigins: ["https://b.example"] });
   assert.equal(extended.isAllowedOrigin("https://b.example"), true);
-  assert.ok(extended.allowedOrigins.includes("https://a.example"));
+  assert.deepEqual(extended.allowedOrigins.filter(value => value === "https://a.example"), ["https://a.example"]);
 });
