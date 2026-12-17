@@ -14,28 +14,57 @@ function response() {
   };
 }
 
-function fakeDatabase(customerRecords = []) {
+function fakeDatabase(customerRecords = [], orderRecords = []) {
   const documents = new Map();
+  const routeRecords = new Map();
   return {
     documents,
     customerRecords,
+    orderRecords,
+    routeRecords,
     collection(name) {
-      if (name === 'whatsapp_connections') return { async findOne() { return null; } };
       if (name === 'customers') {
         return {
           find(filter) {
             const matches = customerRecords.filter(customer => filter.phone.$in.includes(customer.phone));
             return { limit() { return this; }, async toArray() { return matches; } };
           },
+          async findOne(filter) {
+            return customerRecords.find(customer => customer.storeId === filter.storeId && filter.phone.$in.includes(customer.phone)) || null;
+          },
           async updateOne(filter, update) {
-            const customer = customerRecords.find(item => item.storeId === filter.storeId && item.phone === filter.phone);
-            if (customer) Object.assign(customer, update.$set || {});
+            let customer = customerRecords.find(item => item.storeId === filter.storeId && item.phone === filter.phone);
+            if (!customer && update.$setOnInsert) {
+              customer = { ...update.$setOnInsert };
+              customerRecords.push(customer);
+            } else if (customer) Object.assign(customer, update.$set || {});
             return { modifiedCount: customer ? 1 : 0 };
           },
           async updateMany(filter, update) {
             const matches = customerRecords.filter(item => filter.phone.$in.includes(item.phone));
             for (const customer of matches) Object.assign(customer, update.$set || {});
             return { modifiedCount: matches.length };
+          }
+        };
+      }
+      if (name === 'orders') {
+        return {
+          async findOne(filter) {
+            return orderRecords.find(order => order.id === filter.id && filter.customerPhone.$in.includes(order.customerPhone)) || null;
+          }
+        };
+      }
+      if (name === 'whatsapp_conversation_routes') {
+        return {
+          async findOne(filter) {
+            const route = routeRecords.get(filter.phoneNumberId + ':' + filter.sender);
+            return route && route.updatedAt >= filter.updatedAt.$gte ? route : null;
+          },
+          async updateOne(filter, update) {
+            const key = filter.phoneNumberId + ':' + filter.sender;
+            const current = routeRecords.get(key) || {};
+            routeRecords.set(key, { ...current, ...(update.$set || {}) });
+            return { modifiedCount: 1 };
           }
         };
       }
