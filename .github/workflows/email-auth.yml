@@ -6,11 +6,11 @@ name: QuickCart Email Authentication
 # DNS entries are the owner's, so drift is invisible until a receiver starts
 # rejecting mail — or a phish lands.
 #
-# Set the repository variable EMAIL_DOMAIN to the domain the sender actually uses
-# (Settings > Secrets and variables > Actions > Variables). A platform-hosted
-# domain such as *.vercel.app cannot be authenticated: the platform owns the zone.
-# In that case this workflow reports the decision instead of failing weekly on
-# something nobody can fix in DNS.
+# Set EMAIL_DOMAIN only when QuickCart sends from a custom domain the owner controls.
+# If it is absent, QuickCart explicitly accepts provider-managed sender authentication:
+# the mail provider authenticates its own sender domain, not a QuickCart-owned domain.
+# This is an accepted MVP limitation, not a DNS failure. Set EMAIL_DOMAIN later when
+# a custom sending domain is acquired; the workflow will then enforce SPF, DKIM and DMARC.
 
 on:
   schedule:
@@ -57,8 +57,8 @@ jobs:
           domain="${DOMAIN_INPUT:-${DOMAIN_VARIABLE:-}}"
           selector="${SELECTOR_INPUT:-brevo}"
           if [ -z "$domain" ]; then
-            echo "::warning::EMAIL_DOMAIN is not set, so there is no sender domain to authenticate."
-            echo "verdict=unconfigured" >> "$GITHUB_OUTPUT"
+            echo "::notice::No QuickCart-owned sending domain is configured. Provider-managed sender authentication is accepted for the MVP; set EMAIL_DOMAIN when a custom domain is acquired."
+            echo "verdict=provider-managed" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "Checking $domain with DKIM selector $selector"
@@ -80,33 +80,22 @@ jobs:
           echo "::error::SPF, DKIM or DMARC is missing or unenforced for the sender domain. The run summary lists the exact records to publish."
           exit 1
 
-      - name: Explain an unowned sender domain
-        if: steps.check.outputs.verdict == 'unowned'
+      - name: Explain provider-managed sender authentication
+        if: steps.check.outputs.verdict == 'provider-managed' || steps.check.outputs.verdict == 'unowned'
         run: |
-          echo "::warning::The sender domain is hosted by a platform, so its SPF, DKIM and DMARC records cannot be published. Mail is authenticated by that platform, not by QuickCart. Use a domain you own if branded mail matters."
+          echo "::notice::Provider-managed sender authentication is accepted for the MVP. QuickCart has no custom sending domain under owner control, so QuickCart-specific SPF, DKIM and DMARC cannot be published. Re-enable custom-domain checks by setting EMAIL_DOMAIN after acquiring a domain."
 
       - name: Open or update the tracking issue
-        if: steps.check.outputs.verdict != 'enforced'
+        if: steps.check.outputs.verdict == 'broken'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           VERDICT: ${{ steps.check.outputs.verdict }}
         run: |
           set -uo pipefail
-          case "$VERDICT" in
-            unconfigured)
-              title="Email authentication: no sender domain is configured"
-              detail="EMAIL_DOMAIN is not set, so nothing checks the mail QuickCart sends. Set the repository variable to the domain the sender uses."
-              label="email" ;;
-            unowned)
-              title="Email authentication: the sender domain is not one we control"
-              detail="Mail leaves as a platform or freemail domain, so its SPF, DKIM and DMARC records belong to that provider. That protects recipients from forgery of the provider, not of QuickCart. The fix is a product decision: send from a domain the owner controls, then set EMAIL_DOMAIN to it."
-              label="email" ;;
-            *)
-              title="Email authentication: SPF, DKIM or DMARC is missing or unenforced"
-              detail="A forged password reset is an account takeover. The run summary lists the exact records to publish in the sender domain's DNS zone."
-              label="email" ;;
-          esac
+          title="Email authentication: SPF, DKIM or DMARC is missing or unenforced"
+          detail="A forged password reset is an account takeover. The run summary lists the exact records to publish in the sender domain's DNS zone."
+          label="email"
           body="$detail
 
           Detected at $(date -u +%Y-%m-%dT%H:%M:%SZ) (verdict: $VERDICT).
@@ -119,8 +108,8 @@ jobs:
             gh issue create --repo "$REPO" --title "$title" --body "$body" --label "$label"
           fi
 
-      - name: Close the issue when the records are healthy
-        if: steps.check.outputs.verdict == 'enforced'
+      - name: Close the issue when provider-managed authentication is accepted or records are healthy
+        if: steps.check.outputs.verdict == 'enforced' || steps.check.outputs.verdict == 'provider-managed' || steps.check.outputs.verdict == 'unowned'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -128,7 +117,22 @@ jobs:
           set -uo pipefail
           existing=$(gh issue list --repo "$REPO" --label email --state open --limit 1 --json number --jq '.[0].number // ""')
           if [ -n "$existing" ]; then
-            gh issue close "$existing" --repo "$REPO" --comment "SPF, DKIM and DMARC now check out for the sender domain. Closing."
+            if [ "${{ steps.check.outputs.verdict }}" = "enforced" ]; then
+              gh issue close "$existing" --repo "$REPO" --comment "SPF, DKIM and DMARC now check out for the sender domain. Closing."
+            else
+              gh issue close "$existing" --repo "$REPO" --comment "Accepted MVP decision: QuickCart does not currently own a custom sending domain. Sender authentication remains provider-managed; this is not represented as QuickCart-domain SPF/DKIM/DMARC enforcement. Reopen this check when EMAIL_DOMAIN is configured for a domain the owner controls."
+            fi
           else
             echo "Mail authentication healthy, no open issue."
           fi
+
+
+      - name: Summarise provider-managed acceptance
+        if: steps.check.outputs.verdict == 'provider-managed' || steps.check.outputs.verdict == 'unowned'
+        run: |
+          {
+            echo "### Email authentication — provider-managed MVP mode"
+            echo ""
+            echo "No QuickCart-owned custom sending domain is configured. The email provider authenticates its sender domain; QuickCart-specific SPF, DKIM and DMARC are not claimed as enforced."
+            echo "Set the repository variable EMAIL_DOMAIN when a domain under owner control is acquired to enable strict DNS checks."
+          } >> "$GITHUB_STEP_SUMMARY"
