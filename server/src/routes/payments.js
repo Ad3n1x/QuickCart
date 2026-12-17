@@ -29,8 +29,10 @@ app.post('/api/payments/alatpay',routeGuard,auth,async(req,res)=>{
   if(String(order.status||'').toLowerCase()==='cancelled')return res.status(409).json({error:'Cancelled orders cannot be paid.'});
 
   const expiry=order.paymentExpiresAt?new Date(order.paymentExpiresAt).getTime():null;
+  if(order.paymentProvider==='alatpay'&&order.paymentStatus==='awaiting_transfer'&&!order.paymentBusinessId)
+   return res.status(409).json({error:'This transfer account predates seller-specific settlement. Do not pay it; wait for expiry and request fresh payment details from the seller.'});
   const existingPaymentIsActive=order.paymentProvider==='alatpay'&&order.paymentStatus==='awaiting_transfer'&&
-   Boolean(order.paymentTransactionId)&&(expiry===null||Number.isFinite(expiry)&&expiry>Date.now());
+   Boolean(order.paymentBusinessId)&&Boolean(order.paymentTransactionId)&&(expiry===null||Number.isFinite(expiry)&&expiry>Date.now());
   if(existingPaymentIsActive){
    return res.status(200).json({
     orderId:order.id,transactionId:order.paymentTransactionId,accountNumber:order.paymentAccountNumber||null,
@@ -105,8 +107,10 @@ app.post('/api/payments/alatpay/buyer',routeGuard,async(req,res)=>{
   if(!Number.isFinite(Number(order.total))||Number(order.total)<=0)
    return res.status(400).json({error:'This order total cannot be paid online.'});
   const expiry=order.paymentExpiresAt?new Date(order.paymentExpiresAt).getTime():null;
+  if(order.paymentProvider==='alatpay'&&order.paymentStatus==='awaiting_transfer'&&!order.paymentBusinessId)
+   return res.status(409).json({error:'These transfer details predate seller-specific settlement. Do not pay this account; wait for expiry and contact the seller for fresh details.'});
   const active=order.paymentProvider==='alatpay'&&order.paymentStatus==='awaiting_transfer'&&
-   Boolean(order.paymentTransactionId)&&Boolean(order.paymentAccountNumber)&&
+   Boolean(order.paymentBusinessId)&&Boolean(order.paymentTransactionId)&&Boolean(order.paymentAccountNumber)&&
    (expiry===null||Number.isFinite(expiry)&&expiry>Date.now());
   if(active)return res.json({orderId:order.id,transactionId:order.paymentTransactionId,
    accountNumber:order.paymentAccountNumber,bankName:order.paymentBankName||null,bankCode:order.paymentBankCode||null,
