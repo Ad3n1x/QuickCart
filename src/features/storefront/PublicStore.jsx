@@ -384,7 +384,9 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
          receiptData.receiptNo?"Receipt/reference: "+receiptData.receiptNo:""
        ].filter(Boolean):[];
      const text=[
-       "🛍️ NEW ORDER — "+s.storeName,"",
+       "🛍️ NEW ORDER — "+s.storeName,
+       "Order ID: "+order.orderId,
+       "",
        "Customer: "+customerForm.name,
        "Phone: "+customerForm.phone,
        "Email: "+emailOf(customer?.email),
@@ -395,7 +397,6 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
        ...items.map(x=>x.quantity+"x "+x.name+" — "+fmt(x.price*x.quantity)),
        "",
        "TOTAL: "+fmt(Number(order.total??total)),
-       "Order ID: "+order.orderId,
        ...receiptLines
      ].join("\n");
      const encodedText=encodeURIComponent(text);
@@ -541,7 +542,6 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
       <CustomerReceiptScanner value={receiptData} onChange={setReceiptData}/>
       <div className="checkout-total"><span>Total</span><strong>{fmt(total)}</strong></div>
       <button className="primary-button big full" disabled={!ready||busy} onClick={checkout}>{busy?"Creating order…":"Continue on WhatsApp"} <MessageCircle size={18}/></button>
-      {!s.vendorPhone&&<p className="form-error">QuickCart shared WhatsApp is temporarily unavailable.</p>}
     </>
    </section>)}
    {whatsAppFallback&&<section className="panel public-checkout" aria-live="polite"><div className="checkout-heading"><span className="eyebrow">WHATSAPP CHECKOUT</span><h2>Having trouble opening WhatsApp?</h2><p className="muted">Your order is already saved. You can still send it manually using the shared QuickCart number and the ready-made message below.</p></div><div className="form-note"><strong>QuickCart WhatsApp number</strong><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:8}}><code>{whatsAppFallback.phone}</code><button className="ghost-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.phone);setMsg("Store WhatsApp number copied.")}catch{setMsg("Copy is unavailable in this browser. Select the number and copy it manually.")}}}><Copy size={15}/> Copy number</button></div></div><div className="form-note"><strong>Order message</strong><textarea readOnly rows={9} value={whatsAppFallback.text} style={{width:"100%",marginTop:8}}/><button className="primary-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.text);setMsg("Order message copied. Paste it into the store WhatsApp chat.")}catch{setMsg("Copy is unavailable in this browser. Select the message and copy it manually.")}}}><Copy size={15}/> Copy order message</button></div><div className="checkout-actions"><a className="primary-button" href={whatsAppFallback.url} target="_blank" rel="noreferrer">Open WhatsApp again <MessageCircle size={16}/></a><p className="muted">If the app does not open: open WhatsApp yourself, start a chat with the QuickCart number above, paste the copied message, and send it. Copying does not mark the order as sent.</p></div></section>}
