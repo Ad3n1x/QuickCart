@@ -232,7 +232,7 @@ These four constraints are consciously accepted for the MVP and must be revisite
 | Single owner administrator; no second break-glass approver | One owner remains the sole highest-privilege administrator. Passkey-only access, required authenticator user verification, recovery controls and admin audit events remain mandatory. | Add an independently controlled second approver before expanding staff administration or materially increasing payment volume. Review by 17 March 2027. |
 | No WAF or dedicated bot-management service | The MVP relies on application rate limits, platform controls, monitoring and provider-side protections. These are not equivalent to a WAF and leave residual exposure to distributed automation and volumetric abuse. | Reassess before major public traffic campaigns, sustained abuse or material growth in checkout volume. Review by 17 March 2027. |
 
-Acceptance is time-bounded and does not waive privacy, payment-provider, legal or platform requirements. Record the reviewer, evidence and changed decision at the next review.
+See `docs/LEAST_PRIVILEGE_STANDARD.md` for the database role mapping and network-access standard. Acceptance is time-bounded and does not waive privacy, payment-provider, legal or platform requirements. Record the reviewer, evidence and changed decision at the next review.
 
 ## Operator-owned production gates
 
