@@ -101,8 +101,6 @@ export function createWhatsAppWebhookHandlers({
             }
             const value = change.value;
             const phoneNumberId = boundedString(value.metadata?.phone_number_id, 128);
-            const connectedNumber = phoneNumberId ? await database.collection('whatsapp_connections').findOne({ phoneNumberId, status: 'connected' }, { projection: { storeId: 1 } }) : null;
-            const legacyDefaultStoreId = phoneNumberId && phoneNumberId === process.env.WHATSAPP_PHONE_NUMBER_ID ? process.env.WHATSAPP_DEFAULT_STORE_ID : '';
             const messages = Array.isArray(value.messages) ? value.messages : [];
             const statuses = Array.isArray(value.statuses) ? value.statuses : [];
 
@@ -114,32 +112,48 @@ export function createWhatsAppWebhookHandlers({
                 continue;
               }
               const eventKey = 'message:' + phoneNumberId + ':' + messageId;
-              // Route a shared-platform-number conversation only when the sender maps
-              // unambiguously to one store. Ambiguous phone matches stay unassigned rather
-              // than exposing a customer's conversation to multiple sellers.
               const phoneVariants = [sender, '+' + sender];
               if (sender.startsWith('234') && sender.length >= 13) phoneVariants.push('0' + sender.slice(3));
-              const matchingCustomers = await database.collection('customers')
+              const customers = database.collection('customers');
+              const matchingCustomers = await customers
                 .find({ phone: { $in: phoneVariants } }, { projection: { storeId: 1, name: 1, phone: 1 } })
                 .limit(21).toArray();
-              const contextMessageId = boundedString(message?.context?.id, 256);
-              const repliedToOutbound = contextMessageId ? await events.findOne(
-                { eventType: 'outbound', phoneNumberId, messageId: contextMessageId, recipient: sender },
+
+              // Storefront checkout includes the order ID in its prefilled WhatsApp
+              // message. Match both that order and the sender's verified phone before
+              // assigning the shared-number conversation to a seller.
+              const inboundBody = message?.type === 'text' ? boundedString(message?.text?.body, 4096) : '';
+              const orderIdMatch = inboundBody.match(/\\bOrder ID:\\s*([a-z0-9-]{8,80})/i);
+              const matchedOrder = orderIdMatch
+                ? await database.collection('orders').findOne({ id: orderIdMatch[1], customerPhone: { $in: phoneVariants } }, { projection: { id: 1, storeId: 1, customerName: 1, customerPhone: 1 } })
+                : null;
+              const routes = database.collection('whatsapp_conversation_routes');
+              const existingRoute = await routes.findOne(
+                { phoneNumberId, sender, updatedAt: { $gte: new Date(receivedAt.getTime() - 30 * 24 * 60 * 60 * 1000) } },
                 { projection: { storeId: 1 } }
-              ) : null;
+              );
               const matchingStores = [...new Set(matchingCustomers.map(customer => String(customer.storeId || '')).filter(Boolean))];
-              const matchedStoreId = connectedNumber?.storeId
-                ? String(connectedNumber.storeId)
-                : legacyDefaultStoreId
-                  ? String(legacyDefaultStoreId)
-                : repliedToOutbound?.storeId
-                  ? String(repliedToOutbound.storeId)
+              const matchedStoreId = matchedOrder?.storeId
+                ? String(matchedOrder.storeId)
+                : existingRoute?.storeId
+                  ? String(existingRoute.storeId)
                   : matchingCustomers.length <= 20 && matchingStores.length === 1 ? matchingStores[0] : null;
-              let matchedCustomer = matchedStoreId ? (matchingCustomers.find(customer => String(customer.storeId) === matchedStoreId) || await database.collection('customers').findOne({ storeId: matchedStoreId, phone: { $in: phoneVariants } }, { projection: { storeId: 1, name: 1, phone: 1 } })) : null;
-              if (matchedStoreId && !matchedCustomer && (connectedNumber?.storeId || legacyDefaultStoreId)) {
-                const customerRecord = { storeId: matchedStoreId, phone: sender, name: 'WhatsApp customer', whatsappOptIn: false, createdAt: receivedAt, updatedAt: receivedAt };
-                await database.collection('customers').updateOne({ storeId: matchedStoreId, phone: sender }, { $setOnInsert: customerRecord }, { upsert: true });
-                matchedCustomer = customerRecord;
+              let matchedCustomer = matchedStoreId
+                ? (matchingCustomers.find(customer => String(customer.storeId) === matchedStoreId)
+                  || await customers.findOne({ storeId: matchedStoreId, phone: { $in: phoneVariants } }, { projection: { storeId: 1, name: 1, phone: 1 } }))
+                : null;
+
+              if (matchedStoreId) {
+                await routes.updateOne(
+                  { phoneNumberId, sender },
+                  { $set: { phoneNumberId, sender, storeId: matchedStoreId, ...(matchedOrder?.id ? { lastOrderId: matchedOrder.id } : {}), updatedAt: receivedAt } },
+                  { upsert: true }
+                );
+                if (!matchedCustomer) {
+                  const customerRecord = { storeId: matchedStoreId, phone: sender, name: boundedString(matchedOrder?.customerName, 160) || 'WhatsApp customer', whatsappOptIn: false, createdAt: receivedAt, updatedAt: receivedAt };
+                  await customers.updateOne({ storeId: matchedStoreId, phone: sender }, { $setOnInsert: customerRecord }, { upsert: true });
+                  matchedCustomer = customerRecord;
+                }
               }
               const inboundText = message?.type === 'text' ? boundedString(message?.text?.body, 128).trim().toUpperCase() : '';
               if (['STOP', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'].includes(inboundText)) {
