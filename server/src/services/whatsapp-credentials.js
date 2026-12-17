@@ -26,8 +26,8 @@ export function decryptWhatsAppCredential(record, keyValue) {
 }
 
 export function normalizeWhatsAppConnectionPhone(value) {
-  let digits = String(value || '').replace(/\\D/g, '');
+  let digits = String(value || '').replace(/\D/g, '');
   if (digits.startsWith('00')) digits = digits.slice(2);
-  if (/^0\\d{10}$/.test(digits)) digits = '234' + digits.slice(1);
-  return /^\\d{8,15}$/.test(digits) && !digits.startsWith('0') ? digits : '';
+  if (/^0\d{10}$/.test(digits)) digits = '234' + digits.slice(1);
+  return /^\d{8,15}$/.test(digits) && !digits.startsWith('0') ? digits : '';
 }
