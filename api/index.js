@@ -161,8 +161,8 @@ app.post('/api/whatsapp/messages', auth, async (req, res) => {
       sender: phone,
       receivedAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) }
     }, { projection: { _id: 1 } });
-    if (customer.whatsappOptIn !== true && !recentInbound) {
-      return res.status(403).json({ error: 'Customer consent is required unless they messaged your WhatsApp account within the last 24 hours.', code: 'WHATSAPP_CONSENT_OR_SERVICE_WINDOW_REQUIRED' });
+    if (!recentInbound) {
+      return res.status(403).json({ error: 'Free-form replies are only available within 24 hours of the customer\'s latest message. Use an approved WhatsApp template outside that window.', code: 'WHATSAPP_SERVICE_WINDOW_CLOSED' });
     }
 
     const result = await sendWhatsAppText({ to: customer.phone, body: message });
