@@ -13,6 +13,7 @@ export default function AdminDashboard({onSignOut}) {
  const [developerTokens,setDeveloperTokens]=useState([]),[newDeveloperToken,setNewDeveloperToken]=useState(""),[developerBusy,setDeveloperBusy]=useState(false),[developerError,setDeveloperError]=useState(""),[copyStatus,setCopyStatus]=useState(""),[audit,setAudit]=useState(null),[auditBusy,setAuditBusy]=useState(false),[qaRuns,setQaRuns]=useState([]),[qaBusy,setQaBusy]=useState(false);
  const [staff,setStaff]=useState([]),[invitations,setInvitations]=useState([]),[staffEmail,setStaffEmail]=useState(""),[staffName,setStaffName]=useState(""),[staffRole,setStaffRole]=useState("support_agent"),[staffBusy,setStaffBusy]=useState(false),[staffError,setStaffError]=useState("");
  const [admin,setAdmin]=useState(null);
+ const [reconciliation,setReconciliation]=useState(null),[reconBusy,setReconBusy]=useState(false),[reconError,setReconError]=useState("");
  const [refunds,setRefunds]=useState([]),[refundOrderId,setRefundOrderId]=useState(""),[refundAmount,setRefundAmount]=useState(""),[refundReference,setRefundReference]=useState(""),[refundReason,setRefundReason]=useState(""),[refundNote,setRefundNote]=useState(""),[refundBusy,setRefundBusy]=useState(false),[refundError,setRefundError]=useState(""),[refundResult,setRefundResult]=useState(null);
  const [cases,setCases]=useState([]),[caseScope,setCaseScope]=useState("assigned"),[canReplyCases,setCanReplyCases]=useState(false),[casesLoading,setCasesLoading]=useState(false),[casesError,setCasesError]=useState("");
  const [activeCase,setActiveCase]=useState(null),[caseContext,setCaseContext]=useState({}),[caseReply,setCaseReply]=useState(""),[caseStatus,setCaseStatus]=useState(""),[caseBusy,setCaseBusy]=useState(false);
@@ -35,6 +36,8 @@ export default function AdminDashboard({onSignOut}) {
  const canCreateCases=hasPermission("support:cases:reply");
  const canManageStaff=hasPermission("admin:staff:manage");
  const canManageRefunds=hasPermission("refunds:manage");
+ const canReconcilePayments=hasPermission("payments:reconcile");
+ const runReconciliation=async()=>{setReconBusy(true);setReconError("");try{setReconciliation(await api("/api/admin/reconciliation/payments"))}catch(e){setReconError(e.message||"Unable to run reconciliation.")}finally{setReconBusy(false)}};
  const loadRefunds=async()=>{try{const result=await api("/api/admin/refunds");setRefunds(result.refunds||[])}catch(e){if(e.status!==403)setRefundError(e.message||"Unable to load refund records.")}};
  const recordRefund=async event=>{event.preventDefault();setRefundBusy(true);setRefundError("");setRefundResult(null);try{const result=await api("/api/admin/orders/"+encodeURIComponent(refundOrderId.trim())+"/refunds",{method:"POST",body:JSON.stringify({amount:Number(refundAmount),providerRefundReference:refundReference.trim(),reason:refundReason.trim(),note:refundNote.trim()||undefined})});setRefundResult(result);setRefundAmount("");setRefundReference("");setRefundReason("");setRefundNote("");await loadRefunds()}catch(e){setRefundError(e.message||"Unable to record the refund.")}finally{setRefundBusy(false)}};
  const loadCases=async()=>{setCasesLoading(true);setCasesError("");try{const result=await api("/api/admin/support/cases");setCases(result.cases||[]);setCaseScope(result.scope||"assigned");setCanReplyCases(Boolean(result.canReply))}catch(e){setCasesError(e.message||"Unable to load support cases.")}finally{setCasesLoading(false)}};
@@ -97,6 +100,20 @@ export default function AdminDashboard({onSignOut}) {
      {canReplyCases&&<form className="admin-case-reply" onSubmit={sendCaseReply}><textarea value={caseReply} onChange={e=>setCaseReply(e.target.value)} maxLength={2000} rows={3} required placeholder="Write a reply for the case record"/><div><select aria-label="Case status" value={caseStatus} onChange={e=>setCaseStatus(e.target.value)}><option value="open">Open</option><option value="pending">Pending</option><option value="resolved">Resolved</option></select><button className="admin-dev-primary" type="submit" disabled={caseBusy||!caseReply.trim()}><Send size={14}/>{caseBusy?"Sending…":"Send reply"}</button></div></form>}
     </>:<p className="admin-empty">Select a case to see its messages, linked buyer and orders.</p>}</div>
    </div>
+  </section>}
+
+  {canReconcilePayments&&<section className="admin-panel admin-reconcile-panel">
+   <div className="admin-panel-heading"><div><span className="admin-eyebrow">PAYMENT INTEGRITY</span><h2><Activity size={18}/> Reconciliation</h2></div><span className="admin-secure-label"><i/> Read only</span></div>
+   <p className="admin-access-help">Compares the payments the provider has verified against order state. Read-only and safe to run any time. A critical finding means an order claims to be paid with no verified receipt behind it.</p>
+   <div className="admin-dev-actions"><button className="admin-dev-secondary" onClick={runReconciliation} disabled={reconBusy}><RefreshCw size={15}/>{reconBusy?"Checking…":"Run reconciliation"}</button></div>
+   {reconError&&<p className="admin-auth-error" role="alert">{reconError}</p>}
+   {reconciliation&&<>
+    <div className={"admin-reconcile-summary "+(reconciliation.balanced?"is-balanced":"is-unbalanced")}>
+     <b>{reconciliation.balanced?"Records agree":"Attention required"}</b>
+     <p>{reconciliation.scanned.orders} orders and {reconciliation.scanned.receipts} verified receipts scanned over {reconciliation.windowDays} days · {reconciliation.totalFindings} finding{reconciliation.totalFindings===1?"":"s"}{reconciliation.truncated?" · window truncated":""}</p>
+    </div>
+    {reconciliation.findings.length>0&&<div className="admin-dev-token-list"><b>Findings</b>{reconciliation.findings.slice(0,12).map((finding,index)=><div className="admin-dev-token-row" key={finding.type+finding.orderId+index}><span><strong>{String(finding.type).replaceAll("_"," ")} · {finding.orderId}</strong><small>{finding.description} {finding.detail||""}</small></span><span className={"admin-reconcile-sev sev-"+finding.severity}>{finding.severity}</span></div>)}</div>}
+   </>}
   </section>}
 
   {canManageRefunds&&<section className="admin-panel admin-refund-panel">
