@@ -130,7 +130,9 @@ app.get('/api/whatsapp/conversations', auth, async (req, res) => {
       if (phone.startsWith('234') && phone.length >= 13) variants.push('0' + phone.slice(3));
       const customer = await database.collection('customers').findOne({ storeId: store.id, phone: { $in: variants } }, { projection: { name: 1, whatsappOptIn: 1 } });
       messages.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
-      conversations.push({ phone, name: customer?.name || 'WhatsApp customer', whatsappOptIn: customer?.whatsappOptIn === true, messages: messages.slice(-80), lastMessageAt: messages[messages.length - 1]?.timestamp || null });
+      const lastInbound = [...messages].reverse().find(message => message.direction === 'inbound');
+      const replyWindowOpen = Boolean(lastInbound && Date.now() - new Date(lastInbound.timestamp).getTime() < 24 * 60 * 60 * 1000);
+      conversations.push({ phone, name: customer?.name || 'WhatsApp customer', whatsappOptIn: customer?.whatsappOptIn === true, replyWindowOpen, templateAvailable: Boolean(process.env.WHATSAPP_SELLER_MESSAGE_TEMPLATE), messages: messages.slice(-80), lastMessageAt: messages[messages.length - 1]?.timestamp || null });
     }
     conversations.sort((a, b) => new Date(b.lastMessageAt || 0) - new Date(a.lastMessageAt || 0));
     return res.json({ conversations });
@@ -161,11 +163,16 @@ app.post('/api/whatsapp/messages', auth, async (req, res) => {
       sender: phone,
       receivedAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) }
     }, { projection: { _id: 1 } });
-    if (!recentInbound) {
-      return res.status(403).json({ error: 'Free-form replies are only available within 24 hours of the customer\'s latest message. Use an approved WhatsApp template outside that window.', code: 'WHATSAPP_SERVICE_WINDOW_CLOSED' });
+    let result;
+    let outboundType = 'text';
+    if (recentInbound) {
+      result = await sendWhatsAppText({ to: customer.phone, body: message });
+    } else if (customer.whatsappOptIn === true && process.env.WHATSAPP_SELLER_MESSAGE_TEMPLATE) {
+      result = await sendWhatsAppTemplate({ to: customer.phone, name: process.env.WHATSAPP_SELLER_MESSAGE_TEMPLATE, languageCode: process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'en_US', parameters: [message] });
+      outboundType = 'template';
+    } else {
+      return res.status(403).json({ error: 'The 24-hour reply window is closed. An opted-in customer and an approved seller-message template are required.', code: 'WHATSAPP_SERVICE_WINDOW_CLOSED' });
     }
-
-    const result = await sendWhatsAppText({ to: customer.phone, body: message });
     const sentAt = new Date();
     await database.collection('whatsapp_webhook_events').updateOne(
       { eventKey: 'outbound:' + result.messageId },
@@ -176,7 +183,7 @@ app.post('/api/whatsapp/messages', auth, async (req, res) => {
         messageId: result.messageId,
         recipient: result.recipient,
         storeId: store.id,
-        content: { type: 'text', text: message },
+        content: { type: outboundType, text: message, ...(outboundType === 'template' ? { templateName: process.env.WHATSAPP_SELLER_MESSAGE_TEMPLATE } : {}) },
         sentAt,
         deliveryStatus: 'sent',
         expiresAt: new Date(sentAt.getTime() + 30 * 24 * 60 * 60 * 1000)
