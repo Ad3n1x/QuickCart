@@ -8,7 +8,7 @@ actually works.
 
 `.github/workflows/backup.yml` runs every Monday at 02:17 UTC (and on demand):
 
-1. Fails immediately if the `MONGODB_URI` repository secret is missing, so a
+1. Fails immediately if the `$MONGODB_BACKUP_URI` repository secret is missing, so a
    silent no-op is impossible.
 2. Takes a logical dump with `mongodump --gzip --archive`.
 3. **Parses the archive with `mongorestore --dryRun` before uploading.** A
@@ -25,7 +25,7 @@ anyone with repository admin access. Set the secret.
 
 | Secret | Required | Purpose |
 | --- | --- | --- |
-| `MONGODB_URI` | yes | Connection string for the production database |
+| `MONGODB_BACKUP_URI` | yes | Connection string for a dedicated read-only Atlas backup user scoped to the `quickcart` database |
 | `BACKUP_PASSPHRASE` | strongly recommended | Encrypts the artifact at rest |
 
 Both live under **Settings → Secrets and variables → Actions**. Use a database
