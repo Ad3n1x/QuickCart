@@ -12,7 +12,6 @@ Set these on the QuickCart API service:
 - `META_APP_SECRET` or `WHATSAPP_APP_SECRET` — Meta app secret used for webhook HMAC validation.
 - `META_WHATSAPP_VERIFY_TOKEN` or `WHATSAPP_VERIFY_TOKEN` — the same private verification string entered in Meta's webhook setup.
 - `WHATSAPP_ORDER_UPDATE_TEMPLATE` — optional but required for automatic order notifications outside the customer-service window.
-- `WHATSAPP_SELLER_MESSAGE_TEMPLATE` — optional approved template with one body placeholder (`{{1}}`) for seller inbox messages outside the customer-service window.
 - `WHATSAPP_TEMPLATE_LANGUAGE` — optional; defaults to `en_US`.
 - `WHATSAPP_GRAPH_API_VERSION` — optional; defaults to `v23.0`.
 
@@ -41,8 +40,6 @@ Suggested body:
 
 Set the approved template's exact name in Render as `WHATSAPP_ORDER_UPDATE_TEMPLATE`. Set its language code in `WHATSAPP_TEMPLATE_LANGUAGE` if it is not `en_US`.
 
-For seller inbox replies outside the 24-hour window, create a separate approved Utility template with one body placeholder (`{{1}}`), for example: `A message from your QuickCart seller: {{1}}`. Set its exact approved name as `WHATSAPP_SELLER_MESSAGE_TEMPLATE`. QuickCart requires the customer to have opted in before using this template.
-
 QuickCart sends automated order-created and order-status messages only when the customer has explicitly opted in. A customer can send `STOP`, `UNSUBSCRIBE`, `CANCEL`, `END` or `QUIT` to opt out. `START` records a new opt-in.
 
 ## Seller inbox
@@ -50,8 +47,8 @@ QuickCart sends automated order-created and order-status messages only when the 
 After deployment, sellers can open **Workspace → WhatsApp Inbox** or visit `/app/whatsapp`.
 
 - Incoming messages are shown only when the sender's phone maps unambiguously to one store's customer record. If a phone belongs to multiple stores, the shared-number conversation is deliberately left unassigned to prevent cross-store disclosure.
-- Free-form seller replies are allowed when the customer has messaged the connected number within the previous 24 hours, or where the customer has recorded WhatsApp consent.
-- Outside the 24-hour customer-service window, use an approved template. The order-notification template is used for automatic status updates.
+- Free-form seller replies are allowed only when the customer has messaged the connected number within the previous 24 hours.
+- Outside the 24-hour customer-service window, only the approved order-notification template is used, and only for customers who explicitly opted in.
 
 ## Test and operational checks
 
