@@ -7,7 +7,7 @@ name: QuickCart Database Backup
 # every customer record.
 #
 # Required repository secret: MONGODB_URI
-# Optional repository secret: BACKUP_PASSPHRASE (strongly recommended)
+# Required repository secret: BACKUP_PASSPHRASE (all backup artifacts are encrypted)
 
 on:
   schedule:
@@ -39,7 +39,11 @@ jobs:
             echo "::error::MONGODB_URI is not configured. No backup was taken. Add it under Settings > Secrets and variables > Actions."
             exit 1
           fi
-          echo "MONGODB_URI is configured."
+          if [ -z "${BACKUP_PASSPHRASE:-}" ]; then
+            echo "::error::BACKUP_PASSPHRASE is not configured. Refusing to upload an unencrypted customer database backup."
+            exit 1
+          fi
+          echo "Backup connection and encryption passphrase are configured."
 
       - name: Install MongoDB database tools
         run: |
@@ -70,23 +74,17 @@ jobs:
           mongorestore --archive="$archive" --gzip --dryRun --nsInclude='*'
           echo "Archive parsed successfully."
 
-      - name: Encrypt the archive when a passphrase is configured
+      - name: Encrypt the archive
         env:
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
           archive="/tmp/quickcart-${STAMP}.gz"
-          if [ -n "${BACKUP_PASSPHRASE:-}" ]; then
-            openssl enc -aes-256-cbc -pbkdf2 -salt \
-              -in "$archive" -out "${archive}.enc" -pass env:BACKUP_PASSPHRASE
-            rm -f "$archive"
-            sha256sum "${archive}.enc" | tee "${archive}.enc.sha256"
-            echo "BACKUP_FILE=${archive}.enc" >> "$GITHUB_ENV"
-          else
-            sha256sum "$archive" | tee "${archive}.sha256"
-            echo "::warning::BACKUP_PASSPHRASE is not set, so this artifact contains unencrypted customer data. Set the secret to encrypt future backups."
-            echo "BACKUP_FILE=${archive}" >> "$GITHUB_ENV"
-          fi
+          openssl enc -aes-256-cbc -pbkdf2 -salt \
+            -in "$archive" -out "${archive}.enc" -pass env:BACKUP_PASSPHRASE
+          rm -f "$archive"
+          sha256sum "${archive}.enc" | tee "${archive}.enc.sha256"
+          echo "BACKUP_FILE=${archive}.enc" >> "$GITHUB_ENV"
 
       - name: Upload the backup
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
