@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWhatsAppMessageSender } from '../../server/src/services/whatsapp.js';
+import { createWhatsAppMessageSender, normalizeWhatsAppPhone } from '../../server/src/services/whatsapp.js';
 
 test('sends a WhatsApp text message through the Cloud API', async () => {
   let request;
@@ -78,4 +78,11 @@ test('rejects invalid template names and parameters', async () => {
   const send = createWhatsAppMessageSender({ accessToken: 'token', phoneNumberId: 'id', fetchImpl: async () => { throw new Error('should not call'); } });
   await assert.rejects(send.sendTemplateMessage({ to: '2347033455023', name: 'Invalid Template!' }), { code: 'INVALID_WHATSAPP_TEMPLATE' });
   await assert.rejects(send.sendTemplateMessage({ to: '2347033455023', name: 'valid_name', parameters: [42] }), { code: 'INVALID_WHATSAPP_TEMPLATE_PARAMETERS' });
+});
+
+test('normalizes Nigerian local and international WhatsApp numbers', () => {
+  assert.equal(normalizeWhatsAppPhone('0703 345 5023'), '2347033455023');
+  assert.equal(normalizeWhatsAppPhone('+234 703 345 5023'), '2347033455023');
+  assert.equal(normalizeWhatsAppPhone('00234 703 345 5023'), '2347033455023');
+  assert.equal(normalizeWhatsAppPhone('0703'), '');
 });
