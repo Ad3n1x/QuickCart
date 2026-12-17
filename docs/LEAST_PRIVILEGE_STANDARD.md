@@ -123,3 +123,13 @@ Atlas project-owner and database-administrator credentials stay with human opera
 - The Vercel frontend does not connect directly to MongoDB. Vercel serverless egress is not inherently static, so do not allowlist a guessed Vercel range or use `0.0.0.0/0` to make database access work.
 - The current backup workflow runs on a GitHub-hosted runner, whose egress is also not a single fixed address. A strict Atlas allowlist therefore needs a trusted runner egress path for backups (for example, move the backup job to a Render Cron Job with the same verified static outbound IP, or use an approved static-egress runner). Do not silently broaden the Atlas allowlist for GitHub Actions.
 - Keep temporary operator access narrow and remove it after use. Re-test API health, backup connectivity and restore connectivity after every allowlist change.
+
+
+## Observed production configuration — 17 December 2026
+
+- Atlas currently has the `quickcart_app` database user with `readWrite` on `quickcart`, scoped to the `Cluster0` cluster. This is the intended runtime role.
+- Atlas also has a human operator account with the `atlasAdmin` role. That identity must remain human/operator-only and must never be used as the application's `MONGODB_URI`.
+- No dedicated QuickCart backup database user was present during the audit. Create it in Atlas and configure `MONGODB_BACKUP_URI` in GitHub Actions before the updated backup workflow runs.
+- The Render environment-variable name inventory shows `MONGODB_URI` but no separate `MONGODB_ADMIN_URI`. Render does not reveal secret values through the audit connector, so the actual username inside `MONGODB_URI` still needs owner verification: it must be `quickcart_app`, not the Atlas administrator.
+- Atlas Network Access currently contains `0.0.0.0/0` from automatic setup. QuickCart's Render API service is on the Free plan, which does not provide the static outbound IP needed for a narrow IP allowlist. Do not remove the current entry until a replacement connection path has been provisioned and tested; upgrading Render or arranging private connectivity is an owner-approved infrastructure decision, not an automatic code change.
+- The Vercel frontend is not a MongoDB client. The GitHub-hosted backup runner is a separate client with dynamic egress, so it also needs a trusted static-egress path if Atlas Network Access is narrowed.
