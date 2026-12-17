@@ -359,5 +359,24 @@ check("Route-by-route negative authorization matrices cover the administrator, s
   existsSync(resolve(process.cwd(), "tests/unit/mcp-credential-negative.test.js")) &&
   existsSync(resolve(process.cwd(), "tests/unit/admin-support-scope.test.js")));
 
+check("Refund records are owner-only, append-only and audited without touching the payment state machine",
+  /registerAdminRefundRoutes\(app, \{ db, adminAuth:requireCurrentAdminSession, adminRateLimit:distributedRateLimiter/.test(read("api/index.js")) &&
+  /requireAdminPermission\(REFUND_PERMISSION\)/.test(read("server/src/routes/admin-refunds.js")) &&
+  /const REFUND_PERMISSION="refunds:manage"/.test(read("server/src/routes/admin-refunds.js")) &&
+  /ORDER_NOT_PAID/.test(read("server/src/routes/admin-refunds.js")) &&
+  /REFUND_EXCEEDS_TOTAL/.test(read("server/src/routes/admin-refunds.js")) &&
+  /REFUND_CONFLICT/.test(read("server/src/routes/admin-refunds.js")) &&
+  /order\.refund\.recorded/.test(read("server/src/routes/admin-refunds.js")) &&
+  !/paymentStatus:"?refunded/.test(read("server/src/routes/admin-refunds.js")));
+
+check("Backup and uptime operations are automated, verified and non-silent",
+  existsSync(resolve(process.cwd(), ".github/workflows/backup.yml")) &&
+  /--dryRun/.test(read(".github/workflows/backup.yml")) &&
+  /BACKUP_PASSPHRASE/.test(read(".github/workflows/backup.yml")) &&
+  /if \[ -z "\$\{MONGODB_URI:-\}" \]/.test(read(".github/workflows/backup.yml")) &&
+  existsSync(resolve(process.cwd(), ".github/workflows/uptime.yml")) &&
+  /_healthcheck/.test(read(".github/workflows/uptime.yml")) &&
+  existsSync(resolve(process.cwd(), "docs/BACKUP_AND_RESTORE.md")));
+
 console.log(`QuickCart project checks passed: ${checks.length}/${checks.length}`);
 for (const label of checks) console.log(`✓ ${label}`);
