@@ -1,5 +1,7 @@
 import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
+import { requireAdminPermission } from "../middleware/admin-permissions.js";
+import { reconcileAlatPayPayments } from "../services/payment-reconciliation.js";
 
 const routeGuard=rateLimit({windowMs:60000,limit:1200,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
 
@@ -14,7 +16,7 @@ export function verifyAlatPayWebhookSignature(rawBody, receivedSignature, secret
   timingSafeEqual(expectedSignature,suppliedSignature);
 }
 
-export function registerPaymentRoutes(app,{db,auth,uniquePaymentReference,createAlatPayVirtualAccount,verifyAlatPayTransaction,alatPayWebhookSecret,now,PLAN_CONFIG,planFor,planStoreLimit}) {
+export function registerPaymentRoutes(app,{db,auth,adminAuth,uniquePaymentReference,createAlatPayVirtualAccount,verifyAlatPayTransaction,alatPayWebhookSecret,now,PLAN_CONFIG,planFor,planStoreLimit}) {
 /* FREE LAUNCH: paid plan checkout is paused. Original ALATPay subscription route preserved below for later reactivation.
 app.post('/api/payments/alatpay/plan',auth,async(req,res)=>{try{const database=await db();const plan=String(req.body.plan||'Premium');const plans={Premium:4999,Business:9999};if(!plans[plan])return res.status(400).json({error:'Invalid plan.'});const user=await database.collection('users').findOne({id:req.user.sub});if(!user)return res.status(404).json({error:'User not found.'});const paymentReference=await uniquePaymentReference(database);const paymentId=randomUUID();const paymentContext={id:paymentId,storeName:'AD3N1X',customerName:user.name||'QuickCart Seller',customerEmail:user.email,customerPhone:String(req.body.phone||''),total:plans[plan]};const payment=await createAlatPayVirtualAccount(paymentContext,paymentReference);await database.collection('users').updateOne({id:req.user.sub},{$set:{pendingPlan:plan,pendingPlanPaymentReference:paymentReference,pendingPlanPaymentId:paymentId,pendingPlanPaymentTransactionId:payment.transactionId||payment.id||'',pendingPlanPaymentStatus:'awaiting_transfer',pendingPlanPaymentExpiresAt:payment.expiredAt||null,pendingPlanPaymentUpdatedAt:now()}});res.status(201).json({plan,paymentId,reference:paymentReference,transactionId:payment.transactionId||payment.id||null,accountNumber:payment.virtualBankAccountNumber||null,bankCode:payment.virtualBankCode||null,amount:payment.amount??plans[plan],currency:payment.currency||'NGN',expiresAt:payment.expiredAt||null,status:payment.status||'pending'});}catch(error){console.error(error);res.status(502).json({error:error.message||'Unable to initialize ALATPay plan payment.'});}});
 */
@@ -163,6 +165,23 @@ app.post('/api/payments/alatpay/callback',routeGuard,async(req,res)=>{try{
  }
  res.json({received:true,verified:true,stateTransitionApplied});
 }catch(error){console.error('ALATPay callback verification failed:',error?.message||error);res.status(502).json({received:false,error:'Unable to verify ALATPay transaction. Please retry.'});}});
+
+// Reconcile provider settlement against local order state. This is owner-only and
+// deliberately read/verify-first: it never initializes, refunds or fulfils an order.
+if (typeof adminAuth === "function") {
+ app.post('/api/admin/payments/reconcile',routeGuard,adminAuth,requireAdminPermission("payments:reconcile"),async(req,res)=>{
+  try {
+   const requestedLimit=Number(req.body?.limit);
+   const limit=Number.isInteger(requestedLimit)&&requestedLimit>=1&&requestedLimit<=100?requestedLimit:50;
+   const database=await db();
+   const report=await reconcileAlatPayPayments({database,verifyAlatPayTransaction,now,limit});
+   return res.json({ok:true,...report});
+  } catch(error) {
+   console.error("Payment reconciliation failed:",error?.name||"ReconciliationError");
+   return res.status(503).json({ok:false,error:"Payment reconciliation is temporarily unavailable."});
+  }
+ });
+}
 
 // Monetization and promotion APIs
 app.get('/api/plan',auth,async(req,res)=>{try{const database=await db(),user=await database.collection('users').findOne({id:req.user.sub});if(!user)return res.status(404).json({error:'User not found.'});res.json({plan:'Free',subscription:false,active:true,freeLaunch:true,expiresAt:null,price:0,storeLimit:null,features:PLAN_CONFIG.Free.features});}catch(error){res.status(500).json({error:'Unable to load plan.'});}});
