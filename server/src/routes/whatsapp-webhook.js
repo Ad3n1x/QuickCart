@@ -112,12 +112,25 @@ export function createWhatsAppWebhookHandlers({
                 continue;
               }
               const eventKey = 'message:' + phoneNumberId + ':' + messageId;
+              // Route a shared-platform-number conversation only when the sender maps
+              // unambiguously to one store. Ambiguous phone matches stay unassigned rather
+              // than exposing a customer's conversation to multiple sellers.
+              const phoneVariants = [sender, '+' + sender];
+              if (sender.startsWith('234') && sender.length >= 13) phoneVariants.push('0' + sender.slice(3));
+              const matchingCustomers = await database.collection('customers')
+                .find({ phone: { $in: phoneVariants } }, { projection: { storeId: 1, name: 1, phone: 1 } })
+                .limit(20).toArray();
+              const matchingStores = [...new Set(matchingCustomers.map(customer => String(customer.storeId || '')).filter(Boolean))];
+              const matchedStoreId = matchingStores.length === 1 ? matchingStores[0] : null;
+              const matchedCustomer = matchedStoreId ? matchingCustomers.find(customer => String(customer.storeId) === matchedStoreId) : null;
               const document = {
                 eventKey,
                 eventType: 'message',
                 phoneNumberId,
                 messageId,
                 sender,
+                ...(matchedStoreId ? { storeId: matchedStoreId } : {}),
+                ...(matchedCustomer?.name ? { customerName: boundedString(matchedCustomer.name, 160) } : {}),
                 timestamp: boundedString(message.timestamp, 32),
                 content: messageContent(message),
                 contextMessageId: boundedString(message?.context?.id, 256),
@@ -156,6 +169,10 @@ export function createWhatsAppWebhookHandlers({
                 expiresAt
               };
               await events.updateOne({ eventKey }, { $setOnInsert: document }, { upsert: true });
+              await events.updateMany(
+                { eventType: 'outbound', phoneNumberId, messageId },
+                { $set: { deliveryStatus: state, deliveryTimestamp: timestamp, deliveryErrors: errors, deliveryUpdatedAt: receivedAt } }
+              );
               processed += 1;
             }
           }
