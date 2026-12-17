@@ -94,3 +94,17 @@ test("buyer payment initialization rejects a provider amount mismatch", async ()
   assert.equal(h.order.paymentStatus, "pending");
   assert.equal(h.order.paymentProvider, undefined);
 });
+
+test("concurrent buyer requests cannot create duplicate virtual accounts", async () => {
+  const h = harness();
+  const handler = h.routes.get("POST /api/payments/alatpay/buyer");
+  const first = h.response(), second = h.response();
+  await Promise.all([
+    handler({ body: { orderId: "buyer-order-1", confirmationToken: token } }, first),
+    handler({ body: { orderId: "buyer-order-1", confirmationToken: token } }, second)
+  ]);
+  assert.equal([first.statusCode, second.statusCode].filter(code => code === 201).length, 1);
+  assert.equal([first.statusCode, second.statusCode].filter(code => code === 409).length, 1);
+  assert.equal(h.creates, 1);
+  assert.equal(h.order.paymentStatus, "awaiting_transfer");
+});
