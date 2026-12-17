@@ -1,4 +1,5 @@
 import express from 'express';
+import { createWhatsAppWebhookHandlers } from '../server/src/routes/whatsapp-webhook.js';
 import cors from 'cors';
 import { rateLimit } from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
@@ -32,6 +33,9 @@ import { getUserStore } from "../server/src/services/stores.js";
 import { describeWebAuthnConfig } from "../server/src/services/webauthn-config.js";
 
 const app = express();
+const whatsappWebhook = createWhatsAppWebhookHandlers();
+app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
+app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
 app.disable('x-powered-by');
 
 const frontendUrl = (process.env.FRONTEND_URL || 'https://quick-cart-ad3n1x.vercel.app').replace(/\/+$/, '');
@@ -52,7 +56,7 @@ app.use((req,res,next)=>{
 app.use((req,res,next)=>{if((req.path.startsWith('/api/') || (req.path==='/mcp' || req.path==='/buyer-mcp' || req.path==='/developer-mcp')) && process.env.NODE_ENV==='production' && req.headers['x-forwarded-proto']!=='https')return res.status(400).json({error:'HTTPS is required.',code:'HTTPS_REQUIRED'});next();});
 app.use(cors({ origin: (origin, callback) => { if (isAllowedOrigin(origin)) return callback(null, true); callback(new Error('Origin not allowed by CORS.')); } }));
 app.use(express.json({ limit: '8mb', verify: (req, _res, buffer) => {
-  if (req.path === '/api/payments/alatpay/callback') req.rawBody = Buffer.from(buffer);
+  if (req.path === '/api/payments/alatpay/callback' || req.path === '/api/webhooks/whatsapp') req.rawBody = Buffer.from(buffer);
 } }));
 
 const mongoUri = process.env.MONGODB_URI;
