@@ -124,11 +124,15 @@ export function createWhatsAppWebhookHandlers({
               const matchedStoreId = matchingStores.length === 1 ? matchingStores[0] : null;
               const matchedCustomer = matchedStoreId ? matchingCustomers.find(customer => String(customer.storeId) === matchedStoreId) : null;
               const inboundText = message?.type === 'text' ? boundedString(message?.text?.body, 128).trim().toUpperCase() : '';
-              if (matchedStoreId && matchedCustomer && ['STOP', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'].includes(inboundText)) {
-                await database.collection('customers').updateOne(
-                  { storeId: matchedStoreId, phone: matchedCustomer.phone },
-                  { $set: { whatsappOptIn: false, whatsappOptOutAt: receivedAt, whatsappConsentSource: 'whatsapp-keyword', updatedAt: receivedAt } }
-                );
+              if (['STOP', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'].includes(inboundText)) {
+                // A STOP to the shared platform number opts the sender out across every
+                // matching store record, including when their number appears in multiple stores.
+                for (const customer of matchingCustomers) {
+                  await database.collection('customers').updateOne(
+                    { storeId: customer.storeId, phone: customer.phone },
+                    { $set: { whatsappOptIn: false, whatsappOptOutAt: receivedAt, whatsappConsentSource: 'whatsapp-keyword', updatedAt: receivedAt } }
+                  );
+                }
               } else if (matchedStoreId && matchedCustomer && inboundText === 'START') {
                 await database.collection('customers').updateOne(
                   { storeId: matchedStoreId, phone: matchedCustomer.phone },
