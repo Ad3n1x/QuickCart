@@ -56,10 +56,6 @@ app.use(express.json({ limit: '8mb', verify: (req, _res, buffer) => {
   if (req.path === '/api/payments/alatpay/callback' || req.path === '/api/webhooks/whatsapp') req.rawBody = Buffer.from(buffer);
 } }));
 
-const whatsappWebhook = createWhatsAppWebhookHandlers();
-app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
-app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
-
 const mongoUri = process.env.MONGODB_URI;
 const jwtSecret = process.env.JWT_SECRET;
 const adminJwtSecret = process.env.ADMIN_JWT_SECRET;
@@ -94,6 +90,10 @@ app.use((req,res,next)=>req.path.startsWith("/api/admin/")?next():distributedRat
 const platformRouteLimit=(()=>{const configured=Number(process.env.API_GLOBAL_RATE_LIMIT);return Number.isInteger(configured)&&configured>=120?configured:1200;})();
 const platformRouteGuard=rateLimit({windowMs:60000,limit:platformRouteLimit,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
 app.use('/api',platformRouteGuard);
+
+const whatsappWebhook = createWhatsAppWebhookHandlers();
+app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
+app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
 
 // Public, immutable image delivery for product and storefront images stored in MongoDB GridFS.
 app.get('/api/media/:id', async (req,res) => {
