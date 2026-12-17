@@ -1,8 +1,10 @@
 const DEFAULT_GRAPH_VERSION = 'v23.0';
 
-function normalizePhone(value) {
-  const digits = String(value || '').replace(/\D/g, '');
-  return /^\d{8,15}$/.test(digits) ? digits : '';
+export function normalizeWhatsAppPhone(value) {
+  let digits = String(value || '').replace(/\D/g, '');
+  if (/^0\d{10}$/.test(digits)) digits = '234' + digits.slice(1);
+  else if (digits.startsWith('00')) digits = digits.slice(2);
+  return /^\d{8,15}$/.test(digits) && !digits.startsWith('0') ? digits : '';
 }
 
 function credentials({ accessToken, phoneNumberId, graphVersion, fetchImpl }) {
@@ -42,7 +44,7 @@ export function createWhatsAppMessageSender({
 } = {}) {
   const sendTextMessage = async ({ to, body }) => {
     const ready = credentials({ accessToken, phoneNumberId, graphVersion, fetchImpl });
-    const recipient = normalizePhone(to);
+    const recipient = normalizeWhatsAppPhone(to);
     const message = typeof body === 'string' ? body.trim() : '';
     if (!recipient) throw Object.assign(new Error('A valid international recipient number is required.'), { code: 'INVALID_WHATSAPP_RECIPIENT' });
     if (!message || message.length > 4096) {
@@ -56,7 +58,7 @@ export function createWhatsAppMessageSender({
     return { ...result, recipient };
   };
   sendTextMessage.sendTemplateMessage = async ({ to, name, languageCode = process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'en_US', parameters = [] }) => {
-    const recipient = normalizePhone(to);
+    const recipient = normalizeWhatsAppPhone(to);
     if (!recipient) throw Object.assign(new Error('A valid international recipient number is required.'), { code: 'INVALID_WHATSAPP_RECIPIENT' });
     if (typeof name !== 'string' || !/^[a-z0-9_]{1,512}$/.test(name)) throw Object.assign(new Error('A valid approved WhatsApp template name is required.'), { code: 'INVALID_WHATSAPP_TEMPLATE' });
     if (!Array.isArray(parameters) || parameters.length > 10 || parameters.some(value => typeof value !== 'string' || value.length > 1024)) throw Object.assign(new Error('Invalid WhatsApp template parameters.'), { code: 'INVALID_WHATSAPP_TEMPLATE_PARAMETERS' });
