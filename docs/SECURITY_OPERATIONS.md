@@ -94,6 +94,12 @@ Before closing an incident:
 The repository cannot prove provider-side configuration. An authorized operator must separately verify GitHub branch protection and secret scanning, Vercel/Render access and environment secrets, MongoDB least-privilege roles and network restrictions, provider backup settings, and a successful restore drill.
 
 
+### Global API ceiling
+
+Named rate-limit policies cover authentication, recovery, checkout, payment, administrator and MCP paths. Paths without a named policy are bounded by one coarse in-process ceiling of 1200 requests per minute per client address that runs ahead of every `/api` route. It is deliberately approval-free to tune: set `API_GLOBAL_RATE_LIMIT` to an integer of at least 120 to change it per deployment, for example when a shared egress address such as a mobile carrier NAT legitimately carries more traffic than the default permits.
+
+Because the ceiling is held in process memory, it is enforced per instance, not globally. It bounds unauthenticated work and abuse bursts; it is not a substitute for the MongoDB-backed distributed limits, which remain the authoritative quotas on the paths that carry them. If a deployment scales out behind a load balancer and the ceiling proves too loose or too tight in practice, the correct response is to add a named distributed policy for the offending path rather than to raise the global ceiling.
+
 ### Rate-limit identifier protection
 
 Rate-limit bucket identifiers use HMAC-SHA-256 with a server-side secret. Configure `RATE_LIMIT_HASH_SECRET` as a random secret of at least 32 characters in every API environment. If it is omitted, the application may use the existing `JWT_SECRET` or `ADMIN_JWT_SECRET` as a compatibility fallback; if no sufficiently long secret is available, protected rate-limited routes fail closed with HTTP 503. Do not reuse this secret outside the application or expose it in logs. The HMAC key should be rotated as a coordinated deployment because rotation resets the ability to address existing rate-limit buckets.

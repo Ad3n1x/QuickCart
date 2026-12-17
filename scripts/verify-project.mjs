@@ -332,6 +332,11 @@ check("Every route family that handles credentials or tenant data declares an ex
   ["server/src/routes/admin.js","server/src/routes/admin-support.js","server/src/routes/orders.js","server/src/routes/payments.js","server/src/mcp/quickcart-connect.js","server/src/mcp/quickcart-buyer-mcp.js","server/src/mcp/quickcart-developer-mcp.js"]
     .every(path => /import \{ rateLimit \} from "express-rate-limit"/.test(read(path)) && /windowMs:60000,limit:1200/.test(read(path))));
 
+check("The global API ceiling is bounded and tunable per deployment",
+  /process\.env\.API_GLOBAL_RATE_LIMIT/.test(read("api/index.js")) &&
+  /configured>=120\?configured:1200/.test(read("api/index.js")) &&
+  /app\.use\('\/api',platformRouteGuard\)/.test(read("api/index.js")));
+
 check("Support case access is case-scoped in the query, permission-gated and audited",
   /registerAdminSupportRoutes\(app, \{ db, adminAuth:requireCurrentAdminSession, adminRateLimit:distributedRateLimiter/.test(read("api/index.js")) &&
   /requireAdminPermission\("support:cases:read"\)/.test(read("server/src/routes/admin-support.js")) &&

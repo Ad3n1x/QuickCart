@@ -80,7 +80,10 @@ app.use((req,res,next)=>req.path.startsWith("/api/admin/")?next():distributedRat
 // Coarse in-memory ceiling in front of every API route. The MongoDB-backed limiter above and the
 // per-route administrator/MCP guards enforce the operational quotas; this guard also bounds
 // unauthenticated traffic that has no named policy and backs the static rate-limit analysis.
-const platformRouteGuard=rateLimit({windowMs:60000,limit:1200,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
+// Tunable per deployment: raise it when a shared egress address (for example a mobile
+// carrier NAT) legitimately carries more traffic than the default permits.
+const platformRouteLimit=(()=>{const configured=Number(process.env.API_GLOBAL_RATE_LIMIT);return Number.isInteger(configured)&&configured>=120?configured:1200;})();
+const platformRouteGuard=rateLimit({windowMs:60000,limit:platformRouteLimit,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
 app.use('/api',platformRouteGuard);
 
 // Public, immutable image delivery for product and storefront images stored in MongoDB GridFS.
