@@ -287,6 +287,21 @@ test('START restores WhatsApp consent for a uniquely matched store customer', as
   assert.equal(database.customerRecords[0].whatsappOptIn, true);
 });
 
+test('routes a shared-number order message to the store after verifying the sender phone', async () => {
+  const database = fakeDatabase([], [{ id: 'order-12345', storeId: 'store-2', customerPhone: '2348012345678', customerName: 'Buyer Two' }]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    messages: [{ id: 'wamid.order.route', from: '2348012345678', type: 'text', text: { body: 'New order from QuickCart\\nOrder ID: order-12345' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.documents.get('message:phone-123:wamid.order.route').storeId, 'store-2');
+  assert.equal(database.routeRecords.get('phone-123:2348012345678').storeId, 'store-2');
+  assert.equal(database.customerRecords[0].storeId, 'store-2');
+});
+
 test('routes a reply to the store of the original outbound WhatsApp message', async () => {
   const database = fakeDatabase([
     { storeId: 'store-1', phone: '2348012345678', name: 'Buyer One' },
