@@ -102,6 +102,7 @@ export function createWhatsAppWebhookHandlers({
             const value = change.value;
             const phoneNumberId = boundedString(value.metadata?.phone_number_id, 128);
             const connectedNumber = phoneNumberId ? await database.collection('whatsapp_connections').findOne({ phoneNumberId, status: 'connected' }, { projection: { storeId: 1 } }) : null;
+            const legacyDefaultStoreId = phoneNumberId && phoneNumberId === process.env.WHATSAPP_PHONE_NUMBER_ID ? process.env.WHATSAPP_DEFAULT_STORE_ID : '';
             const messages = Array.isArray(value.messages) ? value.messages : [];
             const statuses = Array.isArray(value.statuses) ? value.statuses : [];
 
@@ -129,6 +130,8 @@ export function createWhatsAppWebhookHandlers({
               const matchingStores = [...new Set(matchingCustomers.map(customer => String(customer.storeId || '')).filter(Boolean))];
               const matchedStoreId = connectedNumber?.storeId
                 ? String(connectedNumber.storeId)
+                : legacyDefaultStoreId
+                  ? String(legacyDefaultStoreId)
                 : repliedToOutbound?.storeId
                   ? String(repliedToOutbound.storeId)
                   : matchingCustomers.length <= 20 && matchingStores.length === 1 ? matchingStores[0] : null;
