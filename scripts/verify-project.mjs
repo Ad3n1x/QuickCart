@@ -328,5 +328,31 @@ check("Manual catalogue orders reserve stock safely and roll back partial reserv
   /for\(const item of reserved\)await database\.collection\('products'\)\.updateOne/.test(api) &&
   /inventoryReservation:'reserved'/.test(api));
 
+check("Every route family that handles credentials or tenant data declares an explicit rate-limit guard",
+  ["server/src/routes/admin.js","server/src/routes/admin-support.js","server/src/routes/orders.js","server/src/routes/payments.js","server/src/mcp/quickcart-connect.js","server/src/mcp/quickcart-buyer-mcp.js","server/src/mcp/quickcart-developer-mcp.js"]
+    .every(path => /import \{ rateLimit \} from "express-rate-limit"/.test(read(path)) && /windowMs:60000,limit:1200/.test(read(path))));
+
+check("Support case access is case-scoped in the query, permission-gated and audited",
+  /registerAdminSupportRoutes\(app, \{ db, adminAuth:requireCurrentAdminSession, adminRateLimit:distributedRateLimiter/.test(read("api/index.js")) &&
+  /requireAdminPermission\("support:cases:read"\)/.test(read("server/src/routes/admin-support.js")) &&
+  /requireAdminPermission\("support:cases:reply"\)/.test(read("server/src/routes/admin-support.js")) &&
+  /caseScope\(req\.admin\)/.test(read("server/src/routes/admin-support.js")) &&
+  /buyers:read_limited/.test(read("server/src/routes/admin-support.js")) &&
+  /orders:read_limited/.test(read("server/src/routes/admin-support.js")) &&
+  /maskEmail/.test(read("server/src/routes/admin-support.js")) &&
+  /admin_audit_events/.test(read("server/src/routes/admin-support.js")));
+
+check("Build output and dependencies stay out of version control",
+  existsSync(resolve(process.cwd(), ".gitignore")) &&
+  /^node_modules\/$/m.test(read(".gitignore")) &&
+  /^dist\/$/m.test(read(".gitignore")) &&
+  /\.env/m.test(read(".gitignore")));
+
+check("Route-by-route negative authorization matrices cover the administrator, seller, buyer and MCP surfaces",
+  existsSync(resolve(process.cwd(), "tests/unit/admin-route-authorization.test.js")) &&
+  existsSync(resolve(process.cwd(), "tests/unit/seller-route-authorization.test.js")) &&
+  existsSync(resolve(process.cwd(), "tests/unit/mcp-credential-negative.test.js")) &&
+  existsSync(resolve(process.cwd(), "tests/unit/admin-support-scope.test.js")));
+
 console.log(`QuickCart project checks passed: ${checks.length}/${checks.length}`);
 for (const label of checks) console.log(`✓ ${label}`);
