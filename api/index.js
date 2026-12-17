@@ -99,7 +99,7 @@ app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
 app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
 
 const sendWhatsAppText = createWhatsAppMessageSender();
-const whatsappEvents = () => db().then(database => database.collection('whatsapp_webhook_events'));
+const sendWhatsAppTemplate = sendWhatsAppText.sendTemplateMessage;
 
 app.get('/api/whatsapp/conversations', auth, async (req, res) => {
   try {
@@ -112,7 +112,7 @@ app.get('/api/whatsapp/conversations', auth, async (req, res) => {
     const grouped = new Map();
     for (const event of events) {
       const phone = String(event.eventType === 'message' ? event.sender : event.recipient || '');
-      if (!/^\\d{8,15}$/.test(phone)) continue;
+      if (!/^\d{8,15}$/.test(phone)) continue;
       if (!grouped.has(phone)) grouped.set(phone, []);
       grouped.get(phone).push({
         id: event.messageId,
@@ -146,9 +146,9 @@ app.post('/api/whatsapp/messages', auth, async (req, res) => {
     const store = await getUserStore(database, req);
     if (!store) return res.status(404).json({ error: 'Store not found.' });
     const rawPhone = String(req.body?.to || '').trim();
-    const phone = rawPhone.replace(/\\D/g, '');
+    const phone = rawPhone.replace(/\D/g, '');
     const message = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
-    if (!/^\\d{8,15}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid international WhatsApp number.' });
+    if (!/^\d{8,15}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid international WhatsApp number.' });
     if (!message || message.length > 4096) return res.status(400).json({ error: 'Message text must contain between 1 and 4096 characters.' });
 
     const variants = [phone, '+' + phone];
@@ -234,7 +234,7 @@ const { uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransa
 
 app.get('/api/_healthcheck',async(_req,res)=>{try{const database=await db();await database.command({ping:1});const adminRecovery={adminJwtSecret:adminJwtSecret?'configured':'unavailable',passwordBootstrap:adminPasswordHash?'configured':'automatic',brevoApiKey:brevoApiKey?'configured':'unavailable',brevoSender:brevoFromEmail?'configured':'unavailable',frontendUrl:frontendUrl?'configured':'unavailable'};const adminReady=Boolean(adminJwtSecret&&brevoApiKey&&brevoFromEmail&&frontendUrl);const ready=Boolean(jwtSecret&&brevoApiKey&&brevoFromEmail&&adminReady);const webauthn=describeWebAuthnConfig({origin:adminWebAuthnOrigin,rpId:adminWebAuthnRPID,storefrontUrl:frontendUrl});const status={webauthn,database:'connected',authentication:jwtSecret?'configured':'unavailable',emailProvider:brevoApiKey&&brevoFromEmail?'configured':'unavailable',adminRecovery:{...adminRecovery,ready:adminReady}};if(!ready)return res.status(503).json({ok:false,...status});res.json({ok:true,...status});}catch(error){console.error('Health check failed:',error?.message||error);res.status(503).json({ok:false,database:'unavailable',error:'Service dependencies are not ready.'});}});
 
-const routeDependencies = { db, auth, customerAuth, customerTokenFor, tokenFor, hashToken, emailPattern, createOtp, sendVerificationEmail, sendOrderUpdateEmail, bcrypt, randomUUID, randomBytes, jwt, jwtSecret, now, slugify, planFor, planStoreLimit, PLAN_CONFIG, uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction, alatPayWebhookSecret, getUserStore };
+const routeDependencies = { db, auth, customerAuth, customerTokenFor, tokenFor, hashToken, emailPattern, createOtp, sendVerificationEmail, sendOrderUpdateEmail, sendWhatsAppTemplate, bcrypt, randomUUID, randomBytes, jwt, jwtSecret, now, slugify, planFor, planStoreLimit, PLAN_CONFIG, uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction, alatPayWebhookSecret, getUserStore };
 registerCustomerAuthRoutes(app, routeDependencies);
 registerSellerAuthRoutes(app, routeDependencies);
 registerAccountPasswordRecoveryRoutes(app, { db, hashToken, randomBytes, bcrypt, sendAccountPasswordResetEmail });
