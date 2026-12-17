@@ -373,7 +373,7 @@ check("Backup and uptime operations are automated, verified and non-silent",
   existsSync(resolve(process.cwd(), ".github/workflows/backup.yml")) &&
   /--dryRun/.test(read(".github/workflows/backup.yml")) &&
   /BACKUP_PASSPHRASE/.test(read(".github/workflows/backup.yml")) &&
-  /if [ -z "${MONGODB_BACKUP_URI:-}" ] -z "\$\{MONGODB_URI:-\}" \]/.test(read(".github/workflows/backup.yml")) &&
+  /if \[ -z "\$\{MONGODB_BACKUP_URI:-\}" \]/.test(read(".github/workflows/backup.yml")) &&
   existsSync(resolve(process.cwd(), ".github/workflows/uptime.yml")) &&
   /_healthcheck/.test(read(".github/workflows/uptime.yml")) &&
   existsSync(resolve(process.cwd(), "docs/BACKUP_AND_RESTORE.md")));
