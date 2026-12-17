@@ -124,8 +124,8 @@ app.post('/api/payments/alatpay/buyer',routeGuard,async(req,res)=>{
   }
   const transactionId=String(payment.transactionId||payment.id||'').trim();
   const accountNumber=String(payment.virtualBankAccountNumber||'').trim();
-  const amount=Number(payment.amount??order.total);
-  if(!transactionId||!accountNumber||!Number.isFinite(amount)||Math.abs(amount-Number(order.total))>0.01){
+  const amount=Number(payment.amount??order.total),currency=String(payment.currency||'NGN').toUpperCase();
+  if(!transactionId||!accountNumber||!Number.isFinite(amount)||Math.abs(amount-Number(order.total))>0.01||currency!=='NGN'){
    await orders.updateOne({id:order.id,paymentInitializationLockId:lockId},{$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
    console.error('ALATPay buyer checkout returned incomplete or mismatched payment details.');
    return res.status(502).json({error:'The payment provider returned incomplete payment details. No payment was started; please retry.'});
@@ -141,7 +141,7 @@ app.post('/api/payments/alatpay/buyer',routeGuard,async(req,res)=>{
    return res.status(409).json({error:'The order changed while payment was being prepared. Refresh and try again.'});
   }
   return res.status(201).json({orderId:order.id,transactionId,accountNumber,
-   bankName:payment.virtualBankName||payment.bankName||null,bankCode:payment.virtualBankCode||null,amount,currency:payment.currency||'NGN',
+   bankName:payment.virtualBankName||payment.bankName||null,bankCode:payment.virtualBankCode||null,amount,currency,
    expiresAt:payment.expiredAt||null,status:payment.status||'pending'});
  }catch(error){
   console.error('ALATPay buyer payment initialization failed:',error?.name||'ProviderError');
