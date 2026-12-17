@@ -393,3 +393,5 @@
     max-height:calc(100dvh - 16px);
   }
 }
+
+.market-whatsapp-consent,.qc-whatsapp-consent{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #dce7df;border-radius:12px;background:#f7fbf8;color:#183a2c;font-size:13px;line-height:1.45}.market-whatsapp-consent input,.qc-whatsapp-consent input{flex:0 0 auto;width:17px;height:17px;margin:2px 0 0;accent-color:#176b43}.market-whatsapp-consent span,.qc-whatsapp-consent span{display:grid;gap:3px}.market-whatsapp-consent small,.qc-whatsapp-consent small{font-size:11px;color:#607067;font-weight:400}
