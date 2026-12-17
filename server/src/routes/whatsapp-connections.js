@@ -111,7 +111,7 @@ export async function getWhatsAppCredentialsForStore(database, storeId) {
       graphVersion: connection.graphVersion || GRAPH_VERSION
     };
   }
-  if (process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
+  if (process.env.WHATSAPP_DEFAULT_STORE_ID === String(storeId) && process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
     return { accessToken: process.env.WHATSAPP_ACCESS_TOKEN, phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID, graphVersion: GRAPH_VERSION };
   }
   return null;
