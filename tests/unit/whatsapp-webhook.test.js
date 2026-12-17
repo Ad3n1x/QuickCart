@@ -235,12 +235,26 @@ test('does not assign a shared WhatsApp conversation when the sender belongs to 
   const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
   const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
     metadata: { phone_number_id: 'phone-123' },
-    messages: [{ id: 'wamid.ambiguous', from: '2348012345678', type: 'text', text: { body: 'Hello' } }]
+    messages: [{ id: 'wamid.ambiguous', from: '2348012345678', type: 'text', text: { body: 'STOP' } }]
   } }] }] };
   const res = response();
   await handlers.receive(signedRequest(payload), res);
   assert.equal(res.statusCode, 200);
   assert.equal(database.documents.get('message:phone-123:wamid.ambiguous').storeId, undefined);
+  assert.equal(database.customerRecords.every(customer => customer.whatsappOptIn === false), true);
+});
+
+test('START restores WhatsApp consent for a uniquely matched store customer', async () => {
+  const database = fakeDatabase([{ storeId: 'store-1', phone: '2348012345678', name: 'Customer One', whatsappOptIn: false }]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    messages: [{ id: 'wamid.start', from: '2348012345678', type: 'text', text: { body: 'START' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.customerRecords[0].whatsappOptIn, true);
 });
 
 test('routes a reply to the store of the original outbound WhatsApp message', async () => {
