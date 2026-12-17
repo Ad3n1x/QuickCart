@@ -175,6 +175,12 @@ app.post('/api/payments/alatpay/callback',routeGuard,async(req,res)=>{try{
  const orders=database.collection('orders');
  const order=await orders.findOne({paymentProvider:'alatpay',paymentTransactionId:transactionId});
  if(!order)return res.status(202).json({received:true,verified:false});
+ // Marketplace orders without a stored seller business ID predate seller-specific
+ // settlement routing. Never auto-mark them paid against the platform's default business.
+ if(order.storeId&&!order.paymentBusinessId){
+  console.warn('ALATPay callback deferred: marketplace order has no seller settlement business ID.');
+  return res.status(202).json({received:true,verified:false,reason:'seller_settlement_not_configured'});
+ }
  const verified=await verifyAlatPayTransaction(transactionId,order.paymentBusinessId||null);
  const verifiedTransactionId=String(verified.transactionId||verified.id||verified.nipTransaction?.transactionId||'').trim();
  if(verifiedTransactionId!==transactionId){
