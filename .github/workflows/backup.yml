@@ -6,7 +6,7 @@ name: QuickCart Database Backup
 # is encrypted when BACKUP_PASSPHRASE is configured, because the artifact holds
 # every customer record.
 #
-# Required repository secret: MONGODB_URI
+# Required repository secret: MONGODB_BACKUP_URI
 # Optional repository secret: BACKUP_PASSPHRASE (strongly recommended)
 
 on:
@@ -32,14 +32,14 @@ jobs:
     steps:
       - name: Check the backup secret is configured
         env:
-          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_BACKUP_URI: ${{ secrets.MONGODB_BACKUP_URI }}
         run: |
           set -euo pipefail
-          if [ -z "${MONGODB_URI:-}" ]; then
-            echo "::error::MONGODB_URI is not configured. No backup was taken. Add it under Settings > Secrets and variables > Actions."
+          if [ -z "${MONGODB_BACKUP_URI:-}" ]; then
+            echo "::error::MONGODB_BACKUP_URI is not configured. No backup was taken. Add a read-only Atlas backup user URI under Settings > Secrets and variables > Actions."
             exit 1
           fi
-          echo "MONGODB_URI is configured."
+          echo "MONGODB_BACKUP_URI is configured."
 
       - name: Install MongoDB database tools
         run: |
@@ -52,13 +52,13 @@ jobs:
 
       - name: Dump the database
         env:
-          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_BACKUP_URI: ${{ secrets.MONGODB_BACKUP_URI }}
         run: |
           set -euo pipefail
           stamp="$(date -u +%Y%m%dT%H%M%SZ)"
           echo "STAMP=$stamp" >> "$GITHUB_ENV"
           # --uri is passed through the environment so it never appears in the log.
-          mongodump --uri="$MONGODB_URI" --archive="/tmp/quickcart-${stamp}.gz" --gzip
+          mongodump --uri="$MONGODB_BACKUP_URI" --archive="/tmp/quickcart-${stamp}.gz" --gzip
           ls -lh "/tmp/quickcart-${stamp}.gz"
 
       - name: Verify the archive restores
