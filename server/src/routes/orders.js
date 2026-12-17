@@ -7,7 +7,10 @@ export function registerOrderRoutes(app,{db,auth,customerAuth,customerTokenFor,n
 app.use('/api/orders',routeGuard);
 app.use('/api/customer/orders',routeGuard);
 const notifyOrderUpdate=async(database,order,storeName)=>{
- const resolvedStoreName=storeName||(await database.collection("stores").findOne({id:order?.storeId},{projection:{storeName:1}}))?.storeName||"QuickCart Store";
+ let resolvedStoreName=storeName||"QuickCart Store";
+ try{
+  if(!storeName)resolvedStoreName=(await database.collection("stores").findOne({id:order?.storeId},{projection:{storeName:1}}))?.storeName||"QuickCart Store";
+ }catch(error){console.error("Order notification store lookup failed:",error?.message||error)}
  try{
   if(typeof sendOrderUpdateEmail==="function"&&order?.customerEmail)await sendOrderUpdateEmail(order,resolvedStoreName);
  }catch(error){console.error("Customer order email notification failed:",error?.message||error)}
