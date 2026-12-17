@@ -83,7 +83,7 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
     uniquePaymentReference: async () => "reference",
     createAlatPayVirtualAccount: async () => {
       paymentInitializationCalls += 1;
-      return { transactionId: "tx-created", virtualBankAccountNumber: "0123456789", virtualBankCode: "000", amount: order.total, currency: "NGN" };
+      return { transactionId: "tx-created", businessId: "seller-business-1", virtualBankAccountNumber: "0123456789", virtualBankCode: "000", amount: order.total, currency: "NGN", expiredAt: "2099-01-01T00:00:00.000Z" };
     },
     alatPayWebhookSecret: webhookSecret,
     verifyAlatPayTransaction: async () => {
