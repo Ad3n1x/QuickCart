@@ -12,6 +12,7 @@ Set these on the QuickCart API service:
 - `META_APP_SECRET` or `WHATSAPP_APP_SECRET` — Meta app secret used for webhook HMAC validation.
 - `META_WHATSAPP_VERIFY_TOKEN` or `WHATSAPP_VERIFY_TOKEN` — the same private verification string entered in Meta's webhook setup.
 - `WHATSAPP_ORDER_UPDATE_TEMPLATE` — optional but required for automatic order notifications outside the customer-service window.
+- `WHATSAPP_SELLER_MESSAGE_TEMPLATE` — optional approved template with one body placeholder (`{{1}}`) for seller inbox messages outside the customer-service window.
 - `WHATSAPP_TEMPLATE_LANGUAGE` — optional; defaults to `en_US`.
 - `WHATSAPP_GRAPH_API_VERSION` — optional; defaults to `v23.0`.
 
@@ -39,6 +40,8 @@ Suggested body:
 `Hi {{1}}, your QuickCart order {{2}} at {{4}} is now {{3}}. Reply STOP to stop WhatsApp order updates.`
 
 Set the approved template's exact name in Render as `WHATSAPP_ORDER_UPDATE_TEMPLATE`. Set its language code in `WHATSAPP_TEMPLATE_LANGUAGE` if it is not `en_US`.
+
+For seller inbox replies outside the 24-hour window, create a separate approved Utility template with one body placeholder (`{{1}}`) that contains the seller's message, then set its exact name as `WHATSAPP_SELLER_MESSAGE_TEMPLATE`. QuickCart requires the customer to have opted in before using this template.
 
 QuickCart sends automated order-created and order-status messages only when the customer has explicitly opted in. A customer can send `STOP`, `UNSUBSCRIBE`, `CANCEL`, `END` or `QUIT` to opt out. `START` records a new opt-in.
 
