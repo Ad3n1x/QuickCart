@@ -31,7 +31,7 @@ import { createVerificationEmailSender,createOrderUpdateEmailSender,createAdminP
 import { createPaymentServices } from "../server/src/services/payments.js";
 import { getUserStore } from "../server/src/services/stores.js";
 import { describeWebAuthnConfig } from "../server/src/services/webauthn-config.js";
-import { createWhatsAppMessageSender } from "../server/src/services/whatsapp.js";
+import { createWhatsAppMessageSender, normalizeWhatsAppPhone } from "../server/src/services/whatsapp.js";
 
 const app = express();
 app.disable('x-powered-by');
@@ -149,13 +149,13 @@ app.post('/api/whatsapp/messages', auth, whatsappMessageRateLimit, async (req, r
     const store = await getUserStore(database, req);
     if (!store) return res.status(404).json({ error: 'Store not found.' });
     const rawPhone = String(req.body?.to || '').trim();
-    const phone = rawPhone.replace(/\D/g, '');
+    const phone = normalizeWhatsAppPhone(rawPhone);
     const message = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
     if (!/^\d{8,15}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid international WhatsApp number.' });
     if (!message || message.length > 4096) return res.status(400).json({ error: 'Message text must contain between 1 and 4096 characters.' });
 
     const variants = [phone, '+' + phone];
-    if (phone.startsWith('234') && phone.length >= 13) variants.push('0' + phone.slice(3));
+    if (phone.startsWith('234') && phone.length === 13) variants.push('0' + phone.slice(3));
     const customer = await database.collection('customers').findOne({ storeId: store.id, phone: { $in: variants } }, { projection: { phone: 1, whatsappOptIn: 1 } });
     if (!customer) return res.status(404).json({ error: 'Customer not found in this store.' });
     const recentInbound = await database.collection('whatsapp_webhook_events').findOne({
