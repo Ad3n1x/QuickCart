@@ -3,15 +3,32 @@ import { isValidEmail } from "../utils/email.js";
 
 const routeGuard=rateLimit({windowMs:60000,limit:1200,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
 
-export function registerOrderRoutes(app,{db,auth,customerAuth,customerTokenFor,now,randomUUID,randomBytes,hashToken,getUserStore,jwt,jwtSecret,emailPattern,sendOrderUpdateEmail}) {
+export function registerOrderRoutes(app,{db,auth,customerAuth,customerTokenFor,now,randomUUID,randomBytes,hashToken,getUserStore,jwt,jwtSecret,emailPattern,sendOrderUpdateEmail,sendWhatsAppTemplate}) {
 app.use('/api/orders',routeGuard);
 app.use('/api/customer/orders',routeGuard);
 const notifyOrderUpdate=async(database,order,storeName)=>{
+ const resolvedStoreName=storeName||(await database.collection("stores").findOne({id:order?.storeId},{projection:{storeName:1}}))?.storeName||"QuickCart Store";
  try{
-  if(typeof sendOrderUpdateEmail!=="function"||!order?.customerEmail)return;
-  const store=storeName?null:await database.collection("stores").findOne({id:order.storeId},{projection:{storeName:1}});
-  await sendOrderUpdateEmail(order,storeName||store?.storeName||"QuickCart Store");
+  if(typeof sendOrderUpdateEmail==="function"&&order?.customerEmail)await sendOrderUpdateEmail(order,resolvedStoreName);
  }catch(error){console.error("Customer order email notification failed:",error?.message||error)}
+ try{
+  const templateName=process.env.WHATSAPP_ORDER_UPDATE_TEMPLATE;
+  if(typeof sendWhatsAppTemplate!=="function"||!templateName||order?.whatsappOptIn!==true||!order?.customerPhone)return;
+  const customer=await database.collection("customers").findOne({storeId:order.storeId,phone:order.customerPhone,whatsappOptIn:true},{projection:{phone:1}});
+  if(!customer)return;
+  const result=await sendWhatsAppTemplate({
+   to:customer.phone,
+   name:templateName,
+   languageCode:process.env.WHATSAPP_TEMPLATE_LANGUAGE||"en_US",
+   parameters:[String(order.customerName||"Customer"),String(order.id||"").slice(0,64),String(order.status||"updated"),String(resolvedStoreName).slice(0,160)]
+  });
+  const sentAt=now();
+  await database.collection("whatsapp_webhook_events").updateOne(
+   {eventKey:"order-status:"+order.id+":"+order.status},
+   {$setOnInsert:{eventKey:"order-status:"+order.id+":"+order.status,eventType:"outbound",phoneNumberId:process.env.WHATSAPP_PHONE_NUMBER_ID||"",messageId:result.messageId,recipient:result.recipient,storeId:order.storeId,content:{type:"template",templateName,status:order.status},sentAt,deliveryStatus:"sent",expiresAt:new Date(new Date(sentAt).getTime()+30*24*60*60*1000)}},
+   {upsert:true}
+  );
+ }catch(error){console.error("Customer WhatsApp order notification failed:",error?.message||error)}
 };
 app.post('/api/orders',async(req,res)=>{try{
  const database=await db();
@@ -74,7 +91,7 @@ app.post('/api/orders',async(req,res)=>{try{
  }
  const total=Math.max(0,Math.round((subtotal+deliveryFee-discount)*100)/100);
  const confirmationToken=randomBytes(32).toString('hex');
- const order={id:randomUUID(),storeId,clientOrderId:clientOrderId||null,customerId:customerPayload?.sub||null,customerEmail,customerName,customerPhone,address,fulfillment,paymentMethod:String(req.body.paymentMethod||'pay_on_delivery'),items,subtotal,deliveryFee,discount,discountCode:discountDetails?.code||'',discountDetails,total,status:'new',paymentStatus:'pending',receiptData:req.body.receiptData&&typeof req.body.receiptData==='object'?{merchant:String(req.body.receiptData.merchant||''),date:String(req.body.receiptData.date||''),total:String(req.body.receiptData.total||''),tax:String(req.body.receiptData.tax||''),receiptNo:String(req.body.receiptData.receiptNo||'')}:null,customerConfirmationTokenHash:hashToken(confirmationToken),customerConfirmedAt:null,guestCheckout:!customerPayload,createdAt:now()};
+ const whatsappOptIn=req.body?.whatsappOptIn===true;\n const order={id:randomUUID(),storeId,clientOrderId:clientOrderId||null,customerId:customerPayload?.sub||null,customerEmail,customerName,customerPhone,whatsappOptIn,address,fulfillment,paymentMethod:String(req.body.paymentMethod||'pay_on_delivery'),items,subtotal,deliveryFee,discount,discountCode:discountDetails?.code||'',discountDetails,total,status:'new',paymentStatus:'pending',receiptData:req.body.receiptData&&typeof req.body.receiptData==='object'?{merchant:String(req.body.receiptData.merchant||''),date:String(req.body.receiptData.date||''),total:String(req.body.receiptData.total||''),tax:String(req.body.receiptData.tax||''),receiptNo:String(req.body.receiptData.receiptNo||'')}:null,customerConfirmationTokenHash:hashToken(confirmationToken),customerConfirmedAt:null,guestCheckout:!customerPayload,createdAt:now()};
  const changed=[];
  try{
   for(const item of items){
@@ -94,9 +111,9 @@ app.post('/api/orders',async(req,res)=>{try{
   throw error;
  }
  if(customerEmail){
-  await database.collection('customers').updateOne({storeId,customerEmail},{$set:{storeId,customerId:customerPayload?.sub||null,customerEmail,name:customerName,phone:customerPhone,address,updatedAt:now()},$setOnInsert:{createdAt:now()}},{upsert:true});
+  await database.collection('customers').updateOne({storeId,customerEmail},{$set:{storeId,customerId:customerPayload?.sub||null,customerEmail,name:customerName,phone:customerPhone,address,updatedAt:now(),...(whatsappOptIn?{whatsappOptIn:true,whatsappOptInAt:now(),whatsappConsentSource:"checkout"}:{})},$setOnInsert:{createdAt:now()}},{upsert:true});
  }else{
-  await database.collection('customers').updateOne({storeId,phone:customerPhone},{$set:{storeId,name:customerName,phone:customerPhone,address,updatedAt:now()},$setOnInsert:{createdAt:now()}},{upsert:true});
+  await database.collection('customers').updateOne({storeId,phone:customerPhone},{$set:{storeId,name:customerName,phone:customerPhone,address,updatedAt:now(),...(whatsappOptIn?{whatsappOptIn:true,whatsappOptInAt:now(),whatsappConsentSource:"checkout"}:{})},$setOnInsert:{createdAt:now()}},{upsert:true});
  }
  res.status(201).json({orderId:order.id,subtotal,deliveryFee,discount,total,confirmationToken,guestCheckout:!customerPayload});
 }catch(error){console.error(error);res.status(500).json({error:'Unable to create order.'});}});
@@ -191,7 +208,7 @@ app.post('/api/orders/manual',auth,async(req,res)=>{try{
  const subtotal=Math.round(items.reduce((sum,x)=>sum+x.price*x.quantity,0)*100)/100;
  const deliveryFee=fulfillment==='delivery'?Math.max(0,Number(store.deliveryFee||0)):0;
  const total=Math.round((subtotal+deliveryFee)*100)/100;
- const order={id:randomUUID(),storeId:store.id,clientOrderId:null,source:'manual',customerId:null,customerEmail,customerName,customerPhone,address:address||'Pickup from store',fulfillment,paymentMethod:String(req.body.paymentMethod||'pay_on_delivery'),items,subtotal,deliveryFee,discount:0,discountCode:'',discountDetails:null,total,status:'new',paymentStatus:'pending',inventoryReservation:'reserved',createdAt:now(),updatedAt:now()};
+ const whatsappOptIn=req.body?.whatsappOptIn===true;\n const order={id:randomUUID(),storeId:store.id,clientOrderId:null,source:'manual',customerId:null,customerEmail,customerName,customerPhone,whatsappOptIn,address:address||'Pickup from store',fulfillment,paymentMethod:String(req.body.paymentMethod||'pay_on_delivery'),items,subtotal,deliveryFee,discount:0,discountCode:'',discountDetails:null,total,status:'new',paymentStatus:'pending',inventoryReservation:'reserved',createdAt:now(),updatedAt:now()};
  const reserved=[];
  try{
   for(const [productId,quantity] of requestedByProduct){
@@ -205,7 +222,7 @@ app.post('/api/orders/manual',auth,async(req,res)=>{try{
   if(error?.status===409)return res.status(409).json({error:error.message});
   throw error;
  }
- await database.collection('customers').updateOne({storeId:store.id,phone:customerPhone},{$set:{storeId:store.id,name:customerName,phone:customerPhone,email:customerEmail||'',address,updatedAt:now()},$setOnInsert:{createdAt:now()}},{upsert:true});
+ await database.collection('customers').updateOne({storeId:store.id,phone:customerPhone},{$set:{storeId:store.id,name:customerName,phone:customerPhone,email:customerEmail||'',address,updatedAt:now(),...(whatsappOptIn?{whatsappOptIn:true,whatsappOptInAt:now(),whatsappConsentSource:"seller-recorded"}:{})},$setOnInsert:{createdAt:now()}},{upsert:true});
  res.status(201).json({order});
 }catch(error){console.error(error);res.status(500).json({error:'Unable to create manual order.'});}});
 app.get('/api/orders',auth,async(req,res)=>{const database=await db(),store=await getUserStore(database,req);if(!store)return res.json({orders:[]});res.json({orders:await database.collection('orders').find({storeId:store.id}).sort({createdAt:-1}).toArray()});});
