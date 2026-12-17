@@ -6,7 +6,7 @@ QuickCart uses Meta's WhatsApp Cloud API for seller replies and opted-in order n
 
 Set these on the QuickCart API service:
 
-- `WHATSAPP_ACCESS_TOKEN` — production system-user access token with the required WhatsApp permissions.
+- `WHATSAPP_ACCESS_TOKEN` — production system-user access token with `whatsapp_business_messaging` and access to this WABA/phone number. `whatsapp_business_management` is needed for management operations such as managing WhatsApp assets and templates; `business_management` alone does not grant message-sending access.
 - `WHATSAPP_PHONE_NUMBER_ID` — the Cloud API phone-number ID, not the display phone number.
 - `WHATSAPP_BUSINESS_ACCOUNT_ID` — the WABA ID.
 - `META_APP_SECRET` or `WHATSAPP_APP_SECRET` — Meta app secret used for webhook HMAC validation.
