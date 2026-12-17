@@ -84,6 +84,7 @@ test('GET verification reports missing token configuration', () => {
 
 test('POST persists incoming WhatsApp messages and status updates after valid HMAC verification', async () => {
   const database = fakeDatabase();
+  database.documents.set('outbound:wamid.out.1', { eventType: 'outbound', phoneNumberId: 'phone-123', messageId: 'wamid.out.1', deliveryStatus: 'sent' });
   const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
   const payload = {
     object: 'whatsapp_business_account',
@@ -109,6 +110,7 @@ test('POST persists incoming WhatsApp messages and status updates after valid HM
   assert.equal(database.documents.get('message:phone-123:wamid.in.1').content.text, 'Hello QuickCart');
   assert.equal(database.documents.get('message:phone-123:wamid.in.2').content.media.id, 'media-1');
   assert.equal(database.documents.get('status:phone-123:wamid.out.1:delivered:1766000002').status, 'delivered');
+  assert.equal(database.documents.get('outbound:wamid.out.1').deliveryStatus, 'delivered');
 });
 
 test('POST deduplicates repeated message and status deliveries', async () => {
@@ -183,6 +185,12 @@ test('uses both supported Render naming conventions for webhook secrets', () => 
     handlers.verify({ query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'render-verify-token', 'hub.challenge': '12345' } }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.body, '12345');
+    const database = fakeDatabase();
+    const aliasHandlers = createWhatsAppWebhookHandlers({ db: async () => database });
+    const signed = signedRequest({ object: 'whatsapp_business_account', entry: [] }, 'render-app-secret');
+    const webhookResponse = response();
+    await aliasHandlers.receive(signed, webhookResponse);
+    assert.equal(webhookResponse.statusCode, 200);
   } finally {
     if (previousVerify === undefined) delete process.env.META_WHATSAPP_VERIFY_TOKEN; else process.env.META_WHATSAPP_VERIFY_TOKEN = previousVerify;
     if (previousVerifyAlias === undefined) delete process.env.WHATSAPP_VERIFY_TOKEN; else process.env.WHATSAPP_VERIFY_TOKEN = previousVerifyAlias;
