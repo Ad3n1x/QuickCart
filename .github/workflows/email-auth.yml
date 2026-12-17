@@ -93,16 +93,9 @@ jobs:
           VERDICT: ${{ steps.check.outputs.verdict }}
         run: |
           set -uo pipefail
-          case "$VERDICT" in
-            unowned)
-              title="Email authentication: the sender domain is not one we control"
-              detail="Mail leaves as a platform or freemail domain, so its SPF, DKIM and DMARC records belong to that provider. That protects recipients from forgery of the provider, not of QuickCart. The fix is a product decision: send from a domain the owner controls, then set EMAIL_DOMAIN to it."
-              label="email" ;;
-            *)
-              title="Email authentication: SPF, DKIM or DMARC is missing or unenforced"
-              detail="A forged password reset is an account takeover. The run summary lists the exact records to publish in the sender domain's DNS zone."
-              label="email" ;;
-          esac
+          title="Email authentication: SPF, DKIM or DMARC is missing or unenforced"
+          detail="A forged password reset is an account takeover. The run summary lists the exact records to publish in the sender domain's DNS zone."
+          label="email"
           body="$detail
 
           Detected at $(date -u +%Y-%m-%dT%H:%M:%SZ) (verdict: $VERDICT).
