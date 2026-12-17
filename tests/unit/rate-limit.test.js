@@ -241,3 +241,16 @@ test("the catch-all never replaces the dedicated administrator quotas", async ()
   const blocked = await run(limiter, "203.0.113.23", "/api/admin/orders/x", {}, "", "PATCH");
   assert.equal(blocked.nextCalled, false, "administrator routes use the admin-api quota (120/min)");
 });
+
+test("parallel requests cannot slip past a quota between reads", async () => {
+  // A quota that increments atomically is the whole point of the distributed
+  // limiter: if ten simultaneous requests could each read the same count, an
+  // attacker would only have to be fast. Fire them together and count.
+  const { limiter } = createHarness();
+  const results = await Promise.all(
+    Array.from({ length: 20 }, () => run(limiter, "203.0.113.30", "/api/auth/login", { email: "seller@example.com" }))
+  );
+  const allowed = results.filter(result => result.nextCalled).length;
+  assert.equal(allowed, 10, "the auth quota of 10 per window must hold under concurrency");
+  assert.equal(results.filter(result => !result.nextCalled && result.response.statusCode === 429).length, 10);
+});

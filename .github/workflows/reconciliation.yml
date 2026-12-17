@@ -1,0 +1,92 @@
+name: QuickCart Payment Reconciliation
+# Daily check that the money the provider actually took matches what the database
+# believes. Read-only: no provider calls, no writes.
+#
+# The owner-facing report only works when somebody remembers to open it. The drift
+# it detects is quiet — a paid order with no receipt looks identical to a paid
+# order — so it is checked on a schedule and alerts through an issue instead.
+#
+# Requires the repository secret MONGODB_URI (shared with the backup job).
+# Alerts on critical (money without a receipt) and high (records disagree);
+# medium and low findings only appear in the run summary.
+
+on:
+  schedule:
+    - cron: "40 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: quickcart-reconciliation
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    name: Compare verified receipts with order state
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Reconcile the last 30 days
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          RECONCILIATION_WINDOW_DAYS: "30"
+        run: |
+          set -o pipefail
+          if [ -z "${MONGODB_URI:-}" ]; then
+            echo "::error::MONGODB_URI is not configured, so payments cannot be reconciled."
+            exit 1
+          fi
+          node scripts/reconciliation-alert.mjs --window-days 30
+
+      - name: Open or update the reconciliation issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          title="Payments: reconciliation found unaccounted or disagreeing records"
+          body="The scheduled payment reconciliation failed at $(date -u +%Y-%m-%dT%H:%M:%SZ).
+
+          A paid order with no provider-verified receipt means money the application cannot
+          evidence; a receipt against an unpaid order means the opposite. Neither fixes
+          itself, and both get harder to explain the longer they sit.
+
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          The run summary lists the affected orders. Compare them with the provider dashboard,
+          then either correct the order state or refund — see \`docs/SECURITY_PROGRAMME.md\`."
+          existing=$(gh issue list --repo "$REPO" --label payments --state open --limit 1 --json number --jq '.[0].number // ""')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body"
+          else
+            gh label create payments --repo "$REPO" --color D93F0B --description "Payment records disagree" --force
+            gh issue create --repo "$REPO" --title "$title" --body "$body" --label payments
+          fi
+
+      - name: Close the issue when the records agree
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          existing=$(gh issue list --repo "$REPO" --label payments --state open --limit 1 --json number --jq '.[0].number // ""')
+          if [ -n "$existing" ]; then
+            gh issue close "$existing" --repo "$REPO" --comment "Reconciliation is clean again: every paid order is backed by a verified receipt. Closing."
+          else
+            echo "Records agree, no open payments issue."
+          fi

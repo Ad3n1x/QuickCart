@@ -53,6 +53,45 @@ jobs:
       - name: Audit resolved dependencies
         run: npm audit --audit-level=high
 
+  sbom:
+    name: Software bill of materials
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install the locked dependency graph
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Generate a CycloneDX bill of materials
+        # The SBOM is the inventory an incident responder needs: which package, which
+        # version, and therefore which deployments are exposed when something upstream
+        # is disclosed. It is generated from the lockfile, so it ships with the release.
+        run: |
+          set -euo pipefail
+          npm sbom --sbom-format=cyclonedx --omit=dev > quickcart-sbom.cdx.json
+          node -e '
+            const sbom = JSON.parse(require("fs").readFileSync("quickcart-sbom.cdx.json", "utf8"));
+            const components = Array.isArray(sbom.components) ? sbom.components.length : 0;
+            if (!components) {
+              console.error("::error::The generated SBOM lists no components, so it would give false assurance.");
+              process.exit(1);
+            }
+            console.log("SBOM contains " + components + " production components.");
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+              "### Software bill of materials\n\n" + components + " production components\n");
+          '
+      - name: Upload the bill of materials
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quickcart-sbom
+          path: quickcart-sbom.cdx.json
+          retention-days: 90
+          if-no-files-found: error
+
   secret-scan:
     name: Gitleaks secret scan
     runs-on: ubuntu-latest

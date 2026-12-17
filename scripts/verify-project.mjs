@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 const read = (path) => readFileSync(resolve(process.cwd(), path), "utf8");
@@ -444,6 +444,50 @@ check("A vulnerability disclosure contact is published at the well-known path",
   existsSync(resolve(process.cwd(), "public/.well-known/security.txt")) &&
   /^Contact: mailto:/m.test(read("public/.well-known/security.txt")) &&
   /^Expires: /m.test(read("public/.well-known/security.txt")));
+
+// Workflow permissions are the cheapest supply-chain control there is: a workflow
+// that does not declare them inherits a token that may write to the repository.
+{
+  const workflowDir = resolve(process.cwd(), ".github/workflows");
+  const workflows = existsSync(workflowDir) ? readdirSync(workflowDir).filter(name => name.endsWith(".yml")) : [];
+  const problems = [];
+  for (const file of workflows) {
+    const source = readFileSync(resolve(workflowDir, file), "utf8");
+    if (!/^permissions:/m.test(source)) problems.push(file + " does not declare permissions");
+    if (/permissions:\s*(write-all|read-all)/.test(source)) problems.push(file + " requests write-all");
+    if (/^\s*pull_request_target:/m.test(source)) problems.push(file + " uses pull_request_target");
+  }
+  check("The browser origin allowlist is a tested module, not an inline list in the entrypoint",
+  existsSync(resolve(process.cwd(), "server/src/middleware/origin.js")) &&
+  /createOriginPolicy/.test(read("api/index.js")) &&
+  /const \{ isAllowedOrigin \} = createOriginPolicy/.test(read("api/index.js")) &&
+  /previewPatterns/.test(read("server/src/middleware/origin.js")) &&
+  existsSync(resolve(process.cwd(), "tests/unit/origin-policy.test.js")));
+
+check("Security evidence is indexed against the code, with the gaps named rather than implied",
+  existsSync(resolve(process.cwd(), "docs/SECURITY_EVIDENCE.md")) &&
+  /Verified/.test(read("docs/SECURITY_EVIDENCE.md")) &&
+  /\*\*Open\*\*/.test(read("docs/SECURITY_EVIDENCE.md")) &&
+  /\*\*Unproven\*\*/.test(read("docs/SECURITY_EVIDENCE.md")) &&
+  /Re-running the evidence/.test(read("docs/SECURITY_EVIDENCE.md")) &&
+  /only the owner can do/.test(read("docs/SECURITY_EVIDENCE.md")));
+
+check("Every workflow declares least-privilege permissions and none request write-all",
+    workflows.length > 0 && problems.length === 0);
+  if (problems.length) console.error(problems.join("\n"));
+}
+
+check("A scheduled job alerts when payment records stop agreeing with the provider",
+  existsSync(resolve(process.cwd(), ".github/workflows/reconciliation.yml")) &&
+  /cron:/.test(read(".github/workflows/reconciliation.yml")) &&
+  /reconciliation-alert\.mjs/.test(read(".github/workflows/reconciliation.yml")) &&
+  /MONGODB_URI/.test(read(".github/workflows/reconciliation.yml")) &&
+  existsSync(resolve(process.cwd(), "tests/unit/reconciliation-alert.test.js")));
+
+check("A software bill of materials is generated from the lockfile and uploaded",
+  /npm sbom --sbom-format=cyclonedx/.test(read(".github/workflows/security-analysis.yml")) &&
+  /quickcart-sbom/.test(read(".github/workflows/security-analysis.yml")) &&
+  /if-no-files-found: error/.test(read(".github/workflows/security-analysis.yml")));
 
 console.log(`QuickCart project checks passed: ${checks.length}/${checks.length}`);
 for (const label of checks) console.log(`✓ ${label}`);
