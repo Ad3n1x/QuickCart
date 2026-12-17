@@ -50,3 +50,32 @@ test('does not expose provider error details or accept empty messages', async ()
   });
   await assert.rejects(send({ to: '2347033455023', body: '  ' }), { code: 'INVALID_WHATSAPP_MESSAGE' });
 });
+
+test('sends approved WhatsApp templates with validated body parameters', async () => {
+  let request;
+  const send = createWhatsAppMessageSender({
+    accessToken: 'test-token',
+    phoneNumberId: 'phone-id',
+    fetchImpl: async (url, options) => {
+      request = { url, options };
+      return { ok: true, json: async () => ({ messages: [{ id: 'wamid.template' }] }) };
+    }
+  });
+  const result = await send.sendTemplateMessage({
+    to: '2347033455023',
+    name: 'quickcart_order_update',
+    languageCode: 'en_US',
+    parameters: ['Adenix', 'order-123', 'confirmed', 'Adenix Store']
+  });
+  assert.equal(result.messageId, 'wamid.template');
+  const body = JSON.parse(request.options.body);
+  assert.equal(body.type, 'template');
+  assert.equal(body.template.name, 'quickcart_order_update');
+  assert.deepEqual(body.template.components[0].parameters.map(item => item.text), ['Adenix', 'order-123', 'confirmed', 'Adenix Store']);
+});
+
+test('rejects invalid template names and parameters', async () => {
+  const send = createWhatsAppMessageSender({ accessToken: 'token', phoneNumberId: 'id', fetchImpl: async () => { throw new Error('should not call'); } });
+  await assert.rejects(send.sendTemplateMessage({ to: '2347033455023', name: 'Invalid Template!' }), { code: 'INVALID_WHATSAPP_TEMPLATE' });
+  await assert.rejects(send.sendTemplateMessage({ to: '2347033455023', name: 'valid_name', parameters: [42] }), { code: 'INVALID_WHATSAPP_TEMPLATE_PARAMETERS' });
+});
