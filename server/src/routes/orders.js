@@ -115,6 +115,7 @@ app.post('/api/orders',async(req,res)=>{try{
  }else{
   await database.collection('customers').updateOne({storeId,phone:customerPhone},{$set:{storeId,name:customerName,phone:customerPhone,address,updatedAt:now(),...(whatsappOptIn?{whatsappOptIn:true,whatsappOptInAt:now(),whatsappConsentSource:"checkout"}:{})},$setOnInsert:{createdAt:now()}},{upsert:true});
  }
+ await notifyOrderUpdate(database,order,store.storeName);
  res.status(201).json({orderId:order.id,subtotal,deliveryFee,discount,total,confirmationToken,guestCheckout:!customerPayload});
 }catch(error){console.error(error);res.status(500).json({error:'Unable to create order.'});}});
 
@@ -223,6 +224,7 @@ app.post('/api/orders/manual',auth,async(req,res)=>{try{
   throw error;
  }
  await database.collection('customers').updateOne({storeId:store.id,phone:customerPhone},{$set:{storeId:store.id,name:customerName,phone:customerPhone,email:customerEmail||'',address,updatedAt:now(),...(whatsappOptIn?{whatsappOptIn:true,whatsappOptInAt:now(),whatsappConsentSource:"seller-recorded"}:{})},$setOnInsert:{createdAt:now()}},{upsert:true});
+ await notifyOrderUpdate(database,order,store.storeName);
  res.status(201).json({order});
 }catch(error){console.error(error);res.status(500).json({error:'Unable to create manual order.'});}});
 app.get('/api/orders',auth,async(req,res)=>{const database=await db(),store=await getUserStore(database,req);if(!store)return res.json({orders:[]});res.json({orders:await database.collection('orders').find({storeId:store.id}).sort({createdAt:-1}).toArray()});});
