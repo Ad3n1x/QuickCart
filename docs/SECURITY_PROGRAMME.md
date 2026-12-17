@@ -194,3 +194,31 @@ Rate-limit bucket identifiers use HMAC-SHA-256 with a server-side secret. Config
 - Administrator routes receive the shared distributed limiter as explicit route middleware. Passkey recovery and invitation acceptance have stricter quotas; passkey operations and staff management have dedicated limits; remaining administrator APIs have shared IP and credential quotas.
 - Administrator invitation email validation uses a bounded character parser rather than a backtracking regular expression.
 - Regression coverage verifies forced re-enrollment after recovery, bounded email validation, administrator route middleware coverage and shared IP/credential quotas.
+
+
+## MVP risk acceptance — 17 December 2026
+
+The following constraints are accepted for the MVP, not represented as completed controls. The owner must review them by **17 March 2027**, or earlier after a material security incident, a major architecture change, or a significant increase in transaction volume.
+
+| Accepted risk | MVP boundary and compensating control | Review trigger |
+|---|---|---|
+| One shared runtime database identity across API components | The API components share one least-privilege runtime identity scoped to the `quickcart` database. This does **not** include backup jobs: backups use a separate read-only identity. No Atlas project-owner, database-admin or other administrative credential may be placed in application or deployment runtime configuration. | Split runtime identities by service when independent scaling, trust boundaries or operational volume justify it; review by 17 March 2027. |
+| In-memory ceiling for public storefront reads (36 routes) | The existing bounded in-process ceiling is accepted for these public read paths; a database round-trip on every hot read is not required for the MVP. This is not a tenant authorization control and does not replace endpoint-specific limits or edge protections. | Reassess if traffic distribution, abuse, multi-instance scaling or resource exhaustion shows the per-process ceiling is insufficient. |
+| Single owner administrator, no second break-glass approver | One owner account remains the sole highest-privilege administrator for the MVP. Passkey-only admin access, required authenticator user verification, recovery-code controls and audit events remain mandatory. Recovery must be tested and owner contact/recovery procedures documented. | Add an independently controlled second approver before multiple operators, staff access expansion or material payment volume. |
+| No WAF or dedicated bot-management service | The MVP relies on application rate limits, platform protections, monitoring and provider controls. This leaves residual exposure to distributed automation and volumetric abuse; it is not claimed to be equivalent to a WAF. | Reassess before a public traffic campaign, sustained abuse, or meaningful growth in public checkout volume. |
+
+Acceptance is time-bounded and does not waive legal, privacy, payment-provider or platform requirements. Record the reviewer, evidence and any changed decision at the next review.
+
+## External production verification — operator-owned gates
+
+These checks require the relevant provider consoles or production authenticator and cannot be proven by repository tests:
+
+1. **Atlas identities:** create a runtime user with only `readWrite` on `quickcart`; create a distinct backup user with only read access to `quickcart`; ensure no database-admin/project-owner credential is present in Render, Vercel, GitHub Actions or application configuration. The backup workflow consumes `MONGODB_BACKUP_URI`, not the runtime URI.
+2. **Atlas network access:** allow only actual API egress and required operator/CI sources. The Render API's outbound path is the relevant application egress; paid Render static outbound IPs can be allowlisted. Vercel serverless egress is not inherently static, so do not add a broad Vercel range merely because the frontend is hosted there. Confirm every real connector before removing existing entries.
+3. **Production passkeys:** set `ADMIN_WEBAUTHN_RP_ID` to the exact production frontend hostname (hostname only) and `ADMIN_WEBAUTHN_ORIGIN` to the exact HTTPS origin (scheme plus hostname, no path). Complete a real production login with the enrolled authenticator and confirm its user-verification flag satisfies the server's required policy. A passing unit test is not production evidence.
+4. **Secret rotation:** rotate `JWT_SECRET`, `ADMIN_JWT_SECRET`, `RATE_LIMIT_HASH_SECRET` (random, at least 32 characters) and `ALATPAY_WEBHOOK_SECRET` at their issuing/configuration points, then update all relevant environments as one coordinated rollout. Verify old values are no longer accepted; never paste secret values into issues or chat.
+5. **Brevo sender DNS:** publish and verify the exact SPF and DKIM records Brevo supplies for the configured sender domain, then publish a DMARC policy aligned with that domain. Send test verification messages to multiple mailbox providers and inspect authentication results and spam placement.
+6. **DAST:** download the latest OWASP ZAP artifact from Actions, read the complete report, classify findings, fix or formally accept each actionable injection, transport and information-disclosure finding, and rerun against the same production-like target. A green workflow only means the scan ran; it is not a triaged pass.
+7. **Restore drill:** execute the scratch-database procedure in `docs/BACKUP_AND_RESTORE.md`, record collection counts and elapsed recovery time, and confirm the scratch database is dropped. Until this is recorded, restore readiness remains unverified.
+
+Do not mark these gates complete based on documentation alone.
