@@ -31,6 +31,7 @@ import { createVerificationEmailSender,createOrderUpdateEmailSender,createAdminP
 import { createPaymentServices } from "../server/src/services/payments.js";
 import { getUserStore } from "../server/src/services/stores.js";
 import { describeWebAuthnConfig } from "../server/src/services/webauthn-config.js";
+import { createWhatsAppMessageSender } from "../server/src/services/whatsapp.js";
 
 const app = express();
 app.disable('x-powered-by');
@@ -94,6 +95,52 @@ app.use('/api',platformRouteGuard);
 const whatsappWebhook = createWhatsAppWebhookHandlers({ db });
 app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
 app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
+
+const sendWhatsAppText = createWhatsAppMessageSender();
+app.post('/api/whatsapp/messages', auth, async (req, res) => {
+  try {
+    const database = await db();
+    const store = await getUserStore(database, req);
+    if (!store) return res.status(404).json({ error: 'Store not found.' });
+
+    const rawPhone = String(req.body?.to || '').trim();
+    const phone = rawPhone.replace(/\\D/g, '');
+    const message = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+    if (!/^\\d{8,15}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid international WhatsApp number.' });
+    if (!message || message.length > 4096) return res.status(400).json({ error: 'Message text must contain between 1 and 4096 characters.' });
+
+    const customer = await database.collection('customers').findOne({
+      storeId: store.id,
+      phone: { $in: [rawPhone, phone, '+' + phone] }
+    }, { projection: { phone: 1, whatsappOptIn: 1 } });
+    if (!customer || customer.whatsappOptIn !== true) {
+      return res.status(403).json({ error: 'This customer has not recorded WhatsApp messaging consent for this store.', code: 'WHATSAPP_CONSENT_REQUIRED' });
+    }
+
+    const result = await sendWhatsAppText({ to: customer.phone, body: message });
+    const sentAt = new Date();
+    await database.collection('whatsapp_webhook_events').updateOne(
+      { eventKey: 'outbound:' + result.messageId },
+      { $setOnInsert: {
+        eventKey: 'outbound:' + result.messageId,
+        eventType: 'outbound',
+        phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
+        messageId: result.messageId,
+        recipient: result.recipient,
+        storeId: store.id,
+        sentAt,
+        expiresAt: new Date(sentAt.getTime() + 30 * 24 * 60 * 60 * 1000)
+      } },
+      { upsert: true }
+    );
+    return res.status(202).json({ sent: true, messageId: result.messageId });
+  } catch (error) {
+    if (error?.code === 'WHATSAPP_NOT_CONFIGURED') return res.status(503).json({ error: 'WhatsApp Cloud API credentials are not configured.' });
+    if (error?.code === 'WHATSAPP_PROVIDER_ERROR') return res.status(502).json({ error: 'Meta rejected the WhatsApp message.', providerCode: error.providerCode || undefined });
+    console.error('WhatsApp message send failed:', error?.message || error);
+    return res.status(502).json({ error: 'Unable to send the WhatsApp message.' });
+  }
+});
 
 // Public, immutable image delivery for product and storefront images stored in MongoDB GridFS.
 app.get('/api/media/:id', async (req,res) => {
