@@ -381,6 +381,20 @@ check("Backup and uptime operations are automated, verified and non-silent",
 check("Account signup shares the strict authentication quota",
   /\["login", "register", "signup", "verify", "resend", "otp"\]/.test(read("server/src/middleware/rate-limit.js")));
 
+check("Payment reconciliation compares provider-verified receipts against order state and never writes",
+  /registerAdminReconciliationRoutes\(app, \{ db, adminAuth:requireCurrentAdminSession, adminRateLimit:distributedRateLimiter/.test(read("api/index.js")) &&
+  /const RECONCILE_PERMISSION="payments:reconcile"/.test(read("server/src/routes/admin-reconciliation.js")) &&
+  /Cache-Control"?,\s*"?no-store/.test(read("server/src/routes/admin-reconciliation.js")) &&
+  !/insertOne|updateOne|updateMany|deleteOne|deleteMany|\.replaceOne|\bfetch\(/.test(read("server/src/services/reconciliation.js")) &&
+  /paid_without_receipt/.test(read("server/src/services/reconciliation.js")) &&
+  existsSync(resolve(process.cwd(), "tests/unit/payment-reconciliation.test.js")));
+
+check("Accepted risk is recorded with owners, compensating controls and review dates",
+  /## Accepted risk register/.test(read("docs/SECURITY_PROGRAMME.md")) &&
+  /\| R1 \|/.test(read("docs/SECURITY_PROGRAMME.md")) &&
+  /Re-review/.test(read("docs/SECURITY_PROGRAMME.md")) &&
+  /docs\/LEAST_PRIVILEGE_STANDARD\.md/.test(read("docs/SECURITY_PROGRAMME.md")));
+
 check("A vulnerability disclosure contact is published at the well-known path",
   existsSync(resolve(process.cwd(), "public/.well-known/security.txt")) &&
   /^Contact: mailto:/m.test(read("public/.well-known/security.txt")) &&
