@@ -29,6 +29,7 @@ function harness({ paymentOverride } = {}) {
           return { matchedCount: 1, modifiedCount: 1 };
         }
       };
+      if (name === "stores") return { async findOne(query) { return query.id === "store-1" ? { id: "store-1", storeName: "Seller One" } : null; } };
       return { async findOne() { return null; } };
     }
   });
@@ -42,7 +43,7 @@ function harness({ paymentOverride } = {}) {
     uniquePaymentReference: async () => "ref",
     createAlatPayVirtualAccount: async current => {
       creates += 1;
-      return paymentOverride || { transactionId: "alat-tx-1", orderId: current.id, virtualBankAccountNumber: "0123456789", virtualBankCode: "000", amount: current.total, currency: "NGN", expiredAt: "2099-01-01T00:00:00.000Z" };
+      return paymentOverride || { transactionId: "alat-tx-1", businessId: "seller-business-1", orderId: current.id, virtualBankAccountNumber: "0123456789", virtualBankCode: "000", amount: current.total, currency: "NGN", expiredAt: "2099-01-01T00:00:00.000Z" };
     },
     verifyAlatPayTransaction: async () => ({}),
     alatPayWebhookSecret: "unit-test-webhook-secret-with-more-than-32-characters",
@@ -108,4 +109,14 @@ test("concurrent buyer requests cannot create duplicate virtual accounts", async
   assert.equal([first.statusCode, second.statusCode].filter(code => code === 409).length, 1);
   assert.equal(h.creates, 1);
   assert.equal(h.order.paymentStatus, "awaiting_transfer");
+});
+
+
+test("buyer checkout refuses incomplete provider details without a seller business ID", async () => {
+  const h = harness({ paymentOverride: { transactionId: "alat-tx-1", virtualBankAccountNumber: "0123456789", amount: 2400, currency: "NGN", expiredAt: "2099-01-01T00:00:00.000Z" } });
+  const res = h.response();
+  await h.routes.get("POST /api/payments/alatpay/buyer")({ body: { orderId: "buyer-order-1", confirmationToken: token } }, res);
+  assert.equal(res.statusCode, 502);
+  assert.equal(h.order.paymentStatus, "pending");
+  assert.equal(h.order.paymentBusinessId, undefined);
 });
