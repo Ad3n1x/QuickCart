@@ -156,6 +156,7 @@ export function createWhatsAppWebhookHandlers({
                 content: messageContent(message),
                 contextMessageId: boundedString(message?.context?.id, 256),
                 receivedAt,
+                createdAt: receivedAt,
                 expiresAt
               };
               await events.updateOne({ eventKey }, { $setOnInsert: document }, { upsert: true });
