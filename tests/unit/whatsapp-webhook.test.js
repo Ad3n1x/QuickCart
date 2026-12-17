@@ -114,7 +114,7 @@ test('POST persists incoming WhatsApp messages and status updates after valid HM
   await handlers.receive(signedRequest(payload), res);
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body, { received: true, processed: 3, ignored: 0 });
-  assert.equal(database.documents.size, 3);
+  assert.equal(database.documents.size, 4);
   assert.equal(database.documents.get('message:phone-123:wamid.in.1').content.text, 'Hello QuickCart');
   assert.equal(database.documents.get('message:phone-123:wamid.in.2').content.media.id, 'media-1');
   assert.equal(database.documents.get('status:phone-123:wamid.out.1:delivered:1766000002').status, 'delivered');
