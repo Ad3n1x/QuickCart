@@ -8,7 +8,7 @@ actually works.
 
 `.github/workflows/backup.yml` runs every Monday at 02:17 UTC (and on demand):
 
-1. Fails immediately if the `MONGODB_URI` repository secret is missing, so a
+1. Fails immediately if the `MONGODB_BACKUP_URI` repository secret is missing, so a
    silent no-op is impossible.
 2. Takes a logical dump with `mongodump --gzip --archive`.
 3. **Parses the archive with `mongorestore --dryRun` before uploading.** A
@@ -25,11 +25,10 @@ anyone with repository admin access. Set the secret.
 
 | Secret | Required | Purpose |
 | --- | --- | --- |
-| `MONGODB_URI` | yes | Connection string for the production database |
+| `MONGODB_BACKUP_URI` | yes | Connection string for a dedicated Atlas backup user with only `read` on `quickcart` |
 | `BACKUP_PASSPHRASE` | strongly recommended | Encrypts the artifact at rest |
 
-Both live under **Settings → Secrets and variables → Actions**. Use a database
-user that can read every collection; the runtime application user already can.
+Store these under **Settings → Secrets and variables → Actions**. The backup identity must have only the built-in `read` role on the `quickcart` database and must be separate from the runtime application identity. For the restore drill, create a temporary user with `readWrite` only on `quickcart_restore_test`, place its URI in your local `MONGODB_RESTORE_URI` environment variable, and revoke that temporary user after the drill. Do not use an Atlas project-owner or database-administrator credential.
 
 ## Restore drill — run this once now, then quarterly
 
@@ -49,11 +48,11 @@ openssl enc -d -aes-256-cbc -pbkdf2 -in ./restore/quickcart-*.gz.enc \
 sha256sum -c ./restore/*.sha256   # or compare manually
 
 # 4. Restore into a scratch database, never the live one
-mongorestore --uri="$MONGODB_URI" --archive=./restore/backup.gz --gzip \
+mongorestore --uri="$MONGODB_RESTORE_URI" --archive=./restore/backup.gz --gzip \
   --nsFrom='quickcart.*' --nsTo='quickcart_restore_test.*'
 
 # 5. Prove the data is really there
-mongosh "$MONGODB_URI" --eval '
+mongosh "$MONGODB_RESTORE_URI" --eval '
   const d = db.getSiblingDB("quickcart_restore_test");
   ["stores","orders","users","customer_users","payment_events","order_refunds"]
     .forEach(c => print(c.padEnd(18), d.getCollection(c).countDocuments()));
