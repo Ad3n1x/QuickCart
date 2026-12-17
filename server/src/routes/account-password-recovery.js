@@ -67,7 +67,7 @@ export function registerAccountPasswordRecoveryRoutes(app, { db, hashToken, rand
         if (!record?.accountId) return res.status(400).json({ error: "This reset link is invalid, expired, or has already been used.", code: "PASSWORD_RESET_INVALID" });
 
         const passwordHash = await bcrypt.hash(password, 12);
-        const result = await database.collection(config.collection).updateOne({ id: record.accountId }, { $set: { passwordHash, passwordChangedAt: new Date() } });
+        const result = await database.collection(config.collection).updateOne({ id: record.accountId }, { $set: { passwordHash, passwordChangedAt: new Date() }, $inc: { authVersion: 1 } });
         if (!result.matchedCount) return res.status(400).json({ error: "This account could not be found. Request a new reset link.", code: "PASSWORD_RESET_ACCOUNT_MISSING" });
         await resets.deleteMany({ accountType, accountId: record.accountId });
         res.setHeader("Cache-Control", "no-store");

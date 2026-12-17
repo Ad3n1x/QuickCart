@@ -1,4 +1,11 @@
+import { rateLimit } from "express-rate-limit";
+import { isValidEmail } from "../utils/email.js";
+
+const routeGuard=rateLimit({windowMs:60000,limit:1200,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
+
 export function registerOrderRoutes(app,{db,auth,customerAuth,customerTokenFor,now,randomUUID,randomBytes,hashToken,getUserStore,jwt,jwtSecret,emailPattern,sendOrderUpdateEmail}) {
+app.use('/api/orders',routeGuard);
+app.use('/api/customer/orders',routeGuard);
 const notifyOrderUpdate=async(database,order,storeName)=>{
  try{
   if(typeof sendOrderUpdateEmail!=="function"||!order?.customerEmail)return;
@@ -12,17 +19,15 @@ app.post('/api/orders',async(req,res)=>{try{
  const hasBearer=customerAuthHeader.toLowerCase().startsWith('bearer ');
  const customerToken=hasBearer?customerAuthHeader.slice(7).trim():'';
  let customerPayload=null;
- if(customerToken){
-  try{const payload=jwt.verify(customerToken,jwtSecret);if(payload?.role==='customer'&&payload?.sub&&emailPattern.test(String(payload.email||'')))customerPayload=payload;}catch{}
-  if(!customerPayload)return res.status(401).json({error:'Your customer session is invalid. Sign in again or continue as a guest.',code:'INVALID_CUSTOMER_SESSION'});
- }
+ try{const payload=jwt.verify(customerToken,jwtSecret,{algorithms:['HS256'],issuer:'quickcart',audience:'quickcart-customer'});if(payload?.role==='customer'&&payload?.sub&&isValidEmail(String(payload.email||''))){const currentCustomer=await database.collection('customer_users').findOne({id:payload.sub},{projection:{id:1,email:1,emailVerified:1,authVersion:1,isActive:1,disabled:1,suspendedAt:1,deletedAt:1,status:1}});const unavailable=!currentCustomer||currentCustomer.emailVerified!==true||currentCustomer.isActive===false||currentCustomer.disabled===true||Boolean(currentCustomer.suspendedAt)||Boolean(currentCustomer.deletedAt)||Boolean(currentCustomer.status&&currentCustomer.status!=='active');if(!unavailable&&Number(payload.authVersion||0)===Number(currentCustomer.authVersion||0))customerPayload={...payload,email:currentCustomer.email};}}catch{}
+ if(customerToken&&!customerPayload)return res.status(401).json({error:'Your customer session is invalid. Sign in again or continue as a guest.',code:'INVALID_CUSTOMER_SESSION'});
  const storeId=String(req.body.storeId||'').trim();
  const requested=Array.isArray(req.body.items)?req.body.items:[];
  const clientOrderId=String(req.body.clientOrderId||'').trim();
  const customerName=String(req.body.customerName||'').trim();
  const customerPhone=String(req.body.customerPhone||'').trim();
  const suppliedEmail=String(req.body.customerEmail||'').trim().toLowerCase();
- const customerEmail=customerPayload?String(customerPayload.email||'').trim().toLowerCase():(emailPattern.test(suppliedEmail)?suppliedEmail:'');
+ const customerEmail=customerPayload?String(customerPayload.email||'').trim().toLowerCase():(isValidEmail(suppliedEmail)?suppliedEmail:'');
  const address=String(req.body.address||'').trim();
  const fulfillment=String(req.body.fulfillment||'pickup');
  const discountCode=String(req.body.discountCode||'').trim().toUpperCase();
@@ -31,9 +36,13 @@ app.post('/api/orders',async(req,res)=>{try{
  if(clientOrderId){
   const existing=await database.collection('orders').findOne({storeId,clientOrderId,customerEmail});
   if(existing){
-   const replayToken=hashToken(clientOrderId+String(jwtSecret||''));
-   res.status(200).json({orderId:existing.id,subtotal:existing.subtotal,deliveryFee:existing.deliveryFee,discount:existing.discount,total:existing.total,confirmationToken:replayToken,replayed:true});
-   return;
+   // An idempotency key and an email address are not proof of guest-order ownership.
+   // Only the same authenticated customer may receive a replay summary; never reissue
+   // the original guest confirmation secret from a predictable client-supplied key.
+   if(!customerPayload||existing.customerId!==customerPayload.sub){
+    return res.status(409).json({error:'An order with this request identifier already exists. Check your order history or contact the store.',code:'ORDER_ALREADY_EXISTS'});
+   }
+   return res.status(200).json({orderId:existing.id,subtotal:existing.subtotal,deliveryFee:existing.deliveryFee,discount:existing.discount,total:existing.total,replayed:true});
   }
  }
  const store=await database.collection('stores').findOne({id:storeId});
@@ -64,7 +73,7 @@ app.post('/api/orders',async(req,res)=>{try{
   discountDetails={code:record.code,type:record.type,value:record.value};
  }
  const total=Math.max(0,Math.round((subtotal+deliveryFee-discount)*100)/100);
- const confirmationToken=clientOrderId?hashToken(clientOrderId+String(jwtSecret||'')):randomBytes(24).toString('hex');
+ const confirmationToken=randomBytes(32).toString('hex');
  const order={id:randomUUID(),storeId,clientOrderId:clientOrderId||null,customerId:customerPayload?.sub||null,customerEmail,customerName,customerPhone,address,fulfillment,paymentMethod:String(req.body.paymentMethod||'pay_on_delivery'),items,subtotal,deliveryFee,discount,discountCode:discountDetails?.code||'',discountDetails,total,status:'new',paymentStatus:'pending',receiptData:req.body.receiptData&&typeof req.body.receiptData==='object'?{merchant:String(req.body.receiptData.merchant||''),date:String(req.body.receiptData.date||''),total:String(req.body.receiptData.total||''),tax:String(req.body.receiptData.tax||''),receiptNo:String(req.body.receiptData.receiptNo||'')}:null,customerConfirmationTokenHash:hashToken(confirmationToken),customerConfirmedAt:null,guestCheckout:!customerPayload,createdAt:now()};
  const changed=[];
  try{
@@ -79,7 +88,8 @@ app.post('/api/orders',async(req,res)=>{try{
   if(error?.status===409)return res.status(409).json({error:error.message});
   if(error?.code===11000&&clientOrderId){
    const existing=await database.collection('orders').findOne({storeId,clientOrderId,customerEmail});
-   if(existing){res.status(200).json({orderId:existing.id,subtotal:existing.subtotal,deliveryFee:existing.deliveryFee,discount:existing.discount,total:existing.total,confirmationToken:hashToken(clientOrderId+String(jwtSecret||'')),replayed:true});return;}
+   if(existing&&customerPayload&&existing.customerId===customerPayload.sub){res.status(200).json({orderId:existing.id,subtotal:existing.subtotal,deliveryFee:existing.deliveryFee,discount:existing.discount,total:existing.total,replayed:true});return;}
+   if(existing)return res.status(409).json({error:'An order with this request identifier already exists. Check your order history or contact the store.',code:'ORDER_ALREADY_EXISTS'});
   }
   throw error;
  }
@@ -98,15 +108,15 @@ app.post('/api/orders/:id/customer-update',async(req,res)=>{try{
   // Accept the original per-order secret, or a verified customer session for the same email.
   // This lets customers recover after browser storage was cleared without weakening order ownership.
   let authorized=Boolean(confirmationToken&&order.customerConfirmationTokenHash&&hashToken(confirmationToken)===order.customerConfirmationTokenHash);
-  if(!authorized){
-    const header=String(req.headers.authorization||''),bearer=header.startsWith('Bearer ')?header.slice(7).trim():'';
-    if(bearer){
-      try{
-        const payload=jwt.verify(bearer,jwtSecret);
-        authorized=payload?.role==='customer'&&Boolean(payload?.sub)&&String(payload?.email||'').trim().toLowerCase()===String(order.customerEmail||'').trim().toLowerCase();
-      }catch{}
+  const header=String(req.headers.authorization||''),bearer=header.startsWith('Bearer ')?header.slice(7).trim():'';
+  try{
+    const payload=jwt.verify(bearer,jwtSecret,{algorithms:['HS256'],issuer:'quickcart',audience:'quickcart-customer'});
+    if(payload?.role==='customer'&&payload?.sub){
+      const currentCustomer=await database.collection('customer_users').findOne({id:payload.sub},{projection:{id:1,email:1,emailVerified:1,authVersion:1,isActive:1,disabled:1,suspendedAt:1,deletedAt:1,status:1}});
+      const unavailable=!currentCustomer||currentCustomer.emailVerified!==true||currentCustomer.isActive===false||currentCustomer.disabled===true||Boolean(currentCustomer.suspendedAt)||Boolean(currentCustomer.deletedAt)||Boolean(currentCustomer.status&&currentCustomer.status!=='active');
+      authorized=authorized||(!unavailable&&Number(payload.authVersion||0)===Number(currentCustomer.authVersion||0)&&String(currentCustomer.email||'').trim().toLowerCase()===String(order.customerEmail||'').trim().toLowerCase());
     }
-  }
+  }catch{}
   if(!authorized)return res.status(403).json({error:'Please sign in with the customer account used to place this order, or use the original order confirmation token.'});
   if(!['new','confirmed'].includes(order.status))return res.status(409).json({error:'This order can no longer be changed because the seller has started processing it.'});
   const eligible={id:order.id,status:{$in:['new','confirmed']},items:order.items};
@@ -149,11 +159,11 @@ app.post('/api/orders/:id/customer-update',async(req,res)=>{try{
   const updated=await orders.findOne({id:order.id});
   return res.json({cancelled:false,order:{id:updated.id,storeId:updated.storeId,items:updated.items,total:updated.total,subtotal:updated.subtotal,discount:updated.discount,status:updated.status,fulfillment:updated.fulfillment,updatedAt:updated.updatedAt,createdAt:updated.createdAt,customerName:updated.customerName,customerEmail:updated.customerEmail,customerPhone:updated.customerPhone,address:updated.address,paymentMethod:updated.paymentMethod,receiptData:updated.receiptData}});
 }catch(error){console.error(error);res.status(500).json({error:'Unable to update this order.'});}});
-app.post('/api/orders/:id/customer-confirm',async(req,res)=>{try{const database=await db(),orders=database.collection('orders');const order=await orders.findOne({id:req.params.id});if(!order)return res.status(404).json({error:'Order not found.'});if(!req.body?.confirmationToken||hashToken(String(req.body.confirmationToken))!==order.customerConfirmationTokenHash)return res.status(403).json({error:'Invalid customer confirmation.'});const target=order.fulfillment==='pickup'?'picked_up':'delivered';if(['cancelled','picked_up','delivered'].includes(order.status))return res.status(400).json({error:'This order has already been completed or cancelled.'});if(order.fulfillment==='pickup'&&order.status!=='ready')return res.status(400).json({error:'The seller must mark this pickup as ready before you can confirm it.'});if(order.fulfillment==='delivery'&&order.status!=='shipped')return res.status(400).json({error:'The seller must mark this order as shipped before you can confirm delivery.'});await orders.updateOne({id:order.id},{$set:{status:target,customerConfirmedAt:now(),updatedAt:now()}});res.json({confirmed:true,status:target,updatedAt:now()});}catch(error){console.error(error);res.status(500).json({error:'Unable to confirm the order.'});}});
+app.post('/api/orders/:id/customer-confirm',async(req,res)=>{try{const database=await db(),orders=database.collection('orders');const order=await orders.findOne({id:req.params.id});if(!order)return res.status(404).json({error:'Order not found.'});if(!req.body?.confirmationToken||hashToken(String(req.body.confirmationToken))!==order.customerConfirmationTokenHash)return res.status(403).json({error:'Invalid customer confirmation.'});const target=order.fulfillment==='pickup'?'picked_up':'delivered';if(['cancelled','picked_up','delivered'].includes(order.status))return res.status(400).json({error:'This order has already been completed or cancelled.'});if(order.fulfillment==='pickup'&&order.status!=='ready')return res.status(400).json({error:'The seller must mark this pickup as ready before you can confirm it.'});if(order.fulfillment==='delivery'&&order.status!=='shipped')return res.status(400).json({error:'The seller must mark this order as shipped before you can confirm delivery.'});const confirmedAt=now(),result=await orders.updateOne({id:order.id,storeId:order.storeId,status:order.status,customerConfirmationTokenHash:order.customerConfirmationTokenHash},{$set:{status:target,customerConfirmedAt:confirmedAt,updatedAt:confirmedAt}});if(!result.modifiedCount)return res.status(409).json({error:'This order changed before confirmation. Refresh its status and try again.'});res.json({confirmed:true,status:target,updatedAt:confirmedAt});}catch(error){console.error(error);res.status(500).json({error:'Unable to confirm the order.'});}});
 app.post('/api/orders/:id/customer-status',async(req,res)=>{try{const database=await db(),order=await database.collection('orders').findOne({id:req.params.id});if(!order)return res.status(404).json({error:'Order not found.'});if(!req.body?.confirmationToken||hashToken(String(req.body.confirmationToken))!==order.customerConfirmationTokenHash)return res.status(403).json({error:'Invalid customer confirmation token.'});res.json({orderId:order.id,status:order.status,fulfillment:order.fulfillment,total:order.total,whatsappSent:order.whatsappSent===true,whatsappSentAt:order.whatsappSentAt||null,updatedAt:order.updatedAt||order.createdAt});}catch(error){console.error(error);res.status(500).json({error:'Unable to retrieve order status.'});}});
 app.post('/api/orders/:id/customer-whatsapp-sent',async(req,res)=>{try{const database=await db(),orders=database.collection('orders'),order=await orders.findOne({id:req.params.id});if(!order)return res.status(404).json({error:'Order not found.'});if(!req.body?.confirmationToken||hashToken(String(req.body.confirmationToken))!==order.customerConfirmationTokenHash)return res.status(403).json({error:'Invalid customer confirmation token.'});if(order.status==='cancelled')return res.status(409).json({error:'This order was cancelled and cannot be marked as sent.'});if(order.whatsappSent===true)return res.json({orderId:order.id,whatsappSent:true,whatsappSentAt:order.whatsappSentAt||null,updatedAt:order.updatedAt||order.createdAt});const sentAt=now(),result=await orders.updateOne({id:order.id,status:order.status,whatsappSent:{$ne:true}},{$set:{whatsappSent:true,whatsappSentAt:sentAt,updatedAt:sentAt}});const updated=await orders.findOne({id:order.id});if(!updated)return res.status(404).json({error:'Order not found.'});if(!result.modifiedCount&&updated.whatsappSent!==true)return res.status(409).json({error:'Order changed while confirming. Refresh and try again.'});res.json({orderId:updated.id,whatsappSent:updated.whatsappSent===true,whatsappSentAt:updated.whatsappSentAt||null,updatedAt:updated.updatedAt||updated.createdAt});}catch(error){console.error(error);res.status(500).json({error:'Unable to save WhatsApp confirmation.'});}});
 
-app.get('/api/customer/orders',customerAuth,async(req,res)=>{try{const database=await db(),email=String(req.customer.email||'').trim().toLowerCase();if(!emailPattern.test(email))return res.status(401).json({error:'Customer email is missing from this session.',code:'INVALID_CUSTOMER_EMAIL'});const orders=await database.collection('orders').find({customerEmail:email},{projection:{customerConfirmationTokenHash:0}}).sort({createdAt:-1}).limit(100).toArray();res.json({orders});}catch(error){console.error(error);res.status(500).json({error:'Unable to load customer order history.'});}});
+app.get('/api/customer/orders',customerAuth,async(req,res)=>{try{const database=await db(),email=String(req.customer.email||'').trim().toLowerCase();if(!isValidEmail(email))return res.status(401).json({error:'Customer email is missing from this session.',code:'INVALID_CUSTOMER_EMAIL'});const orders=await database.collection('orders').find({customerEmail:email},{projection:{customerConfirmationTokenHash:0}}).sort({createdAt:-1}).limit(100).toArray();res.json({orders});}catch(error){console.error(error);res.status(500).json({error:'Unable to load customer order history.'});}});
 // Seller-created orders: useful for phone, walk-in, Instagram and WhatsApp sales.
 // Seller-created orders support catalogue items (with stock reservation) and custom one-off items.
 app.post('/api/orders/manual',auth,async(req,res)=>{try{
@@ -161,8 +171,8 @@ app.post('/api/orders/manual',auth,async(req,res)=>{try{
  if(!store)return res.status(404).json({error:'Store not found.'});
  const customerName=String(req.body.customerName||'').trim(),customerPhone=String(req.body.customerPhone||'').trim(),customerEmail=String(req.body.customerEmail||'').trim().toLowerCase(),address=String(req.body.address||'').trim(),fulfillment=String(req.body.fulfillment||'pickup');
  const rawItems=Array.isArray(req.body.items)?req.body.items:[];
- if(!customerName||!customerPhone||customerPhone.replace(/\\D/g,'').length<7||!rawItems.length)return res.status(400).json({error:'Enter a customer name, valid WhatsApp number and at least one item.'});
- if(customerEmail&&!emailPattern.test(customerEmail))return res.status(400).json({error:'Enter a valid customer email or leave it blank.'});
+ if(!customerName||!customerPhone||customerPhone.replace(/\D/g,'').length<7||!rawItems.length)return res.status(400).json({error:'Enter a customer name, valid WhatsApp number and at least one item.'});
+ if(customerEmail&&!isValidEmail(customerEmail))return res.status(400).json({error:'Enter a valid customer email or leave it blank.'});
  if(!['pickup','delivery'].includes(fulfillment))return res.status(400).json({error:'Choose pickup or delivery.'});
  if(fulfillment==='delivery'&&(!store.deliveryEnabled||!address))return res.status(400).json({error:'Enable delivery and enter the delivery address before creating this order.'});
  const catalogue=await database.collection('products').find({storeId:store.id,active:true}).toArray();

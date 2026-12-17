@@ -25,7 +25,7 @@ Content-Type: application/json
 {"name":"My AI assistant","storeId":"<your-store-id>"}
 ```
 
-The returned access token is restricted to the selected store and receives `quickcart:read` and `quickcart:write` scopes. All write tools require an explicit `confirm: true` argument. The token never grants access to another seller's store. It expires after 90 days. Up to three active tokens are allowed per store. Never paste a token into a public prompt, issue, repository, screenshot or shared configuration.
+The returned access token is restricted to the selected store and receives only the resource-specific permissions selected in the connection screen. Read and write scopes are separate for store settings, products, order summaries, sensitive order fulfilment details, analytics, customers, finance, discounts, suppliers, inventory, purchase orders, deliveries, referrals, invoices and checkout follow-up. Sensitive buyer contact and delivery details require the separate `quickcart:orders:details:read` grant. New tokens default to store, product and order read access only. All write tools require an explicit `confirm: true` argument. Legacy broad `quickcart:read` and `quickcart:write` tokens remain recognized for compatibility; replace them with narrower grants. The token never grants access to another seller's store. It expires after 90 days. Up to three active tokens are allowed per store. Never paste a token into a public prompt, issue, repository, screenshot or shared configuration.
 
 List token metadata with `GET /api/integrations/mcp-tokens` and revoke a token with `DELETE /api/integrations/mcp-tokens/:id`. These management routes require the seller's normal session token. The stored token is hashed; the original secret cannot be retrieved after creation.
 
@@ -87,7 +87,7 @@ Recommended additions, in priority order:
 
 1. **Connection diagnostics:** a server health/test action in the seller UI, last successful connection, last-used time, clearer expired/revoked/invalid-token errors.
 2. **Client-specific setup guides:** copy-ready setup snippets for popular MCP clients, kept aligned with each client's current supported authentication flow.
-3. **Granular permissions:** separate scopes for products, inventory, orders and analytics instead of one broad read scope.
+3. **Negative scope tests:** verify that every tool is hidden and denied unless its exact resource/action scope is granted, including legacy-scope compatibility tests.
 4. **Auditable write permissions:** optional seller-approved actions (for example, update stock or change order status), with explicit confirmation before every consequential change and a complete audit log. Keep write access off by default.
 5. **Usage and security controls:** per-token usage history, last-used display, rate limits, suspicious-use alerts, and an option to rotate a token.
 6. **Webhook/event subscriptions:** notify connected systems about new orders and stock changes without repeatedly polling.

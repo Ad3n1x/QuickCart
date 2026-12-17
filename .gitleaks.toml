@@ -1,0 +1,4 @@
+title = "QuickCart Gitleaks configuration"
+
+[extend]
+useDefault = true

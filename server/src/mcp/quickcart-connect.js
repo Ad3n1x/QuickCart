@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
+import { rateLimit } from "express-rate-limit";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import * as z from "zod/v4";
@@ -7,7 +8,69 @@ import { GridFSBucket, ObjectId } from "mongodb";
 const MAX_LIMIT = 100;
 const TOKEN_TTL_DAYS = 90;
 const MAX_ACTIVE_TOKENS_PER_STORE = 3;
-const tokenHash = token => createHash("sha256").update(token).digest("hex");
+export const SELLER_MCP_SCOPES = [
+  "quickcart:store:read", "quickcart:store:write",
+  "quickcart:products:read", "quickcart:products:write",
+  "quickcart:orders:read", "quickcart:orders:details:read", "quickcart:orders:write",
+  "quickcart:analytics:read", "quickcart:customers:read",
+  "quickcart:finance:read", "quickcart:finance:write",
+  "quickcart:discounts:read", "quickcart:discounts:write",
+  "quickcart:suppliers:read", "quickcart:suppliers:write",
+  "quickcart:inventory:read", "quickcart:inventory:write",
+  "quickcart:purchase-orders:read", "quickcart:purchase-orders:write",
+  "quickcart:deliveries:read", "quickcart:deliveries:write",
+  "quickcart:referrals:read", "quickcart:referrals:write",
+  "quickcart:invoices:read", "quickcart:invoices:write",
+  "quickcart:checkout:read", "quickcart:checkout:write"
+];
+export const TOOL_SCOPES = {
+  quickcart_store_profile: "quickcart:store:read",
+  quickcart_list_products: "quickcart:products:read",
+  quickcart_list_orders: "quickcart:orders:read",
+  quickcart_sales_summary: "quickcart:analytics:read",
+  quickcart_update_store: "quickcart:store:write",
+  quickcart_upload_image: "quickcart:store:write",
+  quickcart_delete_image: "quickcart:store:write",
+  quickcart_create_product: "quickcart:products:write",
+  quickcart_update_product: "quickcart:products:write",
+  quickcart_delete_product: "quickcart:products:write",
+  quickcart_update_order_status: "quickcart:orders:write",
+  quickcart_create_discount: "quickcart:discounts:write",
+  quickcart_list_customers: "quickcart:customers:read",
+  quickcart_list_business_finance: "quickcart:finance:read",
+  quickcart_record_expense: "quickcart:finance:write",
+  quickcart_update_invoice_status: "quickcart:invoices:write",
+  quickcart_list_discounts: "quickcart:discounts:read",
+  quickcart_delete_discount: "quickcart:discounts:write",
+  quickcart_list_suppliers: "quickcart:suppliers:read",
+  quickcart_create_supplier: "quickcart:suppliers:write",
+  quickcart_adjust_stock: "quickcart:inventory:write",
+  quickcart_list_stock_movements: "quickcart:inventory:read",
+  quickcart_list_purchase_orders: "quickcart:purchase-orders:read",
+  quickcart_list_deliveries: "quickcart:deliveries:read",
+  quickcart_list_referrals: "quickcart:referrals:read",
+  quickcart_create_referral: "quickcart:referrals:write",
+  quickcart_get_order_details: "quickcart:orders:details:read",
+  quickcart_list_expenses: "quickcart:finance:read",
+  quickcart_list_invoices: "quickcart:invoices:read",
+  quickcart_create_invoice: "quickcart:invoices:write",
+  quickcart_list_recommendations: "quickcart:analytics:read",
+  quickcart_create_purchase_order: "quickcart:purchase-orders:write",
+  quickcart_receive_purchase_order: "quickcart:purchase-orders:write",
+  quickcart_assign_delivery: "quickcart:deliveries:write",
+  quickcart_update_delivery: "quickcart:deliveries:write",
+  quickcart_list_abandoned_checkouts: "quickcart:checkout:read",
+  quickcart_prepare_checkout_followup: "quickcart:checkout:write"
+};
+
+export function sellerMcpScopeAllowed(scopes, toolName) {
+  const requiredScope = TOOL_SCOPES[toolName];
+  if (!requiredScope) return false;
+  const granted = new Set(Array.isArray(scopes) ? scopes : []);
+  return granted.has(requiredScope);
+}
+const tokenHash = token => hash("sha256", String(token), "hex");
+const routeGuard = rateLimit({windowMs:60000,limit:1200,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
 
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
@@ -15,7 +78,7 @@ function textResult(value) {
 
 export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, randomBytes }) {
   // Seller-session protected token management. The seller JWT is never used by MCP clients.
-  app.post("/api/integrations/mcp-tokens", auth, async (req, res) => {
+  app.post("/api/integrations/mcp-tokens", routeGuard, auth, async (req, res) => {
     try {
       const database = await db();
       const store = req.body?.storeId
@@ -31,13 +94,19 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
         return res.status(409).json({ error: "This store already has the maximum of three active QuickCart Connect tokens. Revoke one before creating another.", code: "MCP_TOKEN_LIMIT" });
       }
 
+      const requestedScopes = Array.isArray(req.body?.scopes)
+        ? [...new Set(req.body.scopes)]
+        : ["quickcart:store:read", "quickcart:products:read", "quickcart:orders:read"];
+      if (!requestedScopes.length || requestedScopes.some(scope => !SELLER_MCP_SCOPES.includes(scope))) {
+        return res.status(400).json({ error: "Choose at least one valid QuickCart Connect permission.", code: "MCP_INVALID_SCOPES" });
+      }
       const token = "qc_mcp_" + randomBytes(32).toString("base64url");
       const createdAt = new Date();
       const expiresAt = new Date(createdAt.getTime() + TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
       const record = {
         id: randomUUID(), userId: req.user.sub, storeId: store.id,
         name: String(req.body?.name || "QuickCart Connect").trim().slice(0, 60) || "QuickCart Connect",
-        tokenHash: tokenHash(token), scopes: ["quickcart:read", "quickcart:write"],
+        tokenHash: tokenHash(token), scopes: requestedScopes, authVersion: Number(req.user.authVersion || 0),
         createdAt: createdAt.toISOString(), expiresAt
       };
       await tokens.insertOne(record);
@@ -51,7 +120,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
     }
   });
 
-  app.get("/api/integrations/mcp-tokens", auth, async (req, res) => {
+  app.get("/api/integrations/mcp-tokens", routeGuard, auth, async (req, res) => {
     try {
       const database = await db();
       const store = await getUserStore(database, req);
@@ -66,7 +135,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
     }
   });
 
-  app.delete("/api/integrations/mcp-tokens/:id", auth, async (req, res) => {
+  app.delete("/api/integrations/mcp-tokens/:id", routeGuard, auth, async (req, res) => {
     try {
       const database = await db();
       const store = await getUserStore(database, req);
@@ -85,9 +154,15 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
 
   const authenticateMcpToken = async (req, res, next) => {
     try {
-      const authorization = String(req.headers.authorization || "");
-      const bearerMatch = authorization.match(/^Bearer\s+(.+)$/i);
-      const token = (bearerMatch?.[1] || String(req.headers["x-api-key"] || "")).trim();
+      const rawAuthorization = req.headers?.authorization;
+      const authorization = typeof rawAuthorization === "string" && rawAuthorization.length <= 4096
+        ? rawAuthorization
+        : "";
+      const hasBearerPrefix = authorization.length >= 7 && authorization.slice(0, 7).toLowerCase() === "bearer ";
+      const bearer = hasBearerPrefix ? authorization.slice(7).trim() : "";
+      const rawApiKey = req.headers?.["x-api-key"];
+      const rawToken = bearer || rawApiKey;
+      const token = typeof rawToken === "string" && rawToken.length <= 4096 ? rawToken.trim() : "";
       if (!token.startsWith("qc_mcp_")) {
         res.setHeader("WWW-Authenticate", 'Bearer realm="QuickCart Connect"');
         return res.status(401).json({ error: "A QuickCart Connect access token is required.", code: "MCP_AUTH_REQUIRED" });
@@ -96,15 +171,19 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       const database = await db();
       const record = await database.collection("mcp_access_tokens").findOne({
         tokenHash: tokenHash(token), revokedAt: { $exists: false }, expiresAt: { $gt: new Date().toISOString() },
-        scopes: "quickcart:read"
+        scopes: { $in: SELLER_MCP_SCOPES }
       });
       if (!record) return res.status(401).json({ error: "The QuickCart Connect token is invalid, expired or revoked.", code: "MCP_INVALID_TOKEN" });
 
       const [user, store] = await Promise.all([
-        database.collection("users").findOne({ id: record.userId, emailVerified: true }, { projection: { _id: 0, id: 1 } }),
+        database.collection("users").findOne({ id: record.userId }, { projection: { _id: 0, id: 1, emailVerified: 1, authVersion: 1, isActive: 1, disabled: 1, suspendedAt: 1, deletedAt: 1, status: 1 } }),
         database.collection("stores").findOne({ id: record.storeId, userId: record.userId }, { projection: { _id: 0, id: 1, storeName: 1 } })
       ]);
-      if (!user || !store) return res.status(401).json({ error: "The linked seller account or store is no longer available.", code: "MCP_ACCOUNT_UNAVAILABLE" });
+      const unavailable = !user || user.emailVerified !== true || user.isActive === false || user.disabled === true ||
+        Boolean(user.suspendedAt) || Boolean(user.deletedAt) || Boolean(user.status && user.status !== "active");
+      if (unavailable || Number(record.authVersion || 0) !== Number(user.authVersion || 0) || !store) {
+        return res.status(401).json({ error: "The linked seller account or store is no longer available. Reconnect QuickCart Connect.", code: "MCP_ACCOUNT_UNAVAILABLE" });
+      }
 
       await database.collection("mcp_access_tokens").updateOne(
         { id: record.id, revokedAt: { $exists: false } },
@@ -129,8 +208,13 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       { name: "quickcart-connect", version: "1.0.0" },
       { capabilities: { tools: {} } }
     );
+    const grantedScopes = new Set(authInfo?.scopes || []);
+    const registerTool = (name, config, handler) => {
+      if (!TOOL_SCOPES[name]) throw new Error("MCP tool is missing an explicit permission mapping: " + name);
+      if (sellerMcpScopeAllowed([...grantedScopes], name)) server.registerTool(name, config, handler);
+    };
 
-    server.registerTool(
+    registerTool(
       "quickcart_store_profile",
       {
         title: "Get store profile",
@@ -148,7 +232,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_list_products",
       {
         title: "List store products",
@@ -171,7 +255,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_list_orders",
       {
         title: "List store orders",
@@ -192,7 +276,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_sales_summary",
       {
         title: "Summarise store sales",
@@ -221,12 +305,13 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
     );
 
 
-    const canWrite = authInfo?.scopes?.includes("quickcart:write") === true;
+    const canWrite = grantedScopes.has("quickcart:write") ||
+      SELLER_MCP_SCOPES.some(scope => scope.endsWith(":write") && grantedScopes.has(scope));
     const requireWrite = () => {
       if (!canWrite) throw new Error("This connection is read-only. Create a new QuickCart Connect token with write access.");
     };
 
-    server.registerTool(
+    registerTool(
       "quickcart_update_store",
       {
         title: "Update store settings",
@@ -259,7 +344,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_upload_image",
       {
         title: "Upload an image",
@@ -327,7 +412,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_delete_image",
       {
         title: "Delete an uploaded image",
@@ -355,7 +440,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_create_product",
       {
         title: "Create a product",
@@ -381,7 +466,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_update_product",
       {
         title: "Update a product",
@@ -415,7 +500,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_delete_product",
       {
         title: "Delete a product",
@@ -433,7 +518,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_update_order_status",
       {
         title: "Update order status",
@@ -477,7 +562,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_create_discount",
       {
         title: "Create a discount",
@@ -504,7 +589,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_list_customers",
       {
         title: "List store customers",
@@ -519,7 +604,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_list_business_finance",
       {
         title: "Read business finance",
@@ -540,7 +625,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_record_expense",
       {
         title: "Record a business expense",
@@ -558,7 +643,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool(
+    registerTool(
       "quickcart_update_invoice_status",
       {
         title: "Update invoice status",
@@ -580,51 +665,51 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
       }
     );
 
-    server.registerTool("quickcart_list_discounts",{title:"List discount codes",description:"List discount codes for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const discounts=await database.collection("discounts").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:discounts.length,discounts});});
+    registerTool("quickcart_list_discounts",{title:"List discount codes",description:"List discount codes for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const discounts=await database.collection("discounts").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:discounts.length,discounts});});
 
-    server.registerTool("quickcart_delete_discount",{title:"Delete discount code",description:"Delete a discount code belonging to this store. Requires explicit confirmation.",inputSchema:z.object({discountId:z.string().min(1),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({discountId,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const deleted=await database.collection("discounts").deleteOne({id:discountId,storeId});if(!deleted.deletedCount)throw new Error("Discount not found.");return textResult({deleted:true,discountId});});
+    registerTool("quickcart_delete_discount",{title:"Delete discount code",description:"Delete a discount code belonging to this store. Requires explicit confirmation.",inputSchema:z.object({discountId:z.string().min(1),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({discountId,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const deleted=await database.collection("discounts").deleteOne({id:discountId,storeId});if(!deleted.deletedCount)throw new Error("Discount not found.");return textResult({deleted:true,discountId});});
 
-    server.registerTool("quickcart_list_suppliers",{title:"List suppliers",description:"List suppliers for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const suppliers=await database.collection("businessSuppliers").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:suppliers.length,suppliers});});
+    registerTool("quickcart_list_suppliers",{title:"List suppliers",description:"List suppliers for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const suppliers=await database.collection("businessSuppliers").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:suppliers.length,suppliers});});
 
-    server.registerTool("quickcart_create_supplier",{title:"Create supplier",description:"Add a supplier to this seller store.",inputSchema:z.object({name:z.string().trim().min(1).max(120),phone:z.string().max(40).optional().default(""),email:z.string().email().optional(),notes:z.string().max(1000).optional().default(""),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({name,phone,email,notes,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const supplier={id:randomUUID(),storeId,name,phone,email:email||"",notes,active:true,createdAt:new Date().toISOString(),createdBy:userId};await database.collection("businessSuppliers").insertOne(supplier);return textResult({created:true,supplier});});
+    registerTool("quickcart_create_supplier",{title:"Create supplier",description:"Add a supplier to this seller store.",inputSchema:z.object({name:z.string().trim().min(1).max(120),phone:z.string().max(40).optional().default(""),email:z.string().email().optional(),notes:z.string().max(1000).optional().default(""),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({name,phone,email,notes,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const supplier={id:randomUUID(),storeId,name,phone,email:email||"",notes,active:true,createdAt:new Date().toISOString(),createdBy:userId};await database.collection("businessSuppliers").insertOne(supplier);return textResult({created:true,supplier});});
 
-    server.registerTool("quickcart_adjust_stock",{title:"Adjust stock",description:"Adjust product stock and write an inventory movement record. Negative adjustments cannot exceed available stock.",inputSchema:z.object({productId:z.string().min(1),quantity:z.number().int().refine(v=>v!==0),reason:z.string().trim().min(1).max(160),reference:z.string().max(120).optional().default(""),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({productId,quantity,reason,reference,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const filter={id:productId,storeId,...(quantity<0?{stock:{$gte:Math.abs(quantity)}}:{})};const changed=await database.collection("products").updateOne(filter,{$inc:{stock:quantity}});if(!changed.modifiedCount)throw new Error("Product not found or insufficient stock.");const movement={id:randomUUID(),storeId,productId,quantity,reason,reference,createdBy:userId,createdAt:new Date().toISOString()};await database.collection("stockMovements").insertOne(movement);return textResult({updated:true,movement});});
+    registerTool("quickcart_adjust_stock",{title:"Adjust stock",description:"Adjust product stock and write an inventory movement record. Negative adjustments cannot exceed available stock.",inputSchema:z.object({productId:z.string().min(1),quantity:z.number().int().refine(v=>v!==0),reason:z.string().trim().min(1).max(160),reference:z.string().max(120).optional().default(""),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({productId,quantity,reason,reference,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const filter={id:productId,storeId,...(quantity<0?{stock:{$gte:Math.abs(quantity)}}:{})};const changed=await database.collection("products").updateOne(filter,{$inc:{stock:quantity}});if(!changed.modifiedCount)throw new Error("Product not found or insufficient stock.");const movement={id:randomUUID(),storeId,productId,quantity,reason,reference,createdBy:userId,createdAt:new Date().toISOString()};await database.collection("stockMovements").insertOne(movement);return textResult({updated:true,movement});});
 
-    server.registerTool("quickcart_list_stock_movements",{title:"List stock movements",description:"Read inventory adjustments for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const movements=await database.collection("stockMovements").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:movements.length,movements});});
+    registerTool("quickcart_list_stock_movements",{title:"List stock movements",description:"Read inventory adjustments for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const movements=await database.collection("stockMovements").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:movements.length,movements});});
 
-    server.registerTool("quickcart_list_purchase_orders",{title:"List purchase orders",description:"Read purchase orders for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const purchaseOrders=await database.collection("purchaseOrders").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:purchaseOrders.length,purchaseOrders});});
+    registerTool("quickcart_list_purchase_orders",{title:"List purchase orders",description:"Read purchase orders for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const purchaseOrders=await database.collection("purchaseOrders").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:purchaseOrders.length,purchaseOrders});});
 
-    server.registerTool("quickcart_list_deliveries",{title:"List deliveries",description:"Read delivery assignments for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const deliveries=await database.collection("deliveries").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:deliveries.length,deliveries});});
+    registerTool("quickcart_list_deliveries",{title:"List deliveries",description:"Read delivery assignments for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const deliveries=await database.collection("deliveries").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:deliveries.length,deliveries});});
 
-    server.registerTool("quickcart_list_referrals",{title:"List referral codes",description:"List referral codes for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const referrals=await database.collection("referralCodes").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:referrals.length,referrals});});
+    registerTool("quickcart_list_referrals",{title:"List referral codes",description:"List referral codes for this seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const referrals=await database.collection("referralCodes").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:referrals.length,referrals});});
 
-    server.registerTool("quickcart_create_referral",{title:"Create referral code",description:"Create a referral code for this store. Discount percentage is capped at 30 percent.",inputSchema:z.object({code:z.string().trim().min(4).max(32).regex(/^[A-Za-z0-9_-]+$/),discountPercent:z.number().min(0).max(30).optional().default(0),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({code,discountPercent,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const normalized=code.toUpperCase();if(await database.collection("referralCodes").findOne({storeId,code:normalized}))throw new Error("Referral code already exists.");const referral={id:randomUUID(),storeId,code:normalized,discountPercent,active:true,uses:0,createdAt:new Date().toISOString(),createdBy:userId};await database.collection("referralCodes").insertOne(referral);return textResult({created:true,referral});});
+    registerTool("quickcart_create_referral",{title:"Create referral code",description:"Create a referral code for this store. Discount percentage is capped at 30 percent.",inputSchema:z.object({code:z.string().trim().min(4).max(32).regex(/^[A-Za-z0-9_-]+$/),discountPercent:z.number().min(0).max(30).optional().default(0),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({code,discountPercent,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const normalized=code.toUpperCase();if(await database.collection("referralCodes").findOne({storeId,code:normalized}))throw new Error("Referral code already exists.");const referral={id:randomUUID(),storeId,code:normalized,discountPercent,active:true,uses:0,createdAt:new Date().toISOString(),createdBy:userId};await database.collection("referralCodes").insertOne(referral);return textResult({created:true,referral});});
 
-    server.registerTool("quickcart_get_order_details",{title:"Get order details",description:"Read the authenticated seller store order including buyer contact and delivery details needed to fulfil it. Payment secrets and customer confirmation tokens are never returned.",inputSchema:z.object({orderId:z.string().min(1)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({orderId})=>{const database=await db();const order=await database.collection("orders").findOne({id:orderId,storeId},{projection:{_id:0,id:1,items:1,subtotal:1,deliveryFee:1,discount:1,total:1,status:1,paymentStatus:1,fulfillment:1,customerName:1,customerPhone:1,customerEmail:1,address:1,paymentMethod:1,createdAt:1,updatedAt:1}});if(!order)throw new Error("Order not found in this store.");return textResult({order});});
+    registerTool("quickcart_get_order_details",{title:"Get order details",description:"Read the authenticated seller store order including buyer contact and delivery details needed to fulfil it. Payment secrets and customer confirmation tokens are never returned.",inputSchema:z.object({orderId:z.string().min(1)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({orderId})=>{const database=await db();const order=await database.collection("orders").findOne({id:orderId,storeId},{projection:{_id:0,id:1,items:1,subtotal:1,deliveryFee:1,discount:1,total:1,status:1,paymentStatus:1,fulfillment:1,customerName:1,customerPhone:1,customerEmail:1,address:1,paymentMethod:1,createdAt:1,updatedAt:1}});if(!order)throw new Error("Order not found in this store.");return textResult({order});});
 
-    server.registerTool("quickcart_list_expenses",{title:"List business expenses",description:"Read expense records for the authenticated seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const expenses=await database.collection("businessExpenses").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:expenses.length,expenses});});
+    registerTool("quickcart_list_expenses",{title:"List business expenses",description:"Read expense records for the authenticated seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const expenses=await database.collection("businessExpenses").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:expenses.length,expenses});});
 
-    server.registerTool("quickcart_list_invoices",{title:"List invoices",description:"Read invoices for the authenticated seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const invoices=await database.collection("businessInvoices").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:invoices.length,invoices});});
+    registerTool("quickcart_list_invoices",{title:"List invoices",description:"Read invoices for the authenticated seller store.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(50)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db();const invoices=await database.collection("businessInvoices").find({storeId},{projection:{_id:0}}).sort({createdAt:-1}).limit(limit).toArray();return textResult({count:invoices.length,invoices});});
 
-    server.registerTool("quickcart_create_invoice",{title:"Create invoice",description:"Create an issued invoice in the authenticated seller store. This records an invoice only and does not collect payment.",inputSchema:z.object({customerName:z.string().trim().min(1).max(120),amount:z.number().positive(),customerEmail:z.string().email().optional(),customerPhone:z.string().max(40).optional().default(""),description:z.string().max(500).optional().default(""),dueAt:z.string().optional(),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({customerName,amount,customerEmail,customerPhone,description,dueAt,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required before creating an invoice.");const database=await db();const invoice={id:randomUUID(),storeId,invoiceNumber:"QC-"+randomUUID().slice(0,8).toUpperCase(),customerName,customerEmail:customerEmail||"",customerPhone,description,amount:Math.round(amount*100)/100,currency:"NGN",status:"issued",dueAt:dueAt||null,createdBy:userId,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};await database.collection("businessInvoices").insertOne(invoice);return textResult({created:true,invoice,note:"Invoice created; no payment was collected."});});
+    registerTool("quickcart_create_invoice",{title:"Create invoice",description:"Create an issued invoice in the authenticated seller store. This records an invoice only and does not collect payment.",inputSchema:z.object({customerName:z.string().trim().min(1).max(120),amount:z.number().positive(),customerEmail:z.string().email().optional(),customerPhone:z.string().max(40).optional().default(""),description:z.string().max(500).optional().default(""),dueAt:z.string().optional(),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({customerName,amount,customerEmail,customerPhone,description,dueAt,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required before creating an invoice.");const database=await db();const invoice={id:randomUUID(),storeId,invoiceNumber:"QC-"+randomUUID().slice(0,8).toUpperCase(),customerName,customerEmail:customerEmail||"",customerPhone,description,amount:Math.round(amount*100)/100,currency:"NGN",status:"issued",dueAt:dueAt||null,createdBy:userId,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};await database.collection("businessInvoices").insertOne(invoice);return textResult({created:true,invoice,note:"Invoice created; no payment was collected."});});
 
-    server.registerTool("quickcart_list_recommendations",{title:"List business recommendations",description:"Read explainable inventory and payment review recommendations. No recommendations are executed automatically.",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async()=>{const database=await db();const [products,orders]=await Promise.all([database.collection("products").find({storeId,active:true},{projection:{_id:0,id:1,name:1,stock:1}}).toArray(),database.collection("orders").find({storeId},{projection:{_id:0,id:1,paymentStatus:1,status:1}}).sort({createdAt:-1}).limit(200).toArray()]);const recommendations=[];for(const product of products)if(Number(product.stock||0)<=3)recommendations.push({id:"low-stock:"+product.id,type:"inventory",title:"Review low stock",product});const unpaid=orders.filter(order=>order.paymentStatus!=="paid"&&order.status!=="cancelled");if(unpaid.length)recommendations.push({id:"unpaid-orders",type:"finance",title:"Review outstanding payments",count:unpaid.length});return textResult({recommendations,automatedActions:false});});
+    registerTool("quickcart_list_recommendations",{title:"List business recommendations",description:"Read explainable inventory and payment review recommendations. No recommendations are executed automatically.",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async()=>{const database=await db();const [products,orders]=await Promise.all([database.collection("products").find({storeId,active:true},{projection:{_id:0,id:1,name:1,stock:1}}).toArray(),database.collection("orders").find({storeId},{projection:{_id:0,id:1,paymentStatus:1,status:1}}).sort({createdAt:-1}).limit(200).toArray()]);const recommendations=[];for(const product of products)if(Number(product.stock||0)<=3)recommendations.push({id:"low-stock:"+product.id,type:"inventory",title:"Review low stock",product});const unpaid=orders.filter(order=>order.paymentStatus!=="paid"&&order.status!=="cancelled");if(unpaid.length)recommendations.push({id:"unpaid-orders",type:"finance",title:"Review outstanding payments",count:unpaid.length});return textResult({recommendations,automatedActions:false});});
 
-    server.registerTool("quickcart_create_purchase_order",{title:"Create purchase order",description:"Create a draft purchase order for an active supplier and products in this store. Does not send it to the supplier.",inputSchema:z.object({supplierId:z.string().min(1),items:z.array(z.object({productId:z.string().min(1),quantity:z.number().int().min(1),unitCost:z.number().min(0)})).min(1).max(50),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({supplierId,items,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const supplier=await database.collection("businessSuppliers").findOne({id:supplierId,storeId,active:true});if(!supplier)throw new Error("Active supplier not found.");const normalized=[];for(const item of items){const product=await database.collection("products").findOne({id:item.productId,storeId},{projection:{_id:0,id:1,name:1}});if(!product)throw new Error("A selected product does not belong to this store.");normalized.push({productId:product.id,productName:product.name,quantity:item.quantity,unitCost:item.unitCost});}const purchaseOrder={id:randomUUID(),storeId,supplierId,supplierName:supplier.name,items:normalized,status:"draft",total:normalized.reduce((sum,item)=>sum+item.quantity*item.unitCost,0),createdBy:userId,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};await database.collection("purchaseOrders").insertOne(purchaseOrder);return textResult({created:true,purchaseOrder,note:"Draft only; not sent to supplier."});});
+    registerTool("quickcart_create_purchase_order",{title:"Create purchase order",description:"Create a draft purchase order for an active supplier and products in this store. Does not send it to the supplier.",inputSchema:z.object({supplierId:z.string().min(1),items:z.array(z.object({productId:z.string().min(1),quantity:z.number().int().min(1),unitCost:z.number().min(0)})).min(1).max(50),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({supplierId,items,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const supplier=await database.collection("businessSuppliers").findOne({id:supplierId,storeId,active:true});if(!supplier)throw new Error("Active supplier not found.");const normalized=[];for(const item of items){const product=await database.collection("products").findOne({id:item.productId,storeId},{projection:{_id:0,id:1,name:1}});if(!product)throw new Error("A selected product does not belong to this store.");normalized.push({productId:product.id,productName:product.name,quantity:item.quantity,unitCost:item.unitCost});}const purchaseOrder={id:randomUUID(),storeId,supplierId,supplierName:supplier.name,items:normalized,status:"draft",total:normalized.reduce((sum,item)=>sum+item.quantity*item.unitCost,0),createdBy:userId,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};await database.collection("purchaseOrders").insertOne(purchaseOrder);return textResult({created:true,purchaseOrder,note:"Draft only; not sent to supplier."});});
 
-    server.registerTool("quickcart_receive_purchase_order",{title:"Receive purchase order",description:"Receive a draft or submitted purchase order and add its item quantities to store stock. Requires confirmation.",inputSchema:z.object({purchaseOrderId:z.string().min(1),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({purchaseOrderId,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db(),pos=database.collection("purchaseOrders"),po=await pos.findOne({id:purchaseOrderId,storeId});if(!po)throw new Error("Purchase order not found.");if(po.status==="received")return textResult({received:true,replayed:true,purchaseOrderId});if(!["draft","submitted"].includes(po.status))throw new Error("Purchase order cannot be received in its current state.");const movements=database.collection("stockMovements");for(const [index,item] of po.items.entries()){const movementId=po.id+":"+index+":"+item.productId;if(await movements.findOne({storeId,id:movementId}))continue;const updated=await database.collection("products").updateOne({id:item.productId,storeId},{$inc:{stock:item.quantity}});if(!updated.modifiedCount)throw new Error("A purchase-order product is missing; reconcile before retrying.");await movements.insertOne({id:movementId,storeId,productId:item.productId,quantity:item.quantity,reason:"purchase_order_received",reference:po.id,createdBy:userId,createdAt:new Date().toISOString()});}const marked=await pos.updateOne({id:po.id,storeId,status:po.status},{$set:{status:"received",receivedAt:new Date().toISOString(),updatedAt:new Date().toISOString(),receivedBy:userId}});if(!marked.modifiedCount)throw new Error("Purchase order changed concurrently; verify status.");return textResult({received:true,purchaseOrderId});});
+    registerTool("quickcart_receive_purchase_order",{title:"Receive purchase order",description:"Receive a draft or submitted purchase order and add its item quantities to store stock. Requires confirmation.",inputSchema:z.object({purchaseOrderId:z.string().min(1),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({purchaseOrderId,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db(),pos=database.collection("purchaseOrders"),po=await pos.findOne({id:purchaseOrderId,storeId});if(!po)throw new Error("Purchase order not found.");if(po.status==="received")return textResult({received:true,replayed:true,purchaseOrderId});if(!["draft","submitted"].includes(po.status))throw new Error("Purchase order cannot be received in its current state.");const movements=database.collection("stockMovements");for(const [index,item] of po.items.entries()){const movementId=po.id+":"+index+":"+item.productId;if(await movements.findOne({storeId,id:movementId}))continue;const updated=await database.collection("products").updateOne({id:item.productId,storeId},{$inc:{stock:item.quantity}});if(!updated.modifiedCount)throw new Error("A purchase-order product is missing; reconcile before retrying.");await movements.insertOne({id:movementId,storeId,productId:item.productId,quantity:item.quantity,reason:"purchase_order_received",reference:po.id,createdBy:userId,createdAt:new Date().toISOString()});}const marked=await pos.updateOne({id:po.id,storeId,status:po.status},{$set:{status:"received",receivedAt:new Date().toISOString(),updatedAt:new Date().toISOString(),receivedBy:userId}});if(!marked.modifiedCount)throw new Error("Purchase order changed concurrently; verify status.");return textResult({received:true,purchaseOrderId});});
 
-    server.registerTool("quickcart_assign_delivery",{title:"Assign delivery",description:"Create a courier assignment for a delivery order in this seller store.",inputSchema:z.object({orderId:z.string().min(1),courierName:z.string().trim().min(1).max(120),courierPhone:z.string().max(40).optional().default(""),trackingReference:z.string().max(120).optional().default(""),notes:z.string().max(500).optional().default(""),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({orderId,courierName,courierPhone,trackingReference,notes,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db(),order=await database.collection("orders").findOne({id:orderId,storeId});if(!order)throw new Error("Order not found.");if(order.fulfillment!=="delivery")throw new Error("Only delivery orders can be assigned.");if(await database.collection("deliveries").findOne({storeId,orderId}))throw new Error("Delivery assignment already exists.");const delivery={id:randomUUID(),storeId,orderId,courierName,courierPhone,status:"assigned",trackingReference,notes,timeline:[{status:"assigned",at:new Date().toISOString(),by:userId}],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};await database.collection("deliveries").insertOne(delivery);return textResult({created:true,delivery});});
+    registerTool("quickcart_assign_delivery",{title:"Assign delivery",description:"Create a courier assignment for a delivery order in this seller store.",inputSchema:z.object({orderId:z.string().min(1),courierName:z.string().trim().min(1).max(120),courierPhone:z.string().max(40).optional().default(""),trackingReference:z.string().max(120).optional().default(""),notes:z.string().max(500).optional().default(""),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({orderId,courierName,courierPhone,trackingReference,notes,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db(),order=await database.collection("orders").findOne({id:orderId,storeId});if(!order)throw new Error("Order not found.");if(order.fulfillment!=="delivery")throw new Error("Only delivery orders can be assigned.");if(await database.collection("deliveries").findOne({storeId,orderId}))throw new Error("Delivery assignment already exists.");const delivery={id:randomUUID(),storeId,orderId,courierName,courierPhone,status:"assigned",trackingReference,notes,timeline:[{status:"assigned",at:new Date().toISOString(),by:userId}],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};await database.collection("deliveries").insertOne(delivery);return textResult({created:true,delivery});});
 
-    server.registerTool("quickcart_update_delivery",{title:"Update delivery status",description:"Move a delivery through allowed states and synchronize its order status.",inputSchema:z.object({deliveryId:z.string().min(1),status:z.enum(["assigned","picked_up","in_transit","delivered","failed","cancelled"]),note:z.string().max(300).optional().default(""),trackingReference:z.string().max(120).optional(),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({deliveryId,status,note,trackingReference,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db(),deliveries=database.collection("deliveries"),delivery=await deliveries.findOne({id:deliveryId,storeId});if(!delivery)throw new Error("Delivery not found.");const transitions={assigned:["picked_up","in_transit","failed","cancelled"],picked_up:["in_transit","delivered","failed"],in_transit:["delivered","failed"],delivered:[],failed:[],cancelled:[]};if(delivery.status===status)return textResult({updated:true,replayed:true});if(!transitions[delivery.status]?.includes(status))throw new Error("Delivery transition not allowed.");const timeline=[...(delivery.timeline||[]),{status,at:new Date().toISOString(),by:userId,note}];const changed=await deliveries.updateOne({id:deliveryId,storeId,status:delivery.status},{$set:{status,timeline,updatedAt:new Date().toISOString(),...(trackingReference!==undefined?{trackingReference}:{})}});if(!changed.modifiedCount)throw new Error("Delivery changed concurrently.");if(status==="delivered")await database.collection("orders").updateOne({id:delivery.orderId,storeId},{$set:{status:"delivered",updatedAt:new Date().toISOString()}});else if(status==="picked_up"||status==="in_transit")await database.collection("orders").updateOne({id:delivery.orderId,storeId},{$set:{status:"shipped",updatedAt:new Date().toISOString()}});return textResult({updated:true,deliveryId,status,timeline});});
+    registerTool("quickcart_update_delivery",{title:"Update delivery status",description:"Move a delivery through allowed states and synchronize its order status.",inputSchema:z.object({deliveryId:z.string().min(1),status:z.enum(["assigned","picked_up","in_transit","delivered","failed","cancelled"]),note:z.string().max(300).optional().default(""),trackingReference:z.string().max(120).optional(),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({deliveryId,status,note,trackingReference,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db(),deliveries=database.collection("deliveries"),delivery=await deliveries.findOne({id:deliveryId,storeId});if(!delivery)throw new Error("Delivery not found.");const transitions={assigned:["picked_up","in_transit","failed","cancelled"],picked_up:["in_transit","delivered","failed"],in_transit:["delivered","failed"],delivered:[],failed:[],cancelled:[]};if(delivery.status===status)return textResult({updated:true,replayed:true});if(!transitions[delivery.status]?.includes(status))throw new Error("Delivery transition not allowed.");const timeline=[...(delivery.timeline||[]),{status,at:new Date().toISOString(),by:userId,note}];const changed=await deliveries.updateOne({id:deliveryId,storeId,status:delivery.status},{$set:{status,timeline,updatedAt:new Date().toISOString(),...(trackingReference!==undefined?{trackingReference}:{})}});if(!changed.modifiedCount)throw new Error("Delivery changed concurrently.");if(status==="delivered")await database.collection("orders").updateOne({id:delivery.orderId,storeId},{$set:{status:"delivered",updatedAt:new Date().toISOString()}});else if(status==="picked_up"||status==="in_transit")await database.collection("orders").updateOne({id:delivery.orderId,storeId},{$set:{status:"shipped",updatedAt:new Date().toISOString()}});return textResult({updated:true,deliveryId,status,timeline});});
 
-    server.registerTool("quickcart_list_abandoned_checkouts",{title:"List abandoned checkouts",description:"List stale, unconverted checkout sessions in this store. Customer contact data is excluded.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db(),cutoff=new Date(Date.now()-30*60*1000).toISOString();const checkouts=await database.collection("checkoutSessions").find({storeId,updatedAt:{$lt:cutoff},convertedAt:{$exists:false},followUpPreparedAt:{$exists:false}},{projection:{_id:0,id:1,updatedAt:1,items:1}}).sort({updatedAt:-1}).limit(limit).toArray();return textResult({count:checkouts.length,checkouts});});
+    registerTool("quickcart_list_abandoned_checkouts",{title:"List abandoned checkouts",description:"List stale, unconverted checkout sessions in this store. Customer contact data is excluded.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db(),cutoff=new Date(Date.now()-30*60*1000).toISOString();const checkouts=await database.collection("checkoutSessions").find({storeId,updatedAt:{$lt:cutoff},convertedAt:{$exists:false},followUpPreparedAt:{$exists:false}},{projection:{_id:0,id:1,updatedAt:1,items:1}}).sort({updatedAt:-1}).limit(limit).toArray();return textResult({count:checkouts.length,checkouts});});
 
-    server.registerTool("quickcart_prepare_checkout_followup",{title:"Prepare checkout follow-up",description:"Prepare a seller-reviewed abandoned-checkout follow-up. Returns contact and cart details but does not send a message.",inputSchema:z.object({checkoutId:z.string().min(1),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({checkoutId,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db(),checkouts=database.collection("checkoutSessions"),checkout=await checkouts.findOne({id:checkoutId,storeId,convertedAt:{$exists:false}});if(!checkout)throw new Error("Checkout not found.");const changed=await checkouts.updateOne({id:checkoutId,storeId,followUpPreparedAt:{$exists:false}},{$set:{followUpPreparedAt:new Date().toISOString(),followUpPreparedBy:userId}});if(!changed.modifiedCount)throw new Error("Follow-up already prepared.");return textResult({prepared:true,customerPhone:checkout.customerPhone||"",customerName:checkout.customerName||"",cart:checkout.items||[],note:"No message was sent. Send only through your approved customer communication workflow."});});
+    registerTool("quickcart_prepare_checkout_followup",{title:"Prepare checkout follow-up",description:"Prepare a seller-reviewed abandoned-checkout follow-up. Returns contact and cart details but does not send a message.",inputSchema:z.object({checkoutId:z.string().min(1),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({checkoutId,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db(),checkouts=database.collection("checkoutSessions"),checkout=await checkouts.findOne({id:checkoutId,storeId,convertedAt:{$exists:false}});if(!checkout)throw new Error("Checkout not found.");const changed=await checkouts.updateOne({id:checkoutId,storeId,followUpPreparedAt:{$exists:false}},{$set:{followUpPreparedAt:new Date().toISOString(),followUpPreparedBy:userId}});if(!changed.modifiedCount)throw new Error("Follow-up already prepared.");return textResult({prepared:true,customerPhone:checkout.customerPhone||"",customerName:checkout.customerName||"",cart:checkout.items||[],note:"No message was sent. Send only through your approved customer communication workflow."});});
 
     return server;
   }, { responseMode: "json" });
 
   const nodeHandler = toNodeHandler(handler);
-  app.all("/mcp", authenticateMcpToken, (req, res) => void nodeHandler(req, res, req.body));
+  app.all("/mcp", routeGuard, authenticateMcpToken, (req, res) => void nodeHandler(req, res, req.body));
 }
