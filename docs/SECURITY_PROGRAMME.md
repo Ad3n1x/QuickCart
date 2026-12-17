@@ -222,3 +222,8 @@ These checks require the relevant provider consoles or production authenticator 
 7. **Restore drill:** execute the scratch-database procedure in `docs/BACKUP_AND_RESTORE.md`, record collection counts and elapsed recovery time, and confirm the scratch database is dropped. Until this is recorded, restore readiness remains unverified.
 
 Do not mark these gates complete based on documentation alone.
+
+
+### DAST triage record — 17 December 2026
+
+The latest OWASP ZAP passive baseline (workflow run `50014444860`, main commit `c18fc3f`) has been reviewed and classified in `docs/DAST_TRIAGE_2026-12-17.md`. It reported zero High findings, four Medium alert types, four Low alert types and nine Informational alert types. The security branch narrows the frontend CSP, removes the broad static-site CORS response and adds COOP. The DAST gate remains **triaged, remediation in progress — not yet a verified pass** until a new deployed scan confirms the changes and HSTS on the root and service-worker responses.
