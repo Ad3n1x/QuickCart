@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessEmailAuth, flattenTxt, parseDkim, parseDmarc, parseSpf } from "../../server/src/services/email-auth.js";
+import { assessEmailAuth, domainOwnership, flattenTxt, parseDkim, parseDmarc, parseSpf } from "../../server/src/services/email-auth.js";
 
 /**
  * Password resets and administrator invitations are only as safe as the domain's
@@ -116,4 +116,38 @@ test("the verdict never echoes a key, only its length", () => {
     dkim: parseDkim(TXT("v=DKIM1; k=rsa; p=" + key))
   });
   assert.equal(JSON.stringify(report).includes(key), false);
+});
+
+test("a platform-hosted domain is recognised as one we cannot authenticate", () => {
+  assert.equal(domainOwnership("quick-cart-ad3n1x.vercel.app"), "platform");
+  assert.equal(domainOwnership("ad3n1x.github.io"), "platform");
+  assert.equal(domainOwnership("api.onrender.com"), "platform");
+  assert.equal(domainOwnership("quickcart.ng"), "owned");
+  assert.equal(domainOwnership("gmail.com"), "freemail");
+});
+
+test("an unowned domain is reported as a sender decision, not a DNS fix in that zone", () => {
+  const report = assessEmailAuth({
+    domain: "quick-cart-ad3n1x.vercel.app",
+    spf: parseSpf([]),
+    dmarc: parseDmarc([]),
+    dkim: parseDkim([])
+  });
+  assert.equal(report.ok, false);
+  assert.equal(report.ownership, "platform");
+  assert.match(report.actions.join(" "), /domain you control/);
+  assert.doesNotMatch(report.actions.join(" "), /Publish one TXT record/, "advice for a zone we do not control is worse than none");
+});
+
+test("an owned domain keeps the record-level advice", () => {
+  const report = assessEmailAuth({ domain: "quickcart.ng", spf: parseSpf([]), dmarc: parseDmarc([]), dkim: parseDkim([]) });
+  assert.equal(report.ownership, "owned");
+  assert.match(report.actions.join(" "), /v=spf1 include:spf\.brevo\.com -all/);
+  assert.match(report.actions.join(" "), /_dmarc/);
+});
+
+test("a freemail sender is named as authenticated by its provider, not by us", () => {
+  const report = assessEmailAuth({ domain: "gmail.com", spf: parseSpf([]), dmarc: parseDmarc([]), dkim: parseDkim([]) });
+  assert.equal(report.ownership, "freemail");
+  assert.match(report.actions.join(" "), /authenticated by that provider/);
 });

@@ -45,6 +45,13 @@ const report = assessEmailAuth({
 
 console.log(JSON.stringify({ checkedAt: new Date().toISOString(), ...report }, null, 2));
 
+// An unowned sender domain is a product decision, not a DNS mistake: nothing in
+// this zone can be published. Report it as a warning and let the workflow's issue
+// carry the decision, instead of a weekly red build nobody can fix in DNS.
+if (report.ownership !== "owned") {
+  console.error("::warning::Mail leaves as " + domain + " (" + report.ownership + " domain). SPF, DKIM and DMARC cannot be published here; see the run summary for the two ways forward.");
+}
+
 if (process.env.GITHUB_STEP_SUMMARY) {
   const { appendFileSync } = await import("node:fs");
   const lines = [
@@ -52,6 +59,7 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     "",
     "| Record | Status | Detail |",
     "| --- | --- | --- |",
+    "| Domain | " + report.ownership + " | " + domain + " |",
     "| SPF | " + (report.spf.valid ? "ok" : "action needed") + " | " + (report.spf.record || "none published") + " |",
     "| DKIM | " + (report.dkim.valid ? "ok" : "action needed") + " | selector " + selector + " |",
     "| DMARC | " + (report.dmarc.valid ? "ok" : "action needed") + " | p=" + report.dmarc.policy + (report.dmarc.hasRua ? ", reporting on" : ", no reporting") + " |",
@@ -67,6 +75,9 @@ if (process.env.GITHUB_STEP_SUMMARY) {
 
 if (!report.ok) {
   for (const problem of report.problems) console.error("::error::" + problem);
-  process.exit(1);
+  for (const action of report.actions) console.error("::notice::" + action);
+  // Exit 2 distinguishes "the zone is wrong and can be fixed" from "the sender
+  // domain is not ours to authenticate", so the workflow can report each honestly.
+  process.exit(report.ownership === "owned" ? 1 : 2);
 }
 console.log("SPF, DKIM and DMARC are all published and enforced for " + domain + ".");
