@@ -292,7 +292,7 @@ test('routes a shared-number order message to the store after verifying the send
   const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
   const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
     metadata: { phone_number_id: 'phone-123' },
-    messages: [{ id: 'wamid.order.route', from: '2348012345678', type: 'text', text: { body: 'New order from QuickCart\\nOrder ID: order-12345' } }]
+    messages: [{ id: 'wamid.order.route', from: '2348012345678', type: 'text', text: { body: 'New order from QuickCart\nOrder ID: order-12345' } }]
   } }] }] };
   const res = response();
   await handlers.receive(signedRequest(payload), res);
