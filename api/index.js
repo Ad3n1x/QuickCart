@@ -32,7 +32,6 @@ import { createPaymentServices } from "../server/src/services/payments.js";
 import { getUserStore } from "../server/src/services/stores.js";
 import { describeWebAuthnConfig } from "../server/src/services/webauthn-config.js";
 import { createWhatsAppMessageSender, normalizeWhatsAppPhone } from "../server/src/services/whatsapp.js";
-import { registerWhatsAppConnectionRoutes, getWhatsAppCredentialsForStore } from "../server/src/routes/whatsapp-connections.js";
 
 const app = express();
 app.disable('x-powered-by');
@@ -99,19 +98,34 @@ const whatsappWebhook = createWhatsAppWebhookHandlers({ db });
 app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
 app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
 
-const sendWhatsAppText = async ({ storeId, ...message }) => {
-  const database = await db();
-  const credentials = await getWhatsAppCredentialsForStore(database, storeId);
-  if (!credentials) throw Object.assign(new Error('WhatsApp Cloud API credentials are not configured for this store.'), { code: 'WHATSAPP_NOT_CONFIGURED' });
-  return createWhatsAppMessageSender(credentials)(message);
-};
-const sendWhatsAppTemplate = async ({ storeId, ...message }) => {
-  const database = await db();
-  const credentials = await getWhatsAppCredentialsForStore(database, storeId);
-  if (!credentials) throw Object.assign(new Error('WhatsApp Cloud API credentials are not configured for this store.'), { code: 'WHATSAPP_NOT_CONFIGURED' });
-  return createWhatsAppMessageSender(credentials).sendTemplateMessage(message);
-};
-registerWhatsAppConnectionRoutes(app, { db, auth, getUserStore });
+// One platform-owned WhatsApp Cloud API number serves every QuickCart store.
+const sendWhatsAppText = createWhatsAppMessageSender();
+const sendWhatsAppTemplate = sendWhatsAppText.sendTemplateMessage;
+
+app.get('/api/whatsapp/public-config', async (_req, res) => {
+  try {
+    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    if (!accessToken || !phoneNumberId) {
+      return res.status(503).json({ error: 'QuickCart WhatsApp is not configured yet.' });
+    }
+    const version = process.env.WHATSAPP_GRAPH_API_VERSION || 'v23.0';
+    const response = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(phoneNumberId)}?fields=display_phone_number`, {
+      headers: { Authorization: 'Bearer ' + accessToken },
+      signal: AbortSignal.timeout(10000)
+    });
+    const metadata = await response.json().catch(() => null);
+    if (!response.ok || typeof metadata?.display_phone_number !== 'string') {
+      return res.status(503).json({ error: 'QuickCart WhatsApp number is temporarily unavailable.' });
+    }
+    const phoneNumber = normalizeWhatsAppPhone(metadata.display_phone_number);
+    if (!phoneNumber) return res.status(503).json({ error: 'QuickCart WhatsApp number is invalid.' });
+    return res.json({ phoneNumber, displayPhoneNumber: metadata.display_phone_number });
+  } catch (error) {
+    console.error('WhatsApp public configuration lookup failed:', error?.message || error);
+    return res.status(503).json({ error: 'QuickCart WhatsApp number is temporarily unavailable.' });
+  }
+});
 const whatsappMessageRateLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many WhatsApp messages. Try again shortly.', code: 'WHATSAPP_RATE_LIMITED' } });
 
 app.get('/api/whatsapp/conversations', auth, async (req, res) => {
