@@ -9,7 +9,9 @@ export function createPaymentServices({secretKey,businessId,baseUrl="https://api
  } catch { console.error("ALATPAY_STORE_BUSINESS_IDS_JSON is invalid JSON; seller bank-transfer checkout will remain disabled."); }
  function businessIdForOrder(order) {
   if(order?.storeId) {
-   const configured=String(storeBusinessIds[String(order.storeId)]||"").trim();
+   const storeKey=String(order.storeId);
+   const configured=Object.hasOwn(storeBusinessIds,storeKey)&&typeof storeBusinessIds[storeKey]==="string"
+    ? storeBusinessIds[storeKey].trim() : "";
    if(!configured) {
     const error=new Error("This seller has not completed payment settlement setup.");
     error.code="SELLER_SETTLEMENT_NOT_CONFIGURED";
