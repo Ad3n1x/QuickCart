@@ -20,6 +20,7 @@ function fakeDatabase(customerRecords = []) {
     documents,
     customerRecords,
     collection(name) {
+      if (name === 'whatsapp_connections') return { async findOne() { return null; } };
       if (name === 'customers') {
         return {
           find(filter) {
