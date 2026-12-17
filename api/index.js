@@ -117,7 +117,7 @@ app.get('/api/whatsapp/conversations', auth, async (req, res) => {
       grouped.get(phone).push({
         id: event.messageId,
         direction: event.eventType === 'message' ? 'inbound' : 'outbound',
-        body: event.content?.type === 'text' ? event.content.text : event.content?.type === 'interactive' ? (event.content.interactiveReply?.title || 'Interactive message') : '[' + String(event.content?.type || 'message') + ']',
+        body: typeof event.content?.text === 'string' ? event.content.text : event.content?.type === 'interactive' ? (event.content.interactiveReply?.title || 'Interactive message') : '[' + String(event.content?.type || 'message') + ']',
         type: event.content?.type || 'text',
         timestamp: event.receivedAt || event.sentAt || new Date(),
         deliveryStatus: event.deliveryStatus || (event.eventType === 'outbound' ? 'sent' : 'received'),
