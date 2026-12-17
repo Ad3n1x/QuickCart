@@ -103,3 +103,23 @@ A valid JWT, API key, MCP connection or administrator login establishes identity
 - Production network restrictions, backup/restore evidence and hosting access review.
 
 Do not describe QuickCart as fully least-privilege compliant until the outstanding controls are implemented and verified. This standard is an engineering requirement, not a certification.
+
+
+## QuickCart MongoDB identity separation
+
+The following identities are required in Atlas → Database Access. They are separate credentials, not three roles assigned to one shared user.
+
+| Identity | Atlas role and database scope | Where the credential may exist |
+|---|---|---|
+| Runtime application | Built-in `readWrite` on `quickcart` only | Render API service as `MONGODB_URI`; never expose to browser code or Vercel frontend builds |
+| Backup reader | Built-in `read` on `quickcart` only | GitHub Actions backup workflow as `MONGODB_BACKUP_URI`; never available to request handlers |
+| Restore drill | Temporary `readWrite` on `quickcart_restore_test` only | Operator's local environment as `MONGODB_RESTORE_URI` for the drill only; revoke after verification |
+
+Atlas project-owner and database-administrator credentials stay with human operators in Atlas. They must not be stored in Render, Vercel, GitHub Actions, application configuration or source code. The runtime identity remains shared by the API's internal modules for the MVP; the backup identity is never shared with it.
+
+## Atlas network access
+
+- Identify the actual Atlas client paths before changing Network Access. The production API is hosted on Render; allow its verified outbound IP addresses. Paid Render plans can provide static outbound IPs; confirm the exact values in the Render service dashboard before allowlisting.
+- The Vercel frontend does not connect directly to MongoDB. Vercel serverless egress is not inherently static, so do not allowlist a guessed Vercel range or use `0.0.0.0/0` to make database access work.
+- The current backup workflow runs on a GitHub-hosted runner, whose egress is also not a single fixed address. A strict Atlas allowlist therefore needs a trusted runner egress path for backups (for example, move the backup job to a Render Cron Job with the same verified static outbound IP, or use an approved static-egress runner). Do not silently broaden the Atlas allowlist for GitHub Actions.
+- Keep temporary operator access narrow and remove it after use. Re-test API health, backup connectivity and restore connectivity after every allowlist change.
