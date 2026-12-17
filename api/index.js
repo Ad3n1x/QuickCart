@@ -92,6 +92,8 @@ const platformRouteLimit=(()=>{const configured=Number(process.env.API_GLOBAL_RA
 const platformRouteGuard=rateLimit({windowMs:60000,limit:platformRouteLimit,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
 app.use('/api',platformRouteGuard);
 
+const { tokenFor, auth, hashToken, customerTokenFor, customerAuth, adminTokenFor, adminAuth:authenticateAdmin } = createAuthServices(jwtSecret, adminJwtSecret, db);
+
 const whatsappWebhook = createWhatsAppWebhookHandlers({ db });
 app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
 app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
@@ -171,7 +173,6 @@ app.get('/api/media/:id', async (req,res) => {
   }
 });
 
-const { tokenFor, auth, hashToken, customerTokenFor, customerAuth, adminTokenFor, adminAuth:authenticateAdmin } = createAuthServices(jwtSecret, adminJwtSecret, db);
 const requireCurrentAdminSession = (req,res,next)=>authenticateAdmin(req,res,()=>{
   if(req.admin?.mfaSetupOnly)return res.status(403).json({error:"Register a passkey before accessing administrator features.",code:"ADMIN_PASSKEY_SETUP_REQUIRED"});
   return next();
