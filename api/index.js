@@ -163,6 +163,7 @@ app.post('/api/whatsapp/messages', auth, async (req, res) => {
       sender: phone,
       receivedAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) }
     }, { projection: { _id: 1 } });
+    if (!recentInbound && message.length > 1024) return res.status(400).json({ error: 'Messages sent through the approved template must be 1024 characters or fewer.' });
     let result;
     let outboundType = 'text';
     if (recentInbound) {
