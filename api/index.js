@@ -16,6 +16,7 @@ import { registerAdminSupportRoutes } from "../server/src/routes/admin-support.j
 import { registerAdminRefundRoutes } from "../server/src/routes/admin-refunds.js";
 import { registerAdminReconciliationRoutes } from "../server/src/routes/admin-reconciliation.js";
 import { registerAccountPasswordRecoveryRoutes } from "../server/src/routes/account-password-recovery.js";
+import { registerWhatsAppWebhookRoutes } from "../server/src/routes/whatsapp-webhook.js";
 import { registerQuickCartMcp } from "../server/src/mcp/quickcart-connect.js";
 import { registerQuickCartBuyerMcp } from "../server/src/mcp/quickcart-buyer-mcp.js";
 import { registerQuickCartDeveloperMcp } from "../server/src/mcp/quickcart-developer-mcp.js";
@@ -52,7 +53,7 @@ app.use((req,res,next)=>{
 app.use((req,res,next)=>{if((req.path.startsWith('/api/') || (req.path==='/mcp' || req.path==='/buyer-mcp' || req.path==='/developer-mcp')) && process.env.NODE_ENV==='production' && req.headers['x-forwarded-proto']!=='https')return res.status(400).json({error:'HTTPS is required.',code:'HTTPS_REQUIRED'});next();});
 app.use(cors({ origin: (origin, callback) => { if (isAllowedOrigin(origin)) return callback(null, true); callback(new Error('Origin not allowed by CORS.')); } }));
 app.use(express.json({ limit: '8mb', verify: (req, _res, buffer) => {
-  if (req.path === '/api/payments/alatpay/callback') req.rawBody = Buffer.from(buffer);
+  if (req.path === '/api/payments/alatpay/callback' || req.path === '/api/webhooks/whatsapp') req.rawBody = Buffer.from(buffer);
 } }));
 
 const mongoUri = process.env.MONGODB_URI;
@@ -149,5 +150,6 @@ registerAdminReconciliationRoutes(app, { db, adminAuth:requireCurrentAdminSessio
 registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, randomBytes });
 registerQuickCartBuyerMcp(app, { db, customerAuth, randomUUID, randomBytes });
 registerQuickCartDeveloperMcp(app, { db, adminAuth:requireCurrentAdminSession, adminRateLimit:distributedRateLimiter, adminEmail, randomUUID, randomBytes });
+registerWhatsAppWebhookRoutes(app);
 
 export default app;
