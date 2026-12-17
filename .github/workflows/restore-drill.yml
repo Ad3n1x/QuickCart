@@ -1,0 +1,174 @@
+name: QuickCart Restore Drill
+# Proves a backup can actually be recovered, not just parsed.
+#
+# Manual only, and deliberately not scheduled: a drill restores real customer data
+# into a scratch cluster, so it needs a human to confirm the target. Run it after
+# the first backup of a quarter, and after any change to the backup job.
+#
+# Required repository secret: RESTORE_DRILL_URI
+#   A connection string for a SCRATCH cluster — never the production one. The
+#   drill drops the databases it creates (unless keep_restored is set).
+# Optional: BACKUP_PASSPHRASE, when the backup artifacts are encrypted.
+#
+# Record the passing run in docs/BACKUP_AND_RESTORE.md. A green drill is the only
+# evidence that the recovery plan works.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type RESTORE to confirm this drill may write to the scratch cluster'
+        required: true
+        default: ''
+      backup_run_id:
+        description: 'Backup workflow run id to restore (blank = most recent successful backup)'
+        required: false
+        default: ''
+      keep_restored:
+        description: 'Keep the restored databases instead of dropping them afterwards'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: quickcart-restore-drill
+  cancel-in-progress: false
+
+env:
+  MONGO_TOOLS_VERSION: "100.9.4"
+  REQUIRED_COLLECTIONS: "orders,payment_events,stores,customer_users"
+
+jobs:
+  drill:
+    name: Restore the latest backup and verify what arrived
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Require an explicit confirmation
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          SCRATCH: ${{ secrets.RESTORE_DRILL_URI }}
+        run: |
+          set -euo pipefail
+          if [ "${CONFIRM}" != "RESTORE" ]; then
+            echo "::error::Type RESTORE in the confirm input. This drill writes to a database."
+            exit 1
+          fi
+          if [ -z "${SCRATCH:-}" ]; then
+            echo "::error::RESTORE_DRILL_URI is not configured. Add a scratch-cluster connection string as a repository secret."
+            exit 1
+          fi
+          if [ "${SCRATCH}" = "${{ secrets.MONGODB_URI }}" ]; then
+            echo "::error::RESTORE_DRILL_URI points at the production cluster. The drill would overwrite production."
+            exit 1
+          fi
+          echo "Scratch target is not the production connection string."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install MongoDB database tools
+        run: |
+          set -euo pipefail
+          url="https://fastdl.mongodb.org/tools/db/mongodb-database-tools-ubuntu2204-x86_64-${MONGO_TOOLS_VERSION}.tgz"
+          curl --fail --silent --show-error --location "$url" --output /tmp/tools.tgz
+          tar --extract --gzip --file /tmp/tools.tgz --directory /tmp
+          echo "/tmp/mongodb-database-tools-ubuntu2204-x86_64-${MONGO_TOOLS_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Find the backup to restore
+        id: backup
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.backup_run_id }}
+        run: |
+          set -euo pipefail
+          run_id="${RUN_ID:-}"
+          if [ -z "$run_id" ]; then
+            run_id=$(gh run list --repo "$REPO" --workflow backup.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // ""')
+          fi
+          if [ -z "$run_id" ]; then
+            echo "::error::No successful backup run was found. Take a backup first."
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Restoring artifacts from backup run $run_id"
+
+      - name: Download the backup artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ steps.backup.outputs.run_id }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/restore
+          gh run download "$RUN_ID" --repo "$REPO" --dir /tmp/fetched --pattern 'quickcart-db-backup-*'
+          archive=$(find /tmp/fetched -type f -name '*.gz' -o -type f -name '*.enc' | head -n 1)
+          if [ -z "$archive" ]; then
+            echo "::error::The backup run produced no archive to restore. That is a backup failure, not a drill failure."
+            exit 1
+          fi
+          case "$archive" in
+            *.enc)
+              if [ -z "${BACKUP_PASSPHRASE:-}" ]; then
+                echo "::error::The backup is encrypted but BACKUP_PASSPHRASE is not configured."
+                exit 1
+              fi
+              openssl enc -d -aes-256-cbc -pbkdf2 -in "$archive" -out /tmp/restore/backup.gz -pass env:BACKUP_PASSPHRASE
+              ;;
+            *)
+              cp "$archive" /tmp/restore/backup.gz
+              ;;
+          esac
+          ls -lh /tmp/restore/backup.gz
+          echo "ARCHIVE_NAME=$(basename "$archive")" >> "$GITHUB_ENV"
+
+      - name: Confirm the archive parses before writing to the cluster
+        run: |
+          set -euo pipefail
+          mongorestore --archive=/tmp/restore/backup.gz --gzip --dryRun --nsInclude='*'
+          echo "Archive parsed."
+
+      - name: Snapshot the scratch cluster
+        env:
+          RESTORE_DRILL_URI: ${{ secrets.RESTORE_DRILL_URI }}
+        run: node scripts/restore-drill.mjs list > /tmp/restore/before.txt && cat /tmp/restore/before.txt
+
+      - name: Restore into the scratch cluster
+        env:
+          RESTORE_DRILL_URI: ${{ secrets.RESTORE_DRILL_URI }}
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          # --nsInclude keeps the restore to application data; the archive is the
+          # whole database, so this is a full recovery of the product's records.
+          mongorestore --uri="$RESTORE_DRILL_URI" --archive=/tmp/restore/backup.gz --gzip --nsInclude='*'
+          echo "RESTORE_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+
+      - name: Verify what arrived and clean up
+        env:
+          RESTORE_DRILL_URI: ${{ secrets.RESTORE_DRILL_URI }}
+          KEEP_RESTORED: ${{ inputs.keep_restored && '1' || '0' }}
+        run: node scripts/restore-drill.mjs verify /tmp/restore/before.txt
+
+      - name: Note the drill in the run summary
+        if: always()
+        run: |
+          {
+            echo ""
+            echo "**Record this run.** A passing drill is the evidence that the recovery plan works;"
+            echo "a backup that has never been restored is a hypothesis. Paste the duration below"
+            echo "into docs/BACKUP_AND_RESTORE.md so the next drill has something to beat."
+          } >> "$GITHUB_STEP_SUMMARY"

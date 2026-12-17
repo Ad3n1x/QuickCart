@@ -29,7 +29,14 @@ const POLICIES = [
   { name: "admin-invitations", appliesTo: path => path === "/api/admin/auth/accept-invitation", limit: 5, windowMs: 900000 },
   { name: "admin-staff", appliesTo: path => path.startsWith("/api/admin/staff"), limit: 20, windowMs: 60000 },
   { name: "admin-api", appliesTo: path => path.startsWith("/api/admin/"), limit: 120, credentialLimit: 240, windowMs: 60000 },
-  { name: "mcp", appliesTo: path => ["/mcp", "/buyer-mcp", "/developer-mcp"].includes(path), limit: 60, credentialLimit: 120, windowMs: 60000 }
+  { name: "mcp", appliesTo: path => ["/mcp", "/buyer-mcp", "/developer-mcp"].includes(path), limit: 60, credentialLimit: 120, windowMs: 60000 },
+  // Catch-all for authenticated seller writes — products, stores, discounts,
+  // inventory, business-OS actions. It is deliberately last, so every specific
+  // policy above wins, and deliberately limited to writes: a seller dashboard
+  // polls reads constantly, and throttling those would punish normal use while
+  // doing nothing about the cost of abuse. Writes change state, fan out email and
+  // touch stock, which is where a runaway client or a stolen token actually hurts.
+  { name: "seller-writes", appliesTo: (path, req) => path.startsWith("/api/") && !path.startsWith("/api/admin/") && ["POST", "PUT", "PATCH", "DELETE"].includes(String(req?.method || "").toUpperCase()), limit: 120, credentialLimit: 240, windowMs: 60000 }
 ];
 
 function requestAccountIdentifier(body = {}) {
@@ -84,7 +91,7 @@ export function createDistributedRateLimiter({ db, hashSecret, now = () => Date.
   if (typeof db !== "function") throw new Error("Database access is required for distributed rate limiting.");
 
   return async function distributedRateLimiter(req, res, next) {
-    const policy = POLICIES.find(item => item.appliesTo(req.path));
+    const policy = POLICIES.find(item => item.appliesTo(req.path, req));
     if (!policy) return next();
     if (typeof hashSecret !== "string" || hashSecret.length < 32) {
       return res.status(503).json({

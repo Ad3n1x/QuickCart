@@ -19,7 +19,7 @@ function createHarness() {
   return { buckets, limiter: createDistributedRateLimiter({ db, hashSecret: "unit-test-rate-limit-secret-000000000000000000000000", now: () => 1800000000000 }) };
 }
 
-async function run(limiter, ip, path, body = {}, authorization = "") {
+async function run(limiter, ip, path, body = {}, authorization = "", method = "GET") {
   const headers = {};
   const response = {
     statusCode: 200,
@@ -29,7 +29,7 @@ async function run(limiter, ip, path, body = {}, authorization = "") {
     json(body) { this.body = body; return this; }
   };
   let nextCalled = false;
-  await limiter({ ip, path, body, headers: { authorization }, socket: {} }, response, () => { nextCalled = true; });
+  await limiter({ ip, path, body, method, headers: { authorization }, socket: {} }, response, () => { nextCalled = true; });
   return { response, headers, nextCalled };
 }
 
@@ -205,4 +205,39 @@ test("account signup shares the strict authentication quota", async () => {
   const blockedBuyer = await run(buyerLimiter, "buyer-signup-client", "/api/customer/auth/signup");
   assert.equal(blockedBuyer.nextCalled, false, "buyer signup must be throttled by the same policy");
   assert.equal(blockedBuyer.response.statusCode, 429);
+});
+
+test("a seller write is counted by the shared limiter, not just the in-process ceiling", async () => {
+  const { limiter } = createHarness();
+  for (let i = 0; i < 120; i++) {
+    assert.equal((await run(limiter, "203.0.113.20", "/api/products", {}, "", "POST")).nextCalled, true);
+  }
+  const blocked = await run(limiter, "203.0.113.20", "/api/products", {}, "", "POST");
+  assert.equal(blocked.nextCalled, false);
+  assert.equal(blocked.response.body.code, "RATE_LIMITED");
+});
+
+test("a seller read is not throttled by the write policy, because dashboards poll", async () => {
+  const { limiter } = createHarness();
+  for (let i = 0; i < 400; i++) {
+    assert.equal((await run(limiter, "203.0.113.21", "/api/products", {}, "", "GET")).nextCalled, true);
+  }
+});
+
+test("the tighter checkout quota still wins over the seller-write catch-all", async () => {
+  const { limiter } = createHarness();
+  for (let i = 0; i < 15; i++) {
+    assert.equal((await run(limiter, "203.0.113.22", "/api/orders", {}, "", "POST")).nextCalled, true);
+  }
+  const blocked = await run(limiter, "203.0.113.22", "/api/orders", {}, "", "POST");
+  assert.equal(blocked.nextCalled, false, "checkout must stay on its 15-per-10-minutes quota");
+});
+
+test("the catch-all never replaces the dedicated administrator quotas", async () => {
+  const { limiter } = createHarness();
+  for (let i = 0; i < 120; i++) {
+    assert.equal((await run(limiter, "203.0.113.23", "/api/admin/orders/x", {}, "", "PATCH")).nextCalled, true);
+  }
+  const blocked = await run(limiter, "203.0.113.23", "/api/admin/orders/x", {}, "", "PATCH");
+  assert.equal(blocked.nextCalled, false, "administrator routes use the admin-api quota (120/min)");
 });

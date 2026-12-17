@@ -110,3 +110,94 @@ jobs:
           else
             echo "Probe healthy, no open outage issue."
           fi
+
+  webauthn-relying-party:
+    # A passkey is bound to a relying-party ID. If the API is configured with a
+    # different host than the storefront administrators actually open, enrolment
+    # fails in the browser only — nothing in the server logs says why, and the
+    # uptime probe above stays green because the API itself is healthy.
+    #
+    # This asserts the production domain every fifteen minutes, which is as close
+    # as automation can get to a real authenticator without a human present.
+    name: Verify the WebAuthn relying party matches the storefront
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Compare the advertised relying party with the storefront
+        env:
+          API_HEALTH_URL: https://quickcart-api-f7x7.onrender.com/api/_healthcheck
+          STOREFRONT_HOST: quick-cart-ad3n1x.vercel.app
+        run: |
+          set -euo pipefail
+          code=$(curl --silent --show-error --location --max-time 45 \
+            --output /tmp/health.json --write-out '%{http_code}' "$API_HEALTH_URL" || echo 000)
+          echo "Healthcheck HTTP $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::The API healthcheck returned HTTP $code, so the relying party could not be checked."
+            exit 1
+          fi
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const body = JSON.parse(readFileSync("/tmp/health.json", "utf8"));
+            const webauthn = body.webauthn;
+            if (!webauthn) {
+              console.error("::error::The healthcheck does not report WebAuthn configuration, so the relying party is unverified.");
+              process.exit(1);
+            }
+            console.log("origin: " + webauthn.origin);
+            console.log("rpId: " + webauthn.rpId);
+            console.log("storefront: " + webauthn.storefrontHost);
+            if (!webauthn.ok) {
+              for (const problem of webauthn.problems || []) console.error("::error::WebAuthn relying party: " + problem);
+              process.exit(1);
+            }
+            if (webauthn.rpId !== process.env.STOREFRONT_HOST) {
+              console.error("::error::The relying-party ID (" + webauthn.rpId + ") is not the storefront host (" + process.env.STOREFRONT_HOST + ").");
+              process.exit(1);
+            }
+            if (webauthn.originHost !== process.env.STOREFRONT_HOST) {
+              console.error("::error::The relying-party origin host (" + webauthn.originHost + ") is not the storefront host (" + process.env.STOREFRONT_HOST + ").");
+              process.exit(1);
+            }
+            console.log("The relying party matches the production storefront.");
+          '
+
+      - name: Open or update the configuration issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          title="Config: the WebAuthn relying party does not match the storefront"
+          body="The scheduled relying-party check failed at $(date -u +%Y-%m-%dT%H:%M:%SZ).
+
+          Administrators would be unable to enrol or use a passkey in production while
+          the API advertises a relying-party ID or origin that differs from the
+          storefront host they open.
+
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          Fix: set \`ADMIN_WEBAUTHN_ORIGIN\` and (optionally) \`ADMIN_WEBAUTHN_RP_ID\` on the
+          API host to the production storefront origin, then re-run this workflow."
+          existing=$(gh issue list --repo "$REPO" --label config --state open --limit 1 --json number --jq '.[0].number // ""')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body"
+          else
+            gh label create config --repo "$REPO" --color 0E8A16 --description "Deployment configuration drift" --force
+            gh issue create --repo "$REPO" --title "$title" --body "$body" --label config
+          fi
+
+      - name: Close the configuration issue when the check passes
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          existing=$(gh issue list --repo "$REPO" --label config --state open --limit 1 --json number --jq '.[0].number // ""')
+          if [ -n "$existing" ]; then
+            gh issue close "$existing" --repo "$REPO" --comment "The relying party now matches the storefront. Closing."
+          else
+            echo "Relying party verified, no open configuration issue."
+          fi
