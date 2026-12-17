@@ -103,3 +103,8 @@ Because the ceiling is held in process memory, it is enforced per instance, not 
 ### Rate-limit identifier protection
 
 Rate-limit bucket identifiers use HMAC-SHA-256 with a server-side secret. Configure `RATE_LIMIT_HASH_SECRET` as a random secret of at least 32 characters in every API environment. If it is omitted, the application may use the existing `JWT_SECRET` or `ADMIN_JWT_SECRET` as a compatibility fallback; if no sufficiently long secret is available, protected rate-limited routes fail closed with HTTP 503. Do not reuse this secret outside the application or expose it in logs. The HMAC key should be rotated as a coordinated deployment because rotation resets the ability to address existing rate-limit buckets.
+
+
+## Payment reconciliation
+
+An owner can request a bounded reconciliation sweep with `POST /api/admin/payments/reconcile`. The endpoint accepts an optional integer `limit` from 1 to 100 (default 50), obtains each unsettled ALATPay transaction directly from the provider, and compares transaction identity, order reference, amount and NGN currency before attempting a conditional payment-state transition. It never trusts callback status, initializes payments, issues refunds or changes fulfilment status. Outcomes distinguish reconciled, already-settled, mismatch, deferred and provider-verification errors. Run it after a provider incident or as an approved operational check; investigate every mismatch and verification error rather than manually marking an order paid. A successful HTTP response is not proof that every order reconciled.
