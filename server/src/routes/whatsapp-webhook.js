@@ -120,8 +120,15 @@ export function createWhatsAppWebhookHandlers({
               const matchingCustomers = await database.collection('customers')
                 .find({ phone: { $in: phoneVariants } }, { projection: { storeId: 1, name: 1, phone: 1 } })
                 .limit(21).toArray();
+              const contextMessageId = boundedString(message?.context?.id, 256);
+              const repliedToOutbound = contextMessageId ? await events.findOne(
+                { eventType: 'outbound', phoneNumberId, messageId: contextMessageId, recipient: sender },
+                { projection: { storeId: 1 } }
+              ) : null;
               const matchingStores = [...new Set(matchingCustomers.map(customer => String(customer.storeId || '')).filter(Boolean))];
-              const matchedStoreId = matchingCustomers.length <= 20 && matchingStores.length === 1 ? matchingStores[0] : null;
+              const matchedStoreId = repliedToOutbound?.storeId
+                ? String(repliedToOutbound.storeId)
+                : matchingCustomers.length <= 20 && matchingStores.length === 1 ? matchingStores[0] : null;
               const matchedCustomer = matchedStoreId ? matchingCustomers.find(customer => String(customer.storeId) === matchedStoreId) : null;
               const inboundText = message?.type === 'text' ? boundedString(message?.text?.body, 128).trim().toUpperCase() : '';
               if (['STOP', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'].includes(inboundText)) {
