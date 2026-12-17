@@ -49,7 +49,7 @@ export function registerWhatsAppConnectionRoutes(app, { db, auth, getUserStore, 
       }
       const connectedPhone = normalizeWhatsAppConnectionPhone(metadata.display_phone_number);
       const savedPhone = normalizeWhatsAppConnectionPhone(store.vendorPhone);
-      if (!connectedPhone || (savedPhone && connectedPhone !== savedPhone)) {
+      if (!savedPhone || !connectedPhone || connectedPhone !== savedPhone) {
         return res.status(409).json({ error: 'The connected WhatsApp number must match this store’s saved phone number.', code: 'WHATSAPP_STORE_PHONE_MISMATCH' });
       }
       const connections = database.collection('whatsapp_connections');
