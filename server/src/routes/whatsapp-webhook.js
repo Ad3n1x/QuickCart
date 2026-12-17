@@ -18,7 +18,10 @@ export function createWhatsAppWebhookHandlers({
       const challenge = req.query?.['hub.challenge'];
 
       if (!verifyToken) return res.status(503).type('text/plain').send('Webhook verification is not configured.');
-      if (mode === 'subscribe' && safeEqualText(token, verifyToken) && typeof challenge === 'string') {
+      // Meta sends hub.challenge as a decimal string. Reject markup and unexpected
+      // characters so request-controlled data cannot be reflected as active content.
+      const validChallenge = typeof challenge === 'string' && /^[0-9]{1,512}$/.test(challenge);
+      if (mode === 'subscribe' && safeEqualText(token, verifyToken) && validChallenge) {
         return res.status(200).type('text/plain').send(challenge);
       }
       return res.status(403).type('text/plain').send('Forbidden');
