@@ -41,13 +41,13 @@ export function createWhatsAppMessageSender({
   fetchImpl = globalThis.fetch
 } = {}) {
   const sendTextMessage = async ({ to, body }) => {
+    const ready = credentials({ accessToken, phoneNumberId, graphVersion, fetchImpl });
     const recipient = normalizePhone(to);
     const message = typeof body === 'string' ? body.trim() : '';
     if (!recipient) throw Object.assign(new Error('A valid international recipient number is required.'), { code: 'INVALID_WHATSAPP_RECIPIENT' });
     if (!message || message.length > 4096) {
       throw Object.assign(new Error('Message text must contain between 1 and 4096 characters.'), { code: 'INVALID_WHATSAPP_MESSAGE' });
     }
-    const ready = credentials({ accessToken, phoneNumberId, graphVersion, fetchImpl });
     const result = await postMessage({ ...ready, fetchImpl }, {
       to: recipient,
       type: 'text',
