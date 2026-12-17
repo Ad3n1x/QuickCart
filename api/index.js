@@ -1,4 +1,5 @@
 import express from 'express';
+import { createWhatsAppWebhookHandlers } from '../server/src/routes/whatsapp-webhook.js';
 import cors from 'cors';
 import { rateLimit } from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
@@ -52,7 +53,7 @@ app.use((req,res,next)=>{
 app.use((req,res,next)=>{if((req.path.startsWith('/api/') || (req.path==='/mcp' || req.path==='/buyer-mcp' || req.path==='/developer-mcp')) && process.env.NODE_ENV==='production' && req.headers['x-forwarded-proto']!=='https')return res.status(400).json({error:'HTTPS is required.',code:'HTTPS_REQUIRED'});next();});
 app.use(cors({ origin: (origin, callback) => { if (isAllowedOrigin(origin)) return callback(null, true); callback(new Error('Origin not allowed by CORS.')); } }));
 app.use(express.json({ limit: '8mb', verify: (req, _res, buffer) => {
-  if (req.path === '/api/payments/alatpay/callback') req.rawBody = Buffer.from(buffer);
+  if (req.path === '/api/payments/alatpay/callback' || req.path === '/api/webhooks/whatsapp') req.rawBody = Buffer.from(buffer);
 } }));
 
 const mongoUri = process.env.MONGODB_URI;
@@ -89,6 +90,10 @@ app.use((req,res,next)=>req.path.startsWith("/api/admin/")?next():distributedRat
 const platformRouteLimit=(()=>{const configured=Number(process.env.API_GLOBAL_RATE_LIMIT);return Number.isInteger(configured)&&configured>=120?configured:1200;})();
 const platformRouteGuard=rateLimit({windowMs:60000,limit:platformRouteLimit,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
 app.use('/api',platformRouteGuard);
+
+const whatsappWebhook = createWhatsAppWebhookHandlers();
+app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
+app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
 
 // Public, immutable image delivery for product and storefront images stored in MongoDB GridFS.
 app.get('/api/media/:id', async (req,res) => {
