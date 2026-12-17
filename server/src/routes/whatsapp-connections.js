@@ -35,7 +35,7 @@ export function registerWhatsAppConnectionRoutes(app, { db, auth, getUserStore, 
       if (!store) return res.status(404).json({ error: 'Store not found.' });
       const accessToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
       const phoneNumberId = typeof req.body?.phoneNumberId === 'string' ? req.body.phoneNumberId.trim() : '';
-      if (!accessToken || accessToken.length > 4096 || !/^\\d{5,32}$/.test(phoneNumberId)) {
+      if (!accessToken || accessToken.length > 4096 || !/^\d{5,32}$/.test(phoneNumberId)) {
         return res.status(400).json({ error: 'Provide a valid WhatsApp access token and phone number ID.' });
       }
       if (typeof fetchImpl !== 'function') return res.status(503).json({ error: 'WhatsApp verification is unavailable.' });
