@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+const DECIMAL_DIGITS = Object.freeze(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+
 function safeEqualText(left, right) {
   if (typeof left !== 'string' || typeof right !== 'string') return false;
   const a = Buffer.from(left, 'utf8');
@@ -22,7 +24,11 @@ export function createWhatsAppWebhookHandlers({
       // characters so request-controlled data cannot be reflected as active content.
       const validChallenge = typeof challenge === 'string' && /^[0-9]{1,512}$/.test(challenge);
       if (mode === 'subscribe' && safeEqualText(token, verifyToken) && validChallenge) {
-        return res.status(200).type('text/plain').send(challenge);
+        // Rebuild the response exclusively from fixed digit literals. This preserves
+        // Meta's exact decimal challenge (including leading zeroes) without reflecting
+        // the request string into the HTTP response.
+        const safeChallenge = Array.from(challenge, digit => DECIMAL_DIGITS[digit.charCodeAt(0) - 48]).join('');
+        return res.status(200).type('text/plain').send(safeChallenge);
       }
       return res.status(403).type('text/plain').send('Forbidden');
     },
