@@ -40,6 +40,9 @@ function fakeDatabase(customerRecords = []) {
       }
       assert.equal(name, 'whatsapp_webhook_events');
       return {
+        async findOne(filter) {
+          return [...documents.values()].find(document => Object.entries(filter).every(([key, value]) => document[key] === value)) || null;
+        },
         async updateOne(filter, update) {
           if (!documents.has(filter.eventKey)) documents.set(filter.eventKey, update.$setOnInsert);
           return { upsertedCount: documents.has(filter.eventKey) ? 1 : 0 };
@@ -238,4 +241,27 @@ test('does not assign a shared WhatsApp conversation when the sender belongs to 
   await handlers.receive(signedRequest(payload), res);
   assert.equal(res.statusCode, 200);
   assert.equal(database.documents.get('message:phone-123:wamid.ambiguous').storeId, undefined);
+});
+
+test('routes a reply to the store of the original outbound WhatsApp message', async () => {
+  const database = fakeDatabase([
+    { storeId: 'store-1', phone: '2348012345678', name: 'Buyer One' },
+    { storeId: 'store-2', phone: '2348012345678', name: 'Buyer One' }
+  ]);
+  database.documents.set('outbound:wamid.order.notice', {
+    eventType: 'outbound',
+    phoneNumberId: 'phone-123',
+    messageId: 'wamid.order.notice',
+    recipient: '2348012345678',
+    storeId: 'store-2'
+  });
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    messages: [{ id: 'wamid.reply', from: '2348012345678', type: 'text', text: { body: 'Thanks' }, context: { id: 'wamid.order.notice' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.documents.get('message:phone-123:wamid.reply').storeId, 'store-2');
 });
