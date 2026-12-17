@@ -28,7 +28,7 @@ const notifyOrderUpdate=async(database,order,storeName)=>{
   const sentAt=now();
   await database.collection("whatsapp_webhook_events").updateOne(
    {eventKey:"order-status:"+order.id+":"+order.status},
-   {$setOnInsert:{eventKey:"order-status:"+order.id+":"+order.status,eventType:"outbound",phoneNumberId:process.env.WHATSAPP_PHONE_NUMBER_ID||"",messageId:result.messageId,recipient:result.recipient,storeId:order.storeId,content:{type:"template",templateName,status:order.status},sentAt,deliveryStatus:"sent",expiresAt:new Date(new Date(sentAt).getTime()+30*24*60*60*1000)}},
+   {$setOnInsert:{eventKey:"order-status:"+order.id+":"+order.status,eventType:"outbound",phoneNumberId:process.env.WHATSAPP_PHONE_NUMBER_ID||"",messageId:result.messageId,recipient:result.recipient,storeId:order.storeId,content:{type:"template",templateName,status:order.status},sentAt,createdAt:sentAt,deliveryStatus:"sent",expiresAt:new Date(new Date(sentAt).getTime()+30*24*60*60*1000)}},
    {upsert:true}
   );
  }catch(error){console.error("Customer WhatsApp order notification failed:",error?.message||error)}
