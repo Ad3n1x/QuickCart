@@ -123,11 +123,13 @@ const baseOrder = {
   paymentProvider: "alatpay",
   paymentStatus: "awaiting_transfer",
   paymentTransactionId: "tx-1",
-  paymentReference: "order-1"
+  paymentReference: "order-1",
+  paymentBusinessId: "seller-business-1"
 };
 
 const successfulVerification = {
   transactionId: "tx-1",
+  businessId: "seller-business-1",
   orderId: "order-1",
   amount: 1250,
   currency: "NGN",
@@ -337,4 +339,22 @@ test("payment callback defers non-terminal provider statuses without recording a
   assert.equal(harness.order.paymentStatus, "awaiting_transfer");
   assert.equal(harness.updates.length, 0);
   assert.equal(harness.paymentEvents.size, 0);
+});
+
+
+test("successful payment after order cancellation is flagged for manual review", async () => {
+  const harness = createPaymentHarness({
+    order: { ...baseOrder, status: "cancelled" },
+    verified: successfulVerification
+  });
+  const response = harness.responseHarness();
+  await harness.routes.get("SIGNED POST /api/payments/alatpay/callback")(
+    { body: { data: { transactionId: "tx-1", orderId: "order-1" } } },
+    response
+  );
+  assert.equal(response.statusCode, 200);
+  assert.equal(harness.order.status, "cancelled");
+  assert.equal(harness.order.paymentStatus, "paid");
+  assert.equal(harness.order.paymentReviewRequired, true);
+  assert.equal(harness.order.paymentReviewReason, "paid_after_order_cancellation");
 });
