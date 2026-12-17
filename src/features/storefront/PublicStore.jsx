@@ -113,7 +113,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
  useEffect(()=>{if(!msg)return;const timer=window.setTimeout(()=>setMsg(""),120000);return()=>window.clearTimeout(timer)},[msg]);
 
  useEffect(()=>{if(customer?.name)setCustomerForm(v=>({...v,name:customer.name}));},[customer?.id,customer?.name]);
- useEffect(()=>{const storeId=data?.store?.id;if(!storeId)return;try{const saved=JSON.parse(localStorage.getItem("qc_whatsapp_fallback:"+storeId)||"null");if(saved&&saved.orderId&&saved.phone&&saved.text&&saved.url)setWhatsAppFallback(saved)}catch{}},[data?.store?.id]);
+ // Keep the WhatsApp fallback only in component state. It contains customer contact and order details.
  useEffect(()=>{const storeId=data?.store?.id,email=emailOf(customer?.email);if(!storeId){setCart({});setCartOwner("");return}const owner=storeId+":"+(email||"guest");try{const saved=JSON.parse(localStorage.getItem("qc_cart:"+owner)||"{}");const guest=email?JSON.parse(localStorage.getItem("qc_cart:"+storeId+":guest")||"{}"):{};const safeSaved=saved&&typeof saved==="object"&&!Array.isArray(saved)?saved:{};const safeGuest=guest&&typeof guest==="object"&&!Array.isArray(guest)?guest:{};const merged={...safeSaved};if(email)for(const [id,qty] of Object.entries(safeGuest))merged[id]=(Math.max(0,Number(merged[id])||0)+Math.max(0,Number(qty)||0));setCart(email?merged:safeSaved);setCartOwner(owner)}catch{setCart({});setCartOwner(owner)}},[data?.store?.id,customer?.email]);
  useEffect(()=>{const storeId=data?.store?.id,email=emailOf(customer?.email),owner=storeId+":"+(email||"guest");if(!storeId||cartOwner!==owner)return;try{localStorage.setItem("qc_cart:"+owner,JSON.stringify(cart));if(email)localStorage.removeItem("qc_cart:"+storeId+":guest")}catch{}},[data?.store?.id,customer?.email,cart,cartOwner]);
 
@@ -405,7 +405,6 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
      const whatsappUrl="https://wa.me/"+phoneDigits+"?text="+encodedText;
      const fallback={orderId:order.orderId,phone:"+"+phoneDigits,text,url:whatsappUrl};
      setWhatsAppFallback(fallback);
-     try{localStorage.setItem("qc_whatsapp_fallback:"+s.id,JSON.stringify(fallback))}catch{}
      if(whatsappWindow&&!whatsappWindow.closed){
        whatsappWindow.location.replace(whatsappUrl);
      }else{
