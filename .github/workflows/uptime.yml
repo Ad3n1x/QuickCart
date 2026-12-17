@@ -1,0 +1,112 @@
+name: QuickCart Uptime Monitor
+# Polls the public API healthcheck and the storefront from GitHub's runners.
+#
+# This is deliberately a noisy-on-failure monitor: a red run notifies the
+# repository owner, and a failed probe opens (or updates) a single tracking
+# issue so repeated outages do not bury the notification in duplicates.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: quickcart-uptime
+  cancel-in-progress: false
+
+env:
+  API_HEALTH_URL: "https://quickcart-api-f7x7.onrender.com/api/_healthcheck"
+  SITE_URL: "https://quick-cart-ad3n1x.vercel.app/"
+
+jobs:
+  probe:
+    name: Probe the public endpoints
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check the API health endpoint
+        id: api
+        run: |
+          set -uo pipefail
+          result=""
+          for attempt in 1 2 3 4 5; do
+            code=$(curl --silent --show-error --location --max-time 45 \
+              --output /tmp/health.json --write-out '%{http_code}' "$API_HEALTH_URL" || echo 000)
+            echo "Attempt $attempt: HTTP $code"
+            if [ "$code" = "200" ]; then result=ok; break; fi
+            sleep 15
+          done
+          if [ -f /tmp/health.json ]; then
+            echo "Body: $(head -c 400 /tmp/health.json)"
+            if grep -q '"ready":false' /tmp/health.json; then
+              echo "::error::The API is reachable but reports itself not ready. A required dependency is unconfigured."
+              result=not-ready
+            fi
+          fi
+          echo "api_status=$result" >> "$GITHUB_OUTPUT"
+          if [ "$result" != "ok" ]; then
+            echo "api_code=$code" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Check the storefront
+        id: site
+        run: |
+          set -uo pipefail
+          code=$(curl --silent --show-error --location --max-time 45 \
+            --output /tmp/site.html --write-out '%{http_code}' "$SITE_URL" || echo 000)
+          echo "Storefront HTTP $code"
+          echo "site_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != "200" ]; then
+            echo "::error::The storefront returned HTTP $code."
+            exit 1
+          fi
+
+      - name: Open or update the outage issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          title="Uptime: QuickCart is failing its health probe"
+          body=$(cat <<EOF
+          The scheduled uptime probe failed at $(date -u +%Y-%m-%dT%H:%M:%SZ).
+
+          - API healthcheck (\`$API_HEALTH_URL\`): ${{ steps.api.outputs.api_status || 'failed' }}
+          - Storefront (\`$SITE_URL\`): HTTP ${{ steps.site.outputs.site_code || 'unknown' }}
+
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          Checklist: check the Render and Vercel dashboards for a failed deploy, crash or
+          quota limit; check the database is reachable; then close this issue once a probe
+          passes. See docs/SECURITY_OPERATIONS.md for the first-response sequence.
+          EOF
+          )
+          existing=$(gh issue list --repo "$REPO" --label uptime --state open --limit 1 --json number --jq '.[0].number // ""')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body"
+            echo "Commented on existing issue #$existing"
+          else
+            gh label create uptime --repo "$REPO" --color B60205 --description "Automated uptime probe failure" --force
+            gh issue create --repo "$REPO" --title "$title" --body "$body" --label uptime
+          fi
+
+      - name: Close the outage issue when the probe is healthy
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          existing=$(gh issue list --repo "$REPO" --label uptime --state open --limit 1 --json number --jq '.[0].number // ""')
+          if [ -n "$existing" ]; then
+            gh issue close "$existing" --repo "$REPO" --comment "A later uptime probe passed. Closing."
+            echo "Closed issue #$existing"
+          else
+            echo "Probe healthy, no open outage issue."
+          fi

@@ -1,0 +1,113 @@
+name: QuickCart Database Backup
+# Weekly encrypted logical backup of the production database.
+#
+# The dump is verified by restoring it in dry-run mode before it is uploaded, so
+# a corrupt archive fails the job instead of sitting silently in storage. Upload
+# is encrypted when BACKUP_PASSPHRASE is configured, because the artifact holds
+# every customer record.
+#
+# Required repository secret: MONGODB_URI
+# Optional repository secret: BACKUP_PASSPHRASE (strongly recommended)
+
+on:
+  schedule:
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quickcart-database-backup
+  cancel-in-progress: false
+
+env:
+  MONGO_TOOLS_VERSION: "100.9.4"
+
+jobs:
+  backup:
+    name: Dump and verify the production database
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check the backup secret is configured
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MONGODB_URI:-}" ]; then
+            echo "::error::MONGODB_URI is not configured. No backup was taken. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          echo "MONGODB_URI is configured."
+
+      - name: Install MongoDB database tools
+        run: |
+          set -euo pipefail
+          url="https://fastdl.mongodb.org/tools/db/mongodb-database-tools-ubuntu2204-x86_64-${MONGO_TOOLS_VERSION}.tgz"
+          curl --fail --silent --show-error --location "$url" --output /tmp/tools.tgz
+          tar --extract --gzip --file /tmp/tools.tgz --directory /tmp
+          echo "/tmp/mongodb-database-tools-ubuntu2204-x86_64-${MONGO_TOOLS_VERSION}/bin" >> "$GITHUB_PATH"
+          /tmp/mongodb-database-tools-ubuntu2204-x86_64-${MONGO_TOOLS_VERSION}/bin/mongodump --version
+
+      - name: Dump the database
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          # --uri is passed through the environment so it never appears in the log.
+          mongodump --uri="$MONGODB_URI" --archive="/tmp/quickcart-${stamp}.gz" --gzip
+          ls -lh "/tmp/quickcart-${stamp}.gz"
+
+      - name: Verify the archive restores
+        run: |
+          set -euo pipefail
+          archive="/tmp/quickcart-${STAMP}.gz"
+          # --dryRun parses the archive without connecting to a target database, so a
+          # truncated or corrupt dump fails here rather than during a real recovery.
+          mongorestore --archive="$archive" --gzip --dryRun --nsInclude='*'
+          echo "Archive parsed successfully."
+
+      - name: Encrypt the archive when a passphrase is configured
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          archive="/tmp/quickcart-${STAMP}.gz"
+          if [ -n "${BACKUP_PASSPHRASE:-}" ]; then
+            openssl enc -aes-256-cbc -pbkdf2 -salt \
+              -in "$archive" -out "${archive}.enc" -pass env:BACKUP_PASSPHRASE
+            rm -f "$archive"
+            sha256sum "${archive}.enc" | tee "${archive}.enc.sha256"
+            echo "BACKUP_FILE=${archive}.enc" >> "$GITHUB_ENV"
+          else
+            sha256sum "$archive" | tee "${archive}.sha256"
+            echo "::warning::BACKUP_PASSPHRASE is not set, so this artifact contains unencrypted customer data. Set the secret to encrypt future backups."
+            echo "BACKUP_FILE=${archive}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload the backup
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quickcart-db-backup-${{ env.STAMP }}
+          path: |
+            ${{ env.BACKUP_FILE }}
+            ${{ env.BACKUP_FILE }}.sha256
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Summarise
+        run: |
+          set -euo pipefail
+          {
+            echo "### Database backup ${{ env.STAMP }}"
+            echo ""
+            echo "- Archive: \`$(basename "${{ env.BACKUP_FILE }}")\`"
+            echo "- Verified by a dry-run restore before upload."
+            echo "- Retention: 90 days."
+            echo ""
+            echo "**A backup you have never restored is a hypothesis.** Download this artifact and"
+            echo "restore it into a scratch database at least once per quarter — see docs/BACKUP_AND_RESTORE.md."
+          } >> "$GITHUB_STEP_SUMMARY"

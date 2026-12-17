@@ -13,6 +13,7 @@ export default function AdminDashboard({onSignOut}) {
  const [developerTokens,setDeveloperTokens]=useState([]),[newDeveloperToken,setNewDeveloperToken]=useState(""),[developerBusy,setDeveloperBusy]=useState(false),[developerError,setDeveloperError]=useState(""),[copyStatus,setCopyStatus]=useState(""),[audit,setAudit]=useState(null),[auditBusy,setAuditBusy]=useState(false),[qaRuns,setQaRuns]=useState([]),[qaBusy,setQaBusy]=useState(false);
  const [staff,setStaff]=useState([]),[invitations,setInvitations]=useState([]),[staffEmail,setStaffEmail]=useState(""),[staffName,setStaffName]=useState(""),[staffRole,setStaffRole]=useState("support_agent"),[staffBusy,setStaffBusy]=useState(false),[staffError,setStaffError]=useState("");
  const [admin,setAdmin]=useState(null);
+ const [refunds,setRefunds]=useState([]),[refundOrderId,setRefundOrderId]=useState(""),[refundAmount,setRefundAmount]=useState(""),[refundReference,setRefundReference]=useState(""),[refundReason,setRefundReason]=useState(""),[refundNote,setRefundNote]=useState(""),[refundBusy,setRefundBusy]=useState(false),[refundError,setRefundError]=useState(""),[refundResult,setRefundResult]=useState(null);
  const [cases,setCases]=useState([]),[caseScope,setCaseScope]=useState("assigned"),[canReplyCases,setCanReplyCases]=useState(false),[casesLoading,setCasesLoading]=useState(false),[casesError,setCasesError]=useState("");
  const [activeCase,setActiveCase]=useState(null),[caseContext,setCaseContext]=useState({}),[caseReply,setCaseReply]=useState(""),[caseStatus,setCaseStatus]=useState(""),[caseBusy,setCaseBusy]=useState(false);
  const [caseSubject,setCaseSubject]=useState(""),[caseMessage,setCaseMessage]=useState(""),[casePriority,setCasePriority]=useState("normal"),[caseBuyerId,setCaseBuyerId]=useState(""),[caseOrderIds,setCaseOrderIds]=useState(""),[showCaseForm,setShowCaseForm]=useState(false);
@@ -33,6 +34,9 @@ export default function AdminDashboard({onSignOut}) {
  const canReadCases=hasPermission("support:cases:read");
  const canCreateCases=hasPermission("support:cases:reply");
  const canManageStaff=hasPermission("admin:staff:manage");
+ const canManageRefunds=hasPermission("refunds:manage");
+ const loadRefunds=async()=>{try{const result=await api("/api/admin/refunds");setRefunds(result.refunds||[])}catch(e){if(e.status!==403)setRefundError(e.message||"Unable to load refund records.")}};
+ const recordRefund=async event=>{event.preventDefault();setRefundBusy(true);setRefundError("");setRefundResult(null);try{const result=await api("/api/admin/orders/"+encodeURIComponent(refundOrderId.trim())+"/refunds",{method:"POST",body:JSON.stringify({amount:Number(refundAmount),providerRefundReference:refundReference.trim(),reason:refundReason.trim(),note:refundNote.trim()||undefined})});setRefundResult(result);setRefundAmount("");setRefundReference("");setRefundReason("");setRefundNote("");await loadRefunds()}catch(e){setRefundError(e.message||"Unable to record the refund.")}finally{setRefundBusy(false)}};
  const loadCases=async()=>{setCasesLoading(true);setCasesError("");try{const result=await api("/api/admin/support/cases");setCases(result.cases||[]);setCaseScope(result.scope||"assigned");setCanReplyCases(Boolean(result.canReply))}catch(e){setCasesError(e.message||"Unable to load support cases.")}finally{setCasesLoading(false)}};
  const openCase=async id=>{setCaseBusy(true);setCasesError("");try{const result=await api("/api/admin/support/cases/"+encodeURIComponent(id));setActiveCase(result.case);setCaseContext(result.context||{});setCaseStatus(result.case?.status||"")}catch(e){setCasesError(e.message||"Unable to open the support case.")}finally{setCaseBusy(false)}};
  const sendCaseReply=async event=>{event.preventDefault();if(!activeCase||!caseReply.trim())return;setCaseBusy(true);setCasesError("");try{await api("/api/admin/support/cases/"+encodeURIComponent(activeCase.id)+"/replies",{method:"POST",body:JSON.stringify({message:caseReply,status:caseStatus||undefined})});setCaseReply("");await openCase(activeCase.id);await loadCases()}catch(e){setCasesError(e.message||"Unable to send the support reply.")}finally{setCaseBusy(false)}};
@@ -45,6 +49,7 @@ export default function AdminDashboard({onSignOut}) {
  useEffect(()=>{if(!sessionStorage.getItem("quickcart_admin_token")){go("/admin/login",true);return}load()},[]);
  useEffect(()=>{if(canUseDeveloperConsole)loadDeveloperTokens()},[canUseDeveloperConsole]);
  useEffect(()=>{if(canReadCases)loadCases()},[canReadCases]);
+ useEffect(()=>{if(canManageRefunds)loadRefunds()},[canManageRefunds]);
  useEffect(()=>{if(canManageStaff)loadStaff()},[canManageStaff]);
  if(loading&&!data&&!admin)return <Loading/>;
  if(error&&!data&&!admin)return <main className="admin-gate"><div className="admin-gate-card"><Logo size={42}/><ShieldCheck size={28}/><h1>Admin access unavailable</h1><p>{error}</p><button onClick={load}>Try again</button><button className="admin-text-button" onClick={()=>go("/admin/login")}>Return to admin sign in</button></div></main>;
@@ -92,6 +97,22 @@ export default function AdminDashboard({onSignOut}) {
      {canReplyCases&&<form className="admin-case-reply" onSubmit={sendCaseReply}><textarea value={caseReply} onChange={e=>setCaseReply(e.target.value)} maxLength={2000} rows={3} required placeholder="Write a reply for the case record"/><div><select aria-label="Case status" value={caseStatus} onChange={e=>setCaseStatus(e.target.value)}><option value="open">Open</option><option value="pending">Pending</option><option value="resolved">Resolved</option></select><button className="admin-dev-primary" type="submit" disabled={caseBusy||!caseReply.trim()}><Send size={14}/>{caseBusy?"Sending…":"Send reply"}</button></div></form>}
     </>:<p className="admin-empty">Select a case to see its messages, linked buyer and orders.</p>}</div>
    </div>
+  </section>}
+
+  {canManageRefunds&&<section className="admin-panel admin-refund-panel">
+   <div className="admin-panel-heading"><div><span className="admin-eyebrow">PAYMENT OPERATIONS</span><h2><RotateCw size={18}/> Refund records</h2></div><span className="admin-secure-label"><i/> Owner only</span></div>
+   <p className="admin-access-help">Issue the refund in the ATLAPay dashboard first, then record it here so the order history is truthful and the totals cannot be over-refunded. Recording does not move money.</p>
+   <form className="admin-refund-form" onSubmit={recordRefund}>
+    <label>Order ID<input value={refundOrderId} onChange={e=>setRefundOrderId(e.target.value)} required placeholder="order id"/></label>
+    <label>Amount (NGN)<input value={refundAmount} onChange={e=>setRefundAmount(e.target.value)} type="number" min="0.01" step="0.01" required placeholder="1000"/></label>
+    <label>Provider refund reference<input value={refundReference} onChange={e=>setRefundReference(e.target.value)} required maxLength={120} placeholder="from ATLAPay"/></label>
+    <label>Reason<input value={refundReason} onChange={e=>setRefundReason(e.target.value)} required maxLength={300} placeholder="Item arrived damaged"/></label>
+    <label className="admin-refund-wide">Internal note (optional)<input value={refundNote} onChange={e=>setRefundNote(e.target.value)} maxLength={500} placeholder="Visible to administrators only"/></label>
+    <button className="admin-dev-primary" type="submit" disabled={refundBusy||!refundOrderId.trim()}>{refundBusy?"Recording…":"Record refund"}</button>
+   </form>
+   {refundError&&<p className="admin-auth-error" role="alert">{refundError}</p>}
+   {refundResult&&<div className="admin-refund-result"><b>Recorded {money(refundResult.refund?.amount)} against {refundResult.refund?.orderId}</b><p>{money(refundResult.refundedTotal)} refunded in total · {money(refundResult.remaining)} remaining · {refundResult.refundStatus}. {refundResult.note}</p></div>}
+   <div className="admin-dev-token-list"><b>Recent refund records</b>{refunds.length?refunds.slice(0,10).map(item=><div className="admin-dev-token-row" key={item.id}><span><strong>{money(item.amount)} · {item.orderId}</strong><small>{item.reason} · ref {item.providerRefundReference}</small></span><span className="admin-dev-muted">{date(item.createdAt)}</span></div>):<p className="admin-empty">No refunds have been recorded.</p>}</div>
   </section>}
 
   {canManageStaff&&<section className="admin-panel admin-staff-panel">
