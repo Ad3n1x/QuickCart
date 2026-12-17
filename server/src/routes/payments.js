@@ -53,7 +53,7 @@ app.post('/api/payments/alatpay',routeGuard,auth,async(req,res)=>{
 
   let payment;
   try {
-   payment=await createAlatPayVirtualAccount(order);
+   payment=await createAlatPayVirtualAccount({...order,storeName:ownerStore.storeName});
   } catch(error) {
    await orders.updateOne({id:order.id,storeId:order.storeId,paymentInitializationLockId:initializationLockId},{$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
    throw error;
@@ -118,7 +118,7 @@ app.post('/api/payments/alatpay/buyer',routeGuard,async(req,res)=>{
   ]},{$set:{paymentInitializationLockId:lockId,paymentInitializationLockExpiresAt:lockExpiry}});
   if(!lock.modifiedCount)return res.status(409).json({error:'Payment setup is already in progress. Refresh shortly.'});
   let payment;
-  try{payment=await createAlatPayVirtualAccount(order);}
+  try{const sellerStore=await database.collection('stores').findOne({id:order.storeId});if(!sellerStore)return res.status(404).json({error:'Store not found.'});payment=await createAlatPayVirtualAccount({...order,storeName:sellerStore.storeName});}
   catch(error){
    await orders.updateOne({id:order.id,paymentInitializationLockId:lockId},{$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
    throw error;
