@@ -135,7 +135,12 @@ export function createWhatsAppWebhookHandlers({
                 : repliedToOutbound?.storeId
                   ? String(repliedToOutbound.storeId)
                   : matchingCustomers.length <= 20 && matchingStores.length === 1 ? matchingStores[0] : null;
-              const matchedCustomer = matchedStoreId ? (matchingCustomers.find(customer => String(customer.storeId) === matchedStoreId) || await database.collection('customers').findOne({ storeId: matchedStoreId, phone: { $in: phoneVariants } }, { projection: { storeId: 1, name: 1, phone: 1 } })) : null;
+              let matchedCustomer = matchedStoreId ? (matchingCustomers.find(customer => String(customer.storeId) === matchedStoreId) || await database.collection('customers').findOne({ storeId: matchedStoreId, phone: { $in: phoneVariants } }, { projection: { storeId: 1, name: 1, phone: 1 } })) : null;
+              if (matchedStoreId && !matchedCustomer && (connectedNumber?.storeId || legacyDefaultStoreId)) {
+                const customerRecord = { storeId: matchedStoreId, phone: sender, name: 'WhatsApp customer', whatsappOptIn: false, createdAt: receivedAt, updatedAt: receivedAt };
+                await database.collection('customers').updateOne({ storeId: matchedStoreId, phone: sender }, { $setOnInsert: customerRecord }, { upsert: true });
+                matchedCustomer = customerRecord;
+              }
               const inboundText = message?.type === 'text' ? boundedString(message?.text?.body, 128).trim().toUpperCase() : '';
               if (['STOP', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'].includes(inboundText)) {
                 // A STOP to the shared platform number opts the sender out across every
