@@ -91,7 +91,7 @@ const platformRouteLimit=(()=>{const configured=Number(process.env.API_GLOBAL_RA
 const platformRouteGuard=rateLimit({windowMs:60000,limit:platformRouteLimit,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
 app.use('/api',platformRouteGuard);
 
-const whatsappWebhook = createWhatsAppWebhookHandlers();
+const whatsappWebhook = createWhatsAppWebhookHandlers({ db });
 app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
 app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
 
