@@ -201,7 +201,7 @@ app.post('/api/whatsapp/messages', auth, whatsappMessageRateLimit, async (req, r
       { $setOnInsert: {
         eventKey: 'outbound:' + result.messageId,
         eventType: 'outbound',
-        phoneNumberId: (await getWhatsAppCredentialsForStore(database, store.id))?.phoneNumberId || '',
+        phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
         messageId: result.messageId,
         recipient: result.recipient,
         storeId: store.id,
