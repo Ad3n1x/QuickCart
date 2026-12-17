@@ -108,7 +108,7 @@ app.post('/api/payments/alatpay/buyer',routeGuard,async(req,res)=>{
    Boolean(order.paymentTransactionId)&&Boolean(order.paymentAccountNumber)&&
    (expiry===null||Number.isFinite(expiry)&&expiry>Date.now());
   if(active)return res.json({orderId:order.id,transactionId:order.paymentTransactionId,
-   accountNumber:order.paymentAccountNumber,bankCode:order.paymentBankCode||null,
+   accountNumber:order.paymentAccountNumber,bankName:order.paymentBankName||null,bankCode:order.paymentBankCode||null,
    amount:order.total,currency:'NGN',expiresAt:order.paymentExpiresAt||null,status:'pending',reused:true});
   const lockId=randomUUID(),lockExpiry=new Date(Date.now()+120000).toISOString();
   const lock=await orders.updateOne({id:order.id,paymentStatus:{$nin:['paid']},$or:[
@@ -133,7 +133,7 @@ app.post('/api/payments/alatpay/buyer',routeGuard,async(req,res)=>{
   const updated=await orders.updateOne({id:order.id,paymentInitializationLockId:lockId,paymentStatus:{$nin:['paid']}},
    {$set:{paymentProvider:'alatpay',paymentMethod:'alatpay_bank_transfer',paymentStatus:'awaiting_transfer',
     paymentTransactionId:transactionId,paymentReference:payment.orderId||order.id,
-    paymentAccountNumber:accountNumber,paymentBankCode:payment.virtualBankCode||'',
+    paymentAccountNumber:accountNumber,paymentBankName:payment.virtualBankName||payment.bankName||'',paymentBankCode:payment.virtualBankCode||'',
     paymentExpiresAt:payment.expiredAt||null,paymentUpdatedAt:now()},
     $unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
   if(!updated.modifiedCount){
@@ -141,7 +141,7 @@ app.post('/api/payments/alatpay/buyer',routeGuard,async(req,res)=>{
    return res.status(409).json({error:'The order changed while payment was being prepared. Refresh and try again.'});
   }
   return res.status(201).json({orderId:order.id,transactionId,accountNumber,
-   bankCode:payment.virtualBankCode||null,amount,currency:payment.currency||'NGN',
+   bankName:payment.virtualBankName||payment.bankName||null,bankCode:payment.virtualBankCode||null,amount,currency:payment.currency||'NGN',
    expiresAt:payment.expiredAt||null,status:payment.status||'pending'});
  }catch(error){
   console.error('ALATPay buyer payment initialization failed:',error?.name||'ProviderError');
