@@ -389,6 +389,17 @@ check("Payment reconciliation compares provider-verified receipts against order 
   /paid_without_receipt/.test(read("server/src/services/reconciliation.js")) &&
   existsSync(resolve(process.cwd(), "tests/unit/payment-reconciliation.test.js")));
 
+check("Reconciliation findings are ranked worst-first and the rank is pinned by a test",
+  /const SEVERITY_RANK = Object\.freeze\(\{ critical: 0, high: 1, medium: 2, low: 3 \}\)/.test(read("server/src/services/reconciliation.js")) &&
+  /SEVERITY_RANK\[left\.severity\] - SEVERITY_RANK\[right\.severity\]/.test(read("server/src/services/reconciliation.js")) &&
+  /ranked by severity, not by the order they were discovered/.test(read("tests/unit/payment-reconciliation.test.js")));
+
+check("Every administrator permission is enforced, owner-only or explicitly reserved",
+  existsSync(resolve(process.cwd(), "tests/unit/admin-permission-integrity.test.js")) &&
+  /const OWNER_ONLY = new Set\(\["refunds:manage", "payments:reconcile", "admin:staff:manage"\]\)/.test(read("tests/unit/admin-permission-integrity.test.js")) &&
+  /const RESERVED_UNENFORCED = new Map\(\[/.test(read("tests/unit/admin-permission-integrity.test.js")) &&
+  /const guardPatterns = \[/.test(read("tests/unit/admin-permission-integrity.test.js")));
+
 check("Accepted risk is recorded with owners, compensating controls and review dates",
   /## Accepted risk register/.test(read("docs/SECURITY_PROGRAMME.md")) &&
   /\| R1 \|/.test(read("docs/SECURITY_PROGRAMME.md")) &&

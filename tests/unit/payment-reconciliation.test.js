@@ -143,6 +143,24 @@ test("findings are ordered deterministically so two runs can be diffed", () => {
   assert.deepEqual(report.findings.map(f => f.orderId), second.findings.map(f => f.orderId));
 });
 
+test("findings are ranked by severity, not by the order they were discovered", () => {
+  const report = reconcilePayments({
+    orders: [
+      // Discovered last, ranked first.
+      paidOrder({ id: "order-low", paymentStatus: "awaiting_transfer", paymentTransactionId: "", createdAt: "2025-12-01T00:00:00.000Z" }),
+      paidOrder({ id: "order-medium", paymentTransactionId: "" }),
+      paidOrder({ id: "order-critical", paymentTransactionId: "txn-missing" })
+    ],
+    events: [],
+    now: Date.parse("2026-01-02T00:00:00Z")
+  });
+  const rank = { critical: 0, high: 1, medium: 2, low: 3 };
+  const ranks = report.findings.map(finding => rank[finding.severity]);
+  assert.ok(ranks.length >= 3, "expected findings across three severities, saw " + JSON.stringify(report.findings.map(f => f.type)));
+  assert.deepEqual(ranks, [...ranks].sort((left, right) => left - right), "the report must read worst-first");
+  assert.ok(ranks.includes(0) && ranks.includes(2) && ranks.includes(3));
+});
+
 test("counts by severity are reported for the operator summary", () => {
   const report = reconcilePayments({
     orders: [
