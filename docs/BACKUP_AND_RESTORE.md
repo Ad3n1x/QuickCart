@@ -8,7 +8,7 @@ actually works.
 
 `.github/workflows/backup.yml` runs every Monday at 02:17 UTC (and on demand):
 
-1. Fails immediately if the `$MONGODB_BACKUP_URI` repository secret is missing, so a
+1. Fails immediately if the `MONGODB_BACKUP_URI` repository secret is missing, so a
    silent no-op is impossible.
 2. Takes a logical dump with `mongodump --gzip --archive`.
 3. **Parses the archive with `mongorestore --dryRun` before uploading.** A
@@ -28,8 +28,7 @@ anyone with repository admin access. Set the secret.
 | `MONGODB_BACKUP_URI` | yes | Connection string for a dedicated read-only Atlas backup user scoped to the `quickcart` database |
 | `BACKUP_PASSPHRASE` | strongly recommended | Encrypts the artifact at rest |
 
-Both live under **Settings → Secrets and variables → Actions**. Use a database
-user that can read every collection; the runtime application user already can.
+Store both under **Settings → Secrets and variables → Actions**. The Atlas backup identity must have only the built-in `read` role on `quickcart`; it is separate from the runtime account. For a restore drill, create a temporary restore identity with `readWrite` only on the scratch database, store its URI locally as `MONGODB_RESTORE_URI`, and revoke it after the drill. Do not give the backup identity write permissions.
 
 ## Restore drill — run this once now, then quarterly
 
@@ -49,11 +48,11 @@ openssl enc -d -aes-256-cbc -pbkdf2 -in ./restore/quickcart-*.gz.enc \
 sha256sum -c ./restore/*.sha256   # or compare manually
 
 # 4. Restore into a scratch database, never the live one
-mongorestore --uri="$MONGODB_URI" --archive=./restore/backup.gz --gzip \
+mongorestore --uri="$MONGODB_RESTORE_URI" --archive=./restore/backup.gz --gzip \
   --nsFrom='quickcart.*' --nsTo='quickcart_restore_test.*'
 
 # 5. Prove the data is really there
-mongosh "$MONGODB_URI" --eval '
+mongosh "$MONGODB_RESTORE_URI" --eval '
   const d = db.getSiblingDB("quickcart_restore_test");
   ["stores","orders","users","customer_users","payment_events","order_refunds"]
     .forEach(c => print(c.padEnd(18), d.getCollection(c).countDocuments()));
