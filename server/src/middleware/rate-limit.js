@@ -10,7 +10,10 @@ function credentialFingerprint(value, secret) {
 }
 
 const POLICIES = [
-  { name: "auth", appliesTo: path => path.split("/").some(segment => ["login", "register", "verify", "resend", "otp"].includes(segment.toLowerCase())), limit: 10, accountLimit: 30, windowMs: 600000 },
+  // Signup is included deliberately: mass account creation is the cheapest way to
+  // exhaust storage, email quota and marketplace noise, and it is the obvious target
+  // for automated abuse. It shares the strict authentication quota.
+  { name: "auth", appliesTo: path => path.split("/").some(segment => ["login", "register", "signup", "verify", "resend", "otp"].includes(segment.toLowerCase())), limit: 10, accountLimit: 30, windowMs: 600000 },
   { name: "recovery", appliesTo: path => ["forgot", "password-reset", "reset-password", "account-password-recovery"].some(segment => path.toLowerCase().includes(segment)), limit: 5, accountLimit: 10, windowMs: 900000 },
   { name: "checkout", appliesTo: path => path === "/api/orders", limit: 15, windowMs: 600000 },
   { name: "payment-init", appliesTo: path => path === "/api/payments/alatpay", limit: 8, windowMs: 600000 },

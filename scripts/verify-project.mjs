@@ -378,5 +378,13 @@ check("Backup and uptime operations are automated, verified and non-silent",
   /_healthcheck/.test(read(".github/workflows/uptime.yml")) &&
   existsSync(resolve(process.cwd(), "docs/BACKUP_AND_RESTORE.md")));
 
+check("Account signup shares the strict authentication quota",
+  /\["login", "register", "signup", "verify", "resend", "otp"\]/.test(read("server/src/middleware/rate-limit.js")));
+
+check("A vulnerability disclosure contact is published at the well-known path",
+  existsSync(resolve(process.cwd(), "public/.well-known/security.txt")) &&
+  /^Contact: mailto:/m.test(read("public/.well-known/security.txt")) &&
+  /^Expires: /m.test(read("public/.well-known/security.txt")));
+
 console.log(`QuickCart project checks passed: ${checks.length}/${checks.length}`);
 for (const label of checks) console.log(`✓ ${label}`);

@@ -189,3 +189,20 @@ test("signed payment webhook callbacks have a shared IP quota to bound replay an
   assert.equal(blocked.response.statusCode, 429);
   assert.equal(blocked.response.body.code, "RATE_LIMITED");
 });
+
+test("account signup shares the strict authentication quota", async () => {
+  const { limiter } = createHarness();
+  for (let i = 0; i < 10; i++) {
+    const result = await run(limiter, "signup-client", "/api/auth/signup");
+    assert.equal(result.nextCalled, true, "signup attempt " + i + " must be allowed");
+  }
+  const blockedAuth = await run(limiter, "signup-client", "/api/auth/signup");
+  assert.equal(blockedAuth.nextCalled, false, "signup must be throttled after the auth quota is spent");
+  assert.equal(blockedAuth.response.statusCode, 429);
+
+  const { limiter: buyerLimiter } = createHarness();
+  for (let i = 0; i < 10; i++) await run(buyerLimiter, "buyer-signup-client", "/api/customer/auth/signup");
+  const blockedBuyer = await run(buyerLimiter, "buyer-signup-client", "/api/customer/auth/signup");
+  assert.equal(blockedBuyer.nextCalled, false, "buyer signup must be throttled by the same policy");
+  assert.equal(blockedBuyer.response.statusCode, 429);
+});
