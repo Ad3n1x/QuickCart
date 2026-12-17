@@ -40,7 +40,6 @@ export function createWhatsAppMessageSender({
   graphVersion = process.env.WHATSAPP_GRAPH_API_VERSION || DEFAULT_GRAPH_VERSION,
   fetchImpl = globalThis.fetch
 } = {}) {
-  const config = { ...credentials.bind(null), fetchImpl };
   const sendTextMessage = async ({ to, body }) => {
     const recipient = normalizePhone(to);
     const message = typeof body === 'string' ? body.trim() : '';
