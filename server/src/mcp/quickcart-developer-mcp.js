@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
+import { rateLimit } from "express-rate-limit";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 
@@ -7,7 +8,8 @@ const COLLECTIONS = [
   "customer_users", "users", "stores", "products", "orders",
   "discounts", "mcp_access_tokens", "buyer_mcp_access_tokens"
 ];
-const hash = value => createHash("sha256").update(String(value)).digest("hex");
+const digest = value => hash("sha256", String(value), "hex");
+const routeGuard = rateLimit({windowMs:60000,limit:1200,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
 const result = value => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }] });
 
 const QA_WORKFLOW_URL = "https://api.github.com/repos/Ad3n1x/QuickCart/actions/workflows/qa-agents.yml";
@@ -68,7 +70,7 @@ const FEATURES = [
   { area: "Tenant isolation", checks: ["store-to-seller", "product-to-store", "order-to-store references"], mode: "ownership-reference audit; not an authorization penetration test" }
 ];
 
-export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, randomUUID, randomBytes }) {
+export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminRateLimit = (req, res, next) => next(), adminEmail, randomUUID, randomBytes }) {
   const collection = "developer_mcp_access_tokens";
   const audit = async (database, action, outcome) => {
     try {
@@ -80,7 +82,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
     }
   };
 
-  app.post("/api/admin/developer-mcp/qa/run", adminAuth, async (req, res) => {
+  app.post("/api/admin/developer-mcp/qa/run", adminRateLimit, routeGuard, adminAuth, async (req, res) => {
     try {
       if (req.admin?.id !== "primary-admin") return res.status(403).json({ error: "Primary administrator access required." });
       const database = await db();
@@ -93,7 +95,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
     }
   });
 
-  app.get("/api/admin/developer-mcp/qa/status", adminAuth, async (req, res) => {
+  app.get("/api/admin/developer-mcp/qa/status", adminRateLimit, routeGuard, adminAuth, async (req, res) => {
     try {
       if (req.admin?.id !== "primary-admin") return res.status(403).json({ error: "Primary administrator access required." });
       return res.json({ runs: await readFullQaStatus() });
@@ -102,7 +104,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
     }
   });
 
-  app.post("/api/admin/developer-mcp/tokens", adminAuth, async (req, res) => {
+  app.post("/api/admin/developer-mcp/tokens", adminRateLimit, routeGuard, adminAuth, async (req, res) => {
     try {
       if (req.admin?.id !== "primary-admin" || String(req.admin?.email || "").toLowerCase() !== String(adminEmail || "").toLowerCase()) {
         return res.status(403).json({ error: "Only the primary QuickCart administrator can manage Developer MCP access." });
@@ -117,7 +119,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
       const record = {
         id: randomUUID(), adminId: "primary-admin", adminEmail: String(adminEmail).toLowerCase(),
         name: String(req.body?.name || "QuickCart Developer Console").trim().slice(0, 60) || "QuickCart Developer Console",
-        tokenHash: hash(token), createdAt: createdAt.toISOString(), expiresAt
+        tokenHash: digest(token), createdAt: createdAt.toISOString(), expiresAt
       };
       await tokens.insertOne(record);
       await audit(database, "developer_mcp_token_created", "success");
@@ -128,7 +130,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
     }
   });
 
-  app.post("/api/admin/developer-mcp/audit", adminAuth, async (req, res) => {
+  app.post("/api/admin/developer-mcp/audit", adminRateLimit, routeGuard, adminAuth, async (req, res) => {
     try {
       if (req.admin?.id !== "primary-admin") return res.status(403).json({ error: "Primary administrator access required." });
       const database = await db();
@@ -155,7 +157,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
     }
   });
 
-  app.get("/api/admin/developer-mcp/tokens", adminAuth, async (req, res) => {
+  app.get("/api/admin/developer-mcp/tokens", adminRateLimit, routeGuard, adminAuth, async (req, res) => {
     try {
       if (req.admin?.id !== "primary-admin") return res.status(403).json({ error: "Primary administrator access required." });
       const database = await db();
@@ -169,7 +171,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
     }
   });
 
-  app.delete("/api/admin/developer-mcp/tokens/:id", adminAuth, async (req, res) => {
+  app.delete("/api/admin/developer-mcp/tokens/:id", adminRateLimit, routeGuard, adminAuth, async (req, res) => {
     try {
       if (req.admin?.id !== "primary-admin") return res.status(403).json({ error: "Primary administrator access required." });
       const database = await db();
@@ -196,7 +198,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
       }
       const database = await db();
       const record = await database.collection(collection).findOne({
-        tokenHash: hash(bearer), adminId: "primary-admin",
+        tokenHash: digest(bearer), adminId: "primary-admin",
         adminEmail: String(adminEmail || "").toLowerCase(),
         revokedAt: { $exists: false }, expiresAt: { $gt: new Date().toISOString() }
       });
@@ -499,5 +501,5 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminEmail, 
     return server;
   }, { responseMode: "json" });
   const nodeHandler = toNodeHandler(handler);
-  app.all("/developer-mcp", authenticate, (req, res) => void nodeHandler(req, res, req.body));
+  app.all("/developer-mcp", routeGuard, authenticate, (req, res) => void nodeHandler(req, res, req.body));
 }

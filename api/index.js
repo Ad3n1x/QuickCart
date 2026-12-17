@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { randomUUID,randomBytes } from 'node:crypto';
@@ -11,6 +12,7 @@ import { registerDiscountRoutes } from "../server/src/routes/discounts.js";
 import { registerOrderRoutes } from "../server/src/routes/orders.js";
 import { registerBusinessOsRoutes } from "../server/src/routes/business-os.js";
 import { registerAdminRoutes } from "../server/src/routes/admin.js";
+import { registerAdminSupportRoutes } from "../server/src/routes/admin-support.js";
 import { registerAccountPasswordRecoveryRoutes } from "../server/src/routes/account-password-recovery.js";
 import { registerQuickCartMcp } from "../server/src/mcp/quickcart-connect.js";
 import { registerQuickCartBuyerMcp } from "../server/src/mcp/quickcart-buyer-mcp.js";
@@ -18,9 +20,10 @@ import { registerQuickCartDeveloperMcp } from "../server/src/mcp/quickcart-devel
 import { createDatabaseConnection } from "../server/src/config/database.js";
 import { GridFSBucket, ObjectId } from "mongodb";
 import { createAuthServices } from "../server/src/middleware/auth.js";
+import { createDistributedRateLimiter } from "../server/src/middleware/rate-limit.js";
 import { createOtp,emailPattern,now,slugify } from "../server/src/utils/identity.js";
 import { PLAN_CONFIG,planFor,planStoreLimit } from "../server/src/config/plans.js";
-import { createVerificationEmailSender,createOrderUpdateEmailSender,createAdminPasswordResetEmailSender,createAccountPasswordResetEmailSender } from "../server/src/services/email.js";
+import { createVerificationEmailSender,createOrderUpdateEmailSender,createAdminPasswordResetEmailSender,createAdminInvitationEmailSender,createAccountPasswordResetEmailSender } from "../server/src/services/email.js";
 import { createPaymentServices } from "../server/src/services/payments.js";
 import { getUserStore } from "../server/src/services/stores.js";
 
@@ -28,6 +31,8 @@ const app = express();
 app.disable('x-powered-by');
 
 const frontendUrl = (process.env.FRONTEND_URL || 'https://quick-cart-ad3n1x.vercel.app').replace(/\/+$/, '');
+const adminWebAuthnOrigin = process.env.ADMIN_WEBAUTHN_ORIGIN || frontendUrl;
+const adminWebAuthnRPID = process.env.ADMIN_WEBAUTHN_RP_ID || new URL(adminWebAuthnOrigin).hostname;
 const allowedOrigins = new Set([frontendUrl, 'https://quick-cart-three-chi.vercel.app', 'https://quick-cart-adeniran-victor-adebowales-projects.vercel.app', 'https://quick-cart-git-main-adeniran-victor-adebowales-projects.vercel.app', 'https://quick-cart-three-chi.vercel.app', 'https://ad3n1x.github.io', 'http://localhost:5173', 'http://localhost:4173']);
 const isAllowedOrigin = origin => !origin || allowedOrigins.has(origin) || /^https:\/\/quick-cart-[a-z0-9-]+-adeniran-victor-adebowales-projects\.vercel\.app$/i.test(origin);
 app.set('trust proxy',1);
@@ -42,7 +47,9 @@ app.use((req,res,next)=>{
 });
 app.use((req,res,next)=>{if((req.path.startsWith('/api/') || (req.path==='/mcp' || req.path==='/buyer-mcp' || req.path==='/developer-mcp')) && process.env.NODE_ENV==='production' && req.headers['x-forwarded-proto']!=='https')return res.status(400).json({error:'HTTPS is required.',code:'HTTPS_REQUIRED'});next();});
 app.use(cors({ origin: (origin, callback) => { if (isAllowedOrigin(origin)) return callback(null, true); callback(new Error('Origin not allowed by CORS.')); } }));
-app.use(express.json({ limit: '8mb' }));
+app.use(express.json({ limit: '8mb', verify: (req, _res, buffer) => {
+  if (req.path === '/api/payments/alatpay/callback') req.rawBody = Buffer.from(buffer);
+} }));
 
 const mongoUri = process.env.MONGODB_URI;
 const jwtSecret = process.env.JWT_SECRET;
@@ -57,6 +64,7 @@ const brevoFromName = process.env.BREVO_FROM_NAME || 'QuickCart';
 const alatPaySecretKey = process.env.ALATPAY_SECRET_KEY;
 const alatPayPublicKey = process.env.ALATPAY_PUBLIC_KEY;
 const alatPayBusinessId = process.env.ALATPAY_BUSINESS_ID;
+const alatPayWebhookSecret = process.env.ALATPAY_WEBHOOK_SECRET;
 const alatPayBaseUrl = process.env.ALATPAY_BASE_URL || 'https://apibox.alatpay.ng/bank-transfer';
 if (!mongoUri) console.warn('MONGODB_URI is not configured.');
 if (!jwtSecret) console.warn('JWT_SECRET is not configured.');
@@ -67,6 +75,13 @@ if (!alatPayBusinessId) console.warn('ALATPAY_BUSINESS_ID is not configured.');
 
 
 const db = createDatabaseConnection(mongoUri);
+const distributedRateLimiter=createDistributedRateLimiter({ db, hashSecret: process.env.RATE_LIMIT_HASH_SECRET || jwtSecret || adminJwtSecret });
+app.use((req,res,next)=>req.path.startsWith("/api/admin/")?next():distributedRateLimiter(req,res,next));
+// Coarse in-memory ceiling in front of every API route. The MongoDB-backed limiter above and the
+// per-route administrator/MCP guards enforce the operational quotas; this guard also bounds
+// unauthenticated traffic that has no named policy and backs the static rate-limit analysis.
+const platformRouteGuard=rateLimit({windowMs:60000,limit:1200,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
+app.use('/api',platformRouteGuard);
 
 // Public, immutable image delivery for product and storefront images stored in MongoDB GridFS.
 app.get('/api/media/:id', async (req,res) => {
@@ -97,24 +112,21 @@ app.get('/api/media/:id', async (req,res) => {
   }
 });
 
-const { tokenFor, auth, hashToken, customerTokenFor, customerAuth, adminTokenFor, adminAuth } = createAuthServices(jwtSecret, adminJwtSecret);
-const requireCurrentAdminSession = (req,res,next) => adminAuth(req,res,async()=>{
- try {
-  const credential=await (await db()).collection("admin_credentials").findOne({id:"primary-admin"},{projection:{passwordChangedAt:1}});
-  const changedAt=credential?.passwordChangedAt?Math.floor(new Date(credential.passwordChangedAt).getTime()/1000):0;
-  if(changedAt&&Number(req.admin?.iat||0)<=changedAt)return res.status(401).json({error:"Your administrator session is no longer valid. Sign in again.",code:"ADMIN_SESSION_REVOKED"});
-  next();
- } catch(error) { console.error("Admin session validation failed:",error?.message||error); return res.status(503).json({error:"Unable to verify administrator session."}); }
+const { tokenFor, auth, hashToken, customerTokenFor, customerAuth, adminTokenFor, adminAuth:authenticateAdmin } = createAuthServices(jwtSecret, adminJwtSecret, db);
+const requireCurrentAdminSession = (req,res,next)=>authenticateAdmin(req,res,()=>{
+  if(req.admin?.mfaSetupOnly)return res.status(403).json({error:"Register a passkey before accessing administrator features.",code:"ADMIN_PASSKEY_SETUP_REQUIRED"});
+  return next();
 });
 const sendVerificationEmail = createVerificationEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
 const sendOrderUpdateEmail = createOrderUpdateEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
 const sendAdminPasswordResetEmail = createAdminPasswordResetEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
+const sendAdminInvitationEmail = createAdminInvitationEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
 const sendAccountPasswordResetEmail = createAccountPasswordResetEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
 const { uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction } = createPaymentServices({ secretKey: alatPaySecretKey, businessId: alatPayBusinessId, baseUrl: alatPayBaseUrl });
 
 app.get('/api/_healthcheck',async(_req,res)=>{try{const database=await db();await database.command({ping:1});const adminRecovery={adminJwtSecret:adminJwtSecret?'configured':'unavailable',passwordBootstrap:adminPasswordHash?'configured':'automatic',brevoApiKey:brevoApiKey?'configured':'unavailable',brevoSender:brevoFromEmail?'configured':'unavailable',frontendUrl:frontendUrl?'configured':'unavailable'};const adminReady=Boolean(adminJwtSecret&&brevoApiKey&&brevoFromEmail&&frontendUrl);const ready=Boolean(jwtSecret&&brevoApiKey&&brevoFromEmail&&adminReady);const status={database:'connected',authentication:jwtSecret?'configured':'unavailable',emailProvider:brevoApiKey&&brevoFromEmail?'configured':'unavailable',adminRecovery:{...adminRecovery,ready:adminReady}};if(!ready)return res.status(503).json({ok:false,...status});res.json({ok:true,...status});}catch(error){console.error('Health check failed:',error?.message||error);res.status(503).json({ok:false,database:'unavailable',error:'Service dependencies are not ready.'});}});
 
-const routeDependencies = { db, auth, customerAuth, customerTokenFor, tokenFor, hashToken, emailPattern, createOtp, sendVerificationEmail, sendOrderUpdateEmail, bcrypt, randomUUID, randomBytes, jwt, jwtSecret, now, slugify, planFor, planStoreLimit, PLAN_CONFIG, uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction, getUserStore };
+const routeDependencies = { db, auth, customerAuth, customerTokenFor, tokenFor, hashToken, emailPattern, createOtp, sendVerificationEmail, sendOrderUpdateEmail, bcrypt, randomUUID, randomBytes, jwt, jwtSecret, now, slugify, planFor, planStoreLimit, PLAN_CONFIG, uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction, alatPayWebhookSecret, getUserStore };
 registerCustomerAuthRoutes(app, routeDependencies);
 registerSellerAuthRoutes(app, routeDependencies);
 registerAccountPasswordRecoveryRoutes(app, { db, hashToken, randomBytes, bcrypt, sendAccountPasswordResetEmail });
@@ -123,9 +135,10 @@ registerPaymentRoutes(app, routeDependencies);
 registerDiscountRoutes(app, routeDependencies);
 registerOrderRoutes(app, routeDependencies);
 registerBusinessOsRoutes(app, routeDependencies);
-registerAdminRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminTokenFor, adminEmail, adminPasswordHash, bcrypt, randomBytes, sendAdminPasswordResetEmail, frontendUrl });
+registerAdminRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminEnrollmentAuth:authenticateAdmin, adminRateLimit:distributedRateLimiter, adminTokenFor, adminEmail, adminPasswordHash, bcrypt, randomBytes, randomUUID, sendAdminPasswordResetEmail, sendAdminInvitationEmail, frontendUrl, webauthnOrigin:adminWebAuthnOrigin, webauthnRPID:adminWebAuthnRPID });
+registerAdminSupportRoutes(app, { db, adminAuth:requireCurrentAdminSession, adminRateLimit:distributedRateLimiter, randomUUID });
 registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, randomBytes });
 registerQuickCartBuyerMcp(app, { db, customerAuth, randomUUID, randomBytes });
-registerQuickCartDeveloperMcp(app, { db, adminAuth:requireCurrentAdminSession, adminEmail, randomUUID, randomBytes });
+registerQuickCartDeveloperMcp(app, { db, adminAuth:requireCurrentAdminSession, adminRateLimit:distributedRateLimiter, adminEmail, randomUUID, randomBytes });
 
 export default app;

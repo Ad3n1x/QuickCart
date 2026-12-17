@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Build output
+dist/
+build/
+.vite/
+
+# Local environment and secret material — never commit real values
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Test and tooling output
+coverage/
+test-results/
+playwright-report/
+.playwright/
+blob-report/
+*.log
+npm-debug.log*
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Vercel and other local platform state
+.vercel/

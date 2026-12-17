@@ -103,6 +103,40 @@ test("guest checkout creates an order without a customer account and reserves ca
 });
 
 
+test("guest order replay cannot disclose an existing confirmation token",async()=>{
+ const h=createHarness();
+ h.state.orders.push({
+  id:"existing-order",storeId:"store-1",clientOrderId:"client-key-1",customerEmail:"guest@example.com",
+  customerId:null,subtotal:2500,deliveryFee:0,discount:0,total:2500,
+  customerConfirmationTokenHash:"hash:original-secret",status:"new"
+ });
+ try{
+  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+   storeId:"store-1",clientOrderId:"client-key-1",customerEmail:"guest@example.com",
+   customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]
+  })});
+  const data=await response.json();
+  assert.equal(response.status,409);
+  assert.equal(data.code,"ORDER_ALREADY_EXISTS");
+  assert.equal(data.confirmationToken,undefined);
+  assert.equal(data.orderId,undefined);
+ }finally{h.server.close()}
+});
+
+test("guest order confirmation tokens are random and not derived from client order identifiers",async()=>{
+ const h=createHarness();
+ try{
+  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+   storeId:"store-1",clientOrderId:"predictable-client-key",customerName:"Ada",
+   customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]
+  })});
+  const data=await response.json();
+  assert.equal(response.status,201);
+  assert.ok(data.confirmationToken);
+  assert.notEqual(data.confirmationToken,"hash:predictable-client-keytest-secret");
+ }finally{h.server.close()}
+});
+
 test("pickup orders can be marked picked up after being made ready",async()=>{
  const h=createHarness();
  h.state.orders.push({id:"pickup-1",storeId:"store-1",status:"ready",fulfillment:"pickup",items:[]});
@@ -122,5 +156,30 @@ test("delivery orders cannot be marked picked up",async()=>{
   const response=await fetch((await h.url)+"/api/orders/delivery-1/status",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({status:"picked_up"})});
   assert.equal(response.status,409);
   assert.equal(h.state.orders[0].status,"ready");
+ }finally{h.server.close()}
+});
+
+
+test("customer delivery confirmation is conditional on the order's current tenant, status and token",async()=>{
+ const h=createHarness();
+ h.state.orders.push({id:"confirm-1",storeId:"store-1",status:"ready",fulfillment:"pickup",items:[],customerConfirmationTokenHash:"hash:valid-token"});
+ try{
+  const response=await fetch((await h.url)+"/api/orders/confirm-1/customer-confirm",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmationToken:"valid-token"})});
+  const data=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(data.confirmed,true);
+  assert.equal(h.state.orders[0].status,"picked_up");
+ }finally{h.server.close()}
+});
+
+test("customer delivery confirmation requires the seller to have shipped the order",async()=>{
+ const h=createHarness();
+ h.state.orders.push({id:"confirm-delivery",storeId:"store-1",status:"shipped",fulfillment:"delivery",items:[],customerConfirmationTokenHash:"hash:valid-token"});
+ try{
+  const response=await fetch((await h.url)+"/api/orders/confirm-delivery/customer-confirm",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmationToken:"valid-token"})});
+  const data=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(data.confirmed,true);
+  assert.equal(h.state.orders[0].status,"delivered");
  }finally{h.server.close()}
 });

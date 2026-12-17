@@ -69,6 +69,25 @@ export function createAdminPasswordResetEmailSender({apiKey,fromEmail,fromName="
 }
 
 
+export function createAdminInvitationEmailSender({apiKey,fromEmail,fromName="QuickCart"}) {
+ return async function sendAdminInvitationEmail(email,inviteUrl,role,name) {
+  if(!apiKey||!fromEmail)throw new Error("Brevo email settings are not configured.");
+  const safeUrl=escapeEmailHtml(inviteUrl);
+  const safeRole=escapeEmailHtml(String(role||"staff").replaceAll("_"," "));
+  const safeName=escapeEmailHtml(name||"there");
+  const textContent="You have been invited to QuickCart administration as "+role.replaceAll("_"," ")+". Set up your account using this one-time invitation link within 24 hours:\\n\\n"+inviteUrl+"\\n\\nIf you were not expecting this invitation, ignore this email.";
+  const htmlContent=`<!doctype html><html><body style="margin:0;background:#f4f7f5;padding:32px 16px;font-family:Arial,sans-serif;color:#17231d"><main style="max-width:540px;margin:auto;background:#fff;border:1px solid #e5ece7;border-radius:18px;padding:30px"><p style="color:#587064;font-size:12px;letter-spacing:1.5px;font-weight:700">QUICKCART CONTROL CENTRE</p><h1 style="font-size:24px;margin:8px 0 12px">Administrator invitation</h1><p style="color:#53645b;line-height:1.65">Hi ${safeName}, you have been invited to join QuickCart administration with the <strong>${safeRole}</strong> role.</p><p style="margin:26px 0"><a href="${safeUrl}" style="display:inline-block;background:#245b3e;color:#fff;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:10px">Accept invitation</a></p><p style="color:#63736a;font-size:13px;line-height:1.6">This one-time invitation expires in <strong>24 hours</strong>. Your role limits what you can access. Owner privileges cannot be granted through staff invitations.</p><p style="color:#87938c;font-size:11px;margin-top:28px">QuickCart private administration</p></main></body></html>`;
+  let response;
+  try{response=await fetch("https://api.brevo.com/v3/smtp/email",{method:"POST",headers:{accept:"application/json","api-key":apiKey,"content-type":"application/json"},body:JSON.stringify({sender:{name:fromName,email:fromEmail},to:[{email,name:name||email}],subject:"Your QuickCart administrator invitation",textContent,htmlContent}),signal:AbortSignal.timeout(15000)});}
+  catch(error){const deliveryError=new Error("Could not reach Brevo email service.");deliveryError.code=error?.name==="TimeoutError"||error?.name==="AbortError"?"BREVO_TIMEOUT":"BREVO_NETWORK_ERROR";throw deliveryError;}
+  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{data={message:raw.slice(0,300)}}
+  if(!response.ok)throw new Error(String(data.message||data.error||"Brevo rejected the administrator invitation.").slice(0,300));
+  if(!data.messageId)throw new Error("Brevo did not confirm acceptance of the administrator invitation.");
+  return data;
+ };
+}
+
+
 export function createAccountPasswordResetEmailSender({apiKey,fromEmail,fromName="QuickCart"}) {
  return async function sendAccountPasswordResetEmail(email,name,resetUrl,accountType) {
   if(!apiKey||!fromEmail)throw new Error("Brevo email settings are not configured.");
