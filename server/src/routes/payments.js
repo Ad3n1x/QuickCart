@@ -60,13 +60,25 @@ app.post('/api/payments/alatpay',routeGuard,auth,async(req,res)=>{
    await orders.updateOne({id:order.id,storeId:order.storeId,paymentInitializationLockId:initializationLockId},{$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
    throw error;
   }
+  const sellerTransactionId=String(payment.transactionId||payment.id||'').trim();
+  const sellerAccountNumber=String(payment.virtualBankAccountNumber||'').trim();
+  const sellerAmount=Number(payment.amount??order.total);
+  const sellerCurrency=String(payment.currency||'NGN').toUpperCase();
+  const sellerExpiry=payment.expiredAt?new Date(payment.expiredAt).getTime():NaN;
+  if(!payment.businessId||!sellerTransactionId||!sellerAccountNumber||
+     !Number.isFinite(sellerAmount)||Math.abs(sellerAmount-Number(order.total))>0.01||
+     sellerCurrency!=='NGN'||!Number.isFinite(sellerExpiry)||sellerExpiry<=Date.now()){
+   await orders.updateOne({id:order.id,storeId:order.storeId,paymentInitializationLockId:initializationLockId},{$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
+   console.error('ALATPay seller checkout returned incomplete, expired or mismatched payment details.');
+   return res.status(502).json({error:'The payment provider returned incomplete payment details. No payment was started; please retry.'});
+  }
   const updated=await orders.updateOne(
    {id:order.id,storeId:order.storeId,paymentInitializationLockId:initializationLockId,paymentStatus:{$ne:'paid'}},
    {$set:{
     paymentProvider:'alatpay',paymentBusinessId:payment.businessId||null,paymentStatus:'awaiting_transfer',
-    paymentTransactionId:payment.transactionId||payment.id||'',
+    paymentTransactionId:sellerTransactionId,
     paymentReference:payment.orderId||order.id,
-    paymentAccountNumber:payment.virtualBankAccountNumber||'',
+    paymentAccountNumber:sellerAccountNumber,
     paymentBankCode:payment.virtualBankCode||'',
     paymentExpiresAt:payment.expiredAt||null,paymentUpdatedAt:now()
    },$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}}
@@ -76,9 +88,9 @@ app.post('/api/payments/alatpay',routeGuard,auth,async(req,res)=>{
    return res.status(409).json({error:'The order payment state changed. Refresh the order before trying again.'});
   }
   return res.status(201).json({
-   orderId:order.id,transactionId:payment.transactionId||payment.id||null,
-   accountNumber:payment.virtualBankAccountNumber||null,bankCode:payment.virtualBankCode||null,
-   amount:payment.amount??order.total,currency:payment.currency||'NGN',
+   orderId:order.id,transactionId:sellerTransactionId,
+   accountNumber:sellerAccountNumber,bankCode:payment.virtualBankCode||null,
+   amount:sellerAmount,currency:sellerCurrency,
    expiresAt:payment.expiredAt||null,status:payment.status||'pending'
   });
  } catch(error) {
@@ -130,7 +142,10 @@ app.post('/api/payments/alatpay/buyer',routeGuard,async(req,res)=>{
   const transactionId=String(payment.transactionId||payment.id||'').trim();
   const accountNumber=String(payment.virtualBankAccountNumber||'').trim();
   const amount=Number(payment.amount??order.total),currency=String(payment.currency||'NGN').toUpperCase();
-  if(!transactionId||!accountNumber||!Number.isFinite(amount)||Math.abs(amount-Number(order.total))>0.01||currency!=='NGN'){
+  const paymentExpiry=payment.expiredAt?new Date(payment.expiredAt).getTime():NaN;
+  if(!payment.businessId||!transactionId||!accountNumber||!Number.isFinite(amount)||
+     Math.abs(amount-Number(order.total))>0.01||currency!=='NGN'||
+     !Number.isFinite(paymentExpiry)||paymentExpiry<=Date.now()){
    await orders.updateOne({id:order.id,paymentInitializationLockId:lockId},{$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
    console.error('ALATPay buyer checkout returned incomplete or mismatched payment details.');
    return res.status(502).json({error:'The payment provider returned incomplete payment details. No payment was started; please retry.'});
@@ -214,7 +229,12 @@ app.post('/api/payments/alatpay/callback',routeGuard,async(req,res)=>{try{
   // duplicate/replayed notifications cannot reapply a terminal state or downgrade a paid order.
   const transition=await orders.updateOne(
    {id:order.id,storeId:order.storeId,paymentTransactionId:transactionId,paymentStatus:{$in:['awaiting_transfer','pending','unpaid']}},
-   {$set:{paymentStatus:'paid',paymentVerifiedAt:now(),paymentUpdatedAt:now(),paymentProviderStatus:status}}
+   {$set:{
+    paymentStatus:'paid',paymentVerifiedAt:now(),paymentUpdatedAt:now(),paymentProviderStatus:status,
+    ...(String(order.status||'').toLowerCase()==='cancelled'?{
+     paymentReviewRequired:true,paymentReviewReason:'paid_after_order_cancellation'
+    }:{})
+   }}
   );
   stateTransitionApplied=Boolean(transition.modifiedCount);
  }else if(unsuccessful.includes(status)){
