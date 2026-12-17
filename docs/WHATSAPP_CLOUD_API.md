@@ -41,7 +41,7 @@ Suggested body:
 
 Set the approved template's exact name in Render as `WHATSAPP_ORDER_UPDATE_TEMPLATE`. Set its language code in `WHATSAPP_TEMPLATE_LANGUAGE` if it is not `en_US`.
 
-For seller inbox replies outside the 24-hour window, create a separate approved Utility template with one body placeholder (`{{1}}`) that contains the seller's message, then set its exact name as `WHATSAPP_SELLER_MESSAGE_TEMPLATE`. QuickCart requires the customer to have opted in before using this template.
+For seller inbox replies outside the 24-hour window, create a separate approved Utility template with one body placeholder (`{{1}}`), for example: `A message from your QuickCart seller: {{1}}`. Set its exact approved name as `WHATSAPP_SELLER_MESSAGE_TEMPLATE`. QuickCart requires the customer to have opted in before using this template.
 
 QuickCart sends automated order-created and order-status messages only when the customer has explicitly opted in. A customer can send `STOP`, `UNSUBSCRIBE`, `CANCEL`, `END` or `QUIT` to opt out. `START` records a new opt-in.
 
