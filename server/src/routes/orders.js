@@ -20,6 +20,7 @@ const notifyOrderUpdate=async(database,order,storeName)=>{
   const customer=await database.collection("customers").findOne({storeId:order.storeId,phone:order.customerPhone,whatsappOptIn:true},{projection:{phone:1}});
   if(!customer)return;
   const result=await sendWhatsAppTemplate({
+   storeId:order.storeId,
    to:customer.phone,
    name:templateName,
    languageCode:process.env.WHATSAPP_TEMPLATE_LANGUAGE||"en_US",
