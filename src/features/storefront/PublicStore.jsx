@@ -113,7 +113,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
  useEffect(()=>{if(!msg)return;const timer=window.setTimeout(()=>setMsg(""),120000);return()=>window.clearTimeout(timer)},[msg]);
 
  useEffect(()=>{if(customer?.name)setCustomerForm(v=>({...v,name:customer.name}));},[customer?.id,customer?.name]);
- useEffect(()=>{const storeId=data?.store?.id;if(!storeId)return;try{const saved=JSON.parse(localStorage.getItem("qc_whatsapp_fallback:"+storeId)||"null");if(saved&&saved.orderId&&saved.phone&&saved.text&&saved.url)setWhatsAppFallback(saved)}catch{}},[data?.store?.id]);
+ // Keep the WhatsApp fallback only in component state. It contains customer contact and order details.
  useEffect(()=>{const storeId=data?.store?.id,email=emailOf(customer?.email);if(!storeId){setCart({});setCartOwner("");return}const owner=storeId+":"+(email||"guest");try{const saved=JSON.parse(localStorage.getItem("qc_cart:"+owner)||"{}");const guest=email?JSON.parse(localStorage.getItem("qc_cart:"+storeId+":guest")||"{}"):{};const safeSaved=saved&&typeof saved==="object"&&!Array.isArray(saved)?saved:{};const safeGuest=guest&&typeof guest==="object"&&!Array.isArray(guest)?guest:{};const merged={...safeSaved};if(email)for(const [id,qty] of Object.entries(safeGuest))merged[id]=(Math.max(0,Number(merged[id])||0)+Math.max(0,Number(qty)||0));setCart(email?merged:safeSaved);setCartOwner(owner)}catch{setCart({});setCartOwner(owner)}},[data?.store?.id,customer?.email]);
  useEffect(()=>{const storeId=data?.store?.id,email=emailOf(customer?.email),owner=storeId+":"+(email||"guest");if(!storeId||cartOwner!==owner)return;try{localStorage.setItem("qc_cart:"+owner,JSON.stringify(cart));if(email)localStorage.removeItem("qc_cart:"+storeId+":guest")}catch{}},[data?.store?.id,customer?.email,cart,cartOwner]);
 
@@ -258,7 +258,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
  const total=Math.max(0,subtotal+delivery-discount);
  const hasCheckoutItems=items.length>0;
  const cartCount=items.reduce((sum,item)=>sum+item.quantity,0);
- const ready=Boolean(hasCheckoutItems&&ful&&customerForm.name.trim()&&customerForm.phone.trim()&&(ful==="pickup"||customerForm.address.trim())&&s?.vendorPhone);
+ const ready=Boolean(hasCheckoutItems&&ful&&customerForm.name.trim()&&customerForm.phone.trim()&&(ful==="pickup"||customerForm.address.trim()) );
 
  useEffect(()=>{
    // Do not prune a restored cart while storefront products are still loading.
@@ -332,18 +332,15 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
    setBusy(true);setMsg("");
    let whatsappWindow=null;
    try{
-     // Validate the seller WhatsApp destination before creating an order, so a bad
-     // store number cannot leave customers with an order they cannot send to the seller.
-     let phoneDigits=String(s.vendorPhone||"").replace(/\D/g,"");
-     if(phoneDigits.startsWith("00"))phoneDigits=phoneDigits.slice(2);
-     if(phoneDigits.startsWith("0"))phoneDigits="234"+phoneDigits.slice(1);
-     else if(phoneDigits.length===10)phoneDigits="234"+phoneDigits;
-     if(phoneDigits.length<10||phoneDigits.length>15){
-       throw new Error("This store’s WhatsApp number looks invalid. Ask the seller to add a full number with country code in Store settings.");
-     }
      // Open synchronously from the button click so mobile browsers do not block WhatsApp later.
      whatsappWindow=window.open("about:blank","_blank");
      if(whatsappWindow)whatsappWindow.opener=null;
+     // Every store uses the same QuickCart-owned WhatsApp Business number.
+     const whatsappConfig=await api("/api/whatsapp/public-config");
+     let phoneDigits=String(whatsappConfig.phoneNumber||"").replace(/\D/g,"");
+     if(phoneDigits.length<8||phoneDigits.length>15){
+       throw new Error("QuickCart WhatsApp is temporarily unavailable. Please try again shortly.");
+     }
      const clientOrderKey="quickcart_checkout_client_id:"+String(s.id);const checkoutFingerprint=JSON.stringify({storeId:s.id,customerEmail:emailOf(customer?.email),customerName:customerForm.name.trim(),customerPhone:normalizePhone(customerForm.phone),address:ful==="delivery"?customerForm.address.trim():"Pickup from store",fulfillment:ful,paymentMethod:pay,discountCode:disc?.code||code.trim(),receiptData,items:items.map(x=>({id:x.id,quantity:x.quantity})).sort((a,b)=>String(a.id).localeCompare(String(b.id)))});let savedCheckout=null;try{savedCheckout=JSON.parse(localStorage.getItem(clientOrderKey)||"null")}catch{}let clientOrderId=savedCheckout&&typeof savedCheckout==="object"&&savedCheckout.fingerprint===checkoutFingerprint?savedCheckout.id:"";if(!clientOrderId){clientOrderId=globalThis.crypto?.randomUUID?globalThis.crypto.randomUUID():"qc-"+Date.now()+"-"+Math.random().toString(36).slice(2);}localStorage.setItem(clientOrderKey,JSON.stringify({id:clientOrderId,fingerprint:checkoutFingerprint}));
      const order=await api("/api/orders",{
        method:"POST",
@@ -387,7 +384,9 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
          receiptData.receiptNo?"Receipt/reference: "+receiptData.receiptNo:""
        ].filter(Boolean):[];
      const text=[
-       "🛍️ NEW ORDER — "+s.storeName,"",
+       "🛍️ NEW ORDER — "+s.storeName,
+       "Order ID: "+order.orderId,
+       "",
        "Customer: "+customerForm.name,
        "Phone: "+customerForm.phone,
        "Email: "+emailOf(customer?.email),
@@ -398,7 +397,6 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
        ...items.map(x=>x.quantity+"x "+x.name+" — "+fmt(x.price*x.quantity)),
        "",
        "TOTAL: "+fmt(Number(order.total??total)),
-       "Order ID: "+order.orderId,
        ...receiptLines
      ].join("\n");
      const encodedText=encodeURIComponent(text);
@@ -407,7 +405,6 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
      const whatsappUrl="https://wa.me/"+phoneDigits+"?text="+encodedText;
      const fallback={orderId:order.orderId,phone:"+"+phoneDigits,text,url:whatsappUrl};
      setWhatsAppFallback(fallback);
-     try{localStorage.setItem("qc_whatsapp_fallback:"+s.id,JSON.stringify(fallback))}catch{}
      if(whatsappWindow&&!whatsappWindow.closed){
        whatsappWindow.location.replace(whatsappUrl);
      }else{
@@ -544,10 +541,9 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
       <CustomerReceiptScanner value={receiptData} onChange={setReceiptData}/>
       <div className="checkout-total"><span>Total</span><strong>{fmt(total)}</strong></div>
       <button className="primary-button big full" disabled={!ready||busy} onClick={checkout}>{busy?"Creating order…":"Continue on WhatsApp"} <MessageCircle size={18}/></button>
-      {!s.vendorPhone&&<p className="form-error">This store has not added a WhatsApp number yet.</p>}
     </>
    </section>)}
-   {whatsAppFallback&&<section className="panel public-checkout" aria-live="polite"><div className="checkout-heading"><span className="eyebrow">WHATSAPP CHECKOUT</span><h2>Having trouble opening WhatsApp?</h2><p className="muted">Your order is already saved. You can still send it manually using the store number and the ready-made message below.</p></div><div className="form-note"><strong>Store WhatsApp number</strong><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:8}}><code>{whatsAppFallback.phone}</code><button className="ghost-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.phone);setMsg("Store WhatsApp number copied.")}catch{setMsg("Copy is unavailable in this browser. Select the number and copy it manually.")}}}><Copy size={15}/> Copy number</button></div></div><div className="form-note"><strong>Order message</strong><textarea readOnly rows={9} value={whatsAppFallback.text} style={{width:"100%",marginTop:8}}/><button className="primary-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.text);setMsg("Order message copied. Paste it into the store WhatsApp chat.")}catch{setMsg("Copy is unavailable in this browser. Select the message and copy it manually.")}}}><Copy size={15}/> Copy order message</button></div><div className="checkout-actions"><a className="primary-button" href={whatsAppFallback.url} target="_blank" rel="noreferrer">Open WhatsApp again <MessageCircle size={16}/></a><p className="muted">If the app does not open: open WhatsApp yourself, start a chat with the number above, paste the copied message, and send it. Copying does not mark the order as sent.</p></div></section>}
+   {whatsAppFallback&&<section className="panel public-checkout" aria-live="polite"><div className="checkout-heading"><span className="eyebrow">WHATSAPP CHECKOUT</span><h2>Having trouble opening WhatsApp?</h2><p className="muted">Your order is already saved. You can still send it manually using the shared QuickCart number and the ready-made message below.</p></div><div className="form-note"><strong>QuickCart WhatsApp number</strong><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:8}}><code>{whatsAppFallback.phone}</code><button className="ghost-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.phone);setMsg("Store WhatsApp number copied.")}catch{setMsg("Copy is unavailable in this browser. Select the number and copy it manually.")}}}><Copy size={15}/> Copy number</button></div></div><div className="form-note"><strong>Order message</strong><textarea readOnly rows={9} value={whatsAppFallback.text} style={{width:"100%",marginTop:8}}/><button className="primary-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.text);setMsg("Order message copied. Paste it into the store WhatsApp chat.")}catch{setMsg("Copy is unavailable in this browser. Select the message and copy it manually.")}}}><Copy size={15}/> Copy order message</button></div><div className="checkout-actions"><a className="primary-button" href={whatsAppFallback.url} target="_blank" rel="noreferrer">Open WhatsApp again <MessageCircle size={16}/></a><p className="muted">If the app does not open: open WhatsApp yourself, start a chat with the QuickCart number above, paste the copied message, and send it. Copying does not mark the order as sent.</p></div></section>}
    {trackingVisible&&customerOrdersHydrated&&customerOrders.some(o=>o&&o.id!=null&&o.storeId!=null&&String(o.storeId)===String(s?.id)&&(()=>{try{return !JSON.parse(localStorage.getItem("qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email))||"[]").map(String).includes(String(o.id))}catch{return true}})())&&<CustomerOrderStatus orders={customerOrders.filter(o=>o&&o.id!=null&&o.storeId!=null&&String(o.storeId)===String(s?.id)&&(()=>{try{return !JSON.parse(localStorage.getItem("qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email))||"[]").map(String).includes(String(o.id))}catch{return true}})())} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onWhatsAppSent={(id,result)=>{try{localStorage.setItem("qc_whatsapp_sent:"+String(id),"1")}catch{}setCustomerOrders(xs=>dedupeCustomerOrders(xs.map(o=>String(o.id)===String(id)?{...o,whatsappSent:result?.whatsappSent===true,whatsappSentAt:result?.whatsappSentAt||o.whatsappSentAt,updatedAt:result?.updatedAt||o.updatedAt}:o)))}} onDismissOrder={o=>{const key="qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email);try{const ids=JSON.parse(localStorage.getItem(key)||"[]");localStorage.setItem(key,JSON.stringify([...new Set([...ids.map(String),String(o.id)])]))}catch{}setCustomerOrders(xs=>xs.filter(x=>String(x.id)!==String(o.id)))}} />}
    </div>}</div>
  </main>

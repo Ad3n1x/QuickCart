@@ -14,11 +14,14 @@ function response() {
   };
 }
 
-function fakeDatabase(customerRecords = []) {
+function fakeDatabase(customerRecords = [], orderRecords = []) {
   const documents = new Map();
+  const routeRecords = new Map();
   return {
     documents,
     customerRecords,
+    orderRecords,
+    routeRecords,
     collection(name) {
       if (name === 'customers') {
         return {
@@ -26,15 +29,42 @@ function fakeDatabase(customerRecords = []) {
             const matches = customerRecords.filter(customer => filter.phone.$in.includes(customer.phone));
             return { limit() { return this; }, async toArray() { return matches; } };
           },
+          async findOne(filter) {
+            return customerRecords.find(customer => customer.storeId === filter.storeId && filter.phone.$in.includes(customer.phone)) || null;
+          },
           async updateOne(filter, update) {
-            const customer = customerRecords.find(item => item.storeId === filter.storeId && item.phone === filter.phone);
-            if (customer) Object.assign(customer, update.$set || {});
+            let customer = customerRecords.find(item => item.storeId === filter.storeId && item.phone === filter.phone);
+            if (!customer && update.$setOnInsert) {
+              customer = { ...update.$setOnInsert };
+              customerRecords.push(customer);
+            } else if (customer) Object.assign(customer, update.$set || {});
             return { modifiedCount: customer ? 1 : 0 };
           },
           async updateMany(filter, update) {
             const matches = customerRecords.filter(item => filter.phone.$in.includes(item.phone));
             for (const customer of matches) Object.assign(customer, update.$set || {});
             return { modifiedCount: matches.length };
+          }
+        };
+      }
+      if (name === 'orders') {
+        return {
+          async findOne(filter) {
+            return orderRecords.find(order => order.id === filter.id && filter.customerPhone.$in.includes(order.customerPhone)) || null;
+          }
+        };
+      }
+      if (name === 'whatsapp_conversation_routes') {
+        return {
+          async findOne(filter) {
+            const route = routeRecords.get(filter.phoneNumberId + ':' + filter.sender);
+            return route && route.updatedAt >= filter.updatedAt.$gte ? route : null;
+          },
+          async updateOne(filter, update) {
+            const key = filter.phoneNumberId + ':' + filter.sender;
+            const current = routeRecords.get(key) || {};
+            routeRecords.set(key, { ...current, ...(update.$set || {}) });
+            return { modifiedCount: 1 };
           }
         };
       }
@@ -255,6 +285,21 @@ test('START restores WhatsApp consent for a uniquely matched store customer', as
   await handlers.receive(signedRequest(payload), res);
   assert.equal(res.statusCode, 200);
   assert.equal(database.customerRecords[0].whatsappOptIn, true);
+});
+
+test('routes a shared-number order message to the store after verifying the sender phone', async () => {
+  const database = fakeDatabase([], [{ id: 'order-12345', storeId: 'store-2', customerPhone: '2348012345678', customerName: 'Buyer Two' }]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    messages: [{ id: 'wamid.order.route', from: '2348012345678', type: 'text', text: { body: 'New order from QuickCart\nOrder ID: order-12345' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.documents.get('message:phone-123:wamid.order.route').storeId, 'store-2');
+  assert.equal(database.routeRecords.get('phone-123:2348012345678').storeId, 'store-2');
+  assert.equal(database.customerRecords[0].storeId, 'store-2');
 });
 
 test('routes a reply to the store of the original outbound WhatsApp message', async () => {
