@@ -85,6 +85,70 @@ app.post('/api/payments/alatpay',routeGuard,auth,async(req,res)=>{
  }
 });
 
+// Buyer checkout: the order's unguessable confirmation token authorises this
+// payment action for both guest and signed-in buyers. Seller-only endpoint above stays intact.
+app.post('/api/payments/alatpay/buyer',routeGuard,async(req,res)=>{
+ try {
+  const database=await db(),orders=database.collection('orders');
+  const orderId=String(req.body?.orderId||'').trim();
+  const confirmationToken=String(req.body?.confirmationToken||'');
+  if(!orderId||!/^[a-f0-9]{64}$/i.test(confirmationToken))
+   return res.status(400).json({error:'A valid order and checkout confirmation are required.'});
+  const order=await orders.findOne({id:orderId});
+  if(!order)return res.status(404).json({error:'Order not found.'});
+  if(!order.customerConfirmationTokenHash||hashToken(confirmationToken)!==order.customerConfirmationTokenHash)
+   return res.status(403).json({error:'This checkout confirmation is invalid. Reopen your order and try again.'});
+  if(order.paymentStatus==='paid')return res.status(409).json({error:'This order has already been paid.'});
+  if(String(order.status||'').toLowerCase()==='cancelled')
+   return res.status(409).json({error:'Cancelled orders cannot be paid.'});
+  if(!Number.isFinite(Number(order.total))||Number(order.total)<=0)
+   return res.status(400).json({error:'This order total cannot be paid online.'});
+  const expiry=order.paymentExpiresAt?new Date(order.paymentExpiresAt).getTime():null;
+  const active=order.paymentProvider==='alatpay'&&order.paymentStatus==='awaiting_transfer'&&
+   Boolean(order.paymentTransactionId)&&Boolean(order.paymentAccountNumber)&&
+   (expiry===null||Number.isFinite(expiry)&&expiry>Date.now());
+  if(active)return res.json({orderId:order.id,transactionId:order.paymentTransactionId,
+   accountNumber:order.paymentAccountNumber,bankCode:order.paymentBankCode||null,
+   amount:order.total,currency:'NGN',expiresAt:order.paymentExpiresAt||null,status:'pending',reused:true});
+  const lockId=randomUUID(),lockExpiry=new Date(Date.now()+120000).toISOString();
+  const lock=await orders.updateOne({id:order.id,paymentStatus:{$nin:['paid']},$or:[
+   {paymentInitializationLockExpiresAt:{$exists:false}},
+   {paymentInitializationLockExpiresAt:{$lte:new Date().toISOString()}}
+  ]},{$set:{paymentInitializationLockId:lockId,paymentInitializationLockExpiresAt:lockExpiry}});
+  if(!lock.modifiedCount)return res.status(409).json({error:'Payment setup is already in progress. Refresh shortly.'});
+  let payment;
+  try{payment=await createAlatPayVirtualAccount(order);}
+  catch(error){
+   await orders.updateOne({id:order.id,paymentInitializationLockId:lockId},{$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
+   throw error;
+  }
+  const transactionId=String(payment.transactionId||payment.id||'').trim();
+  const accountNumber=String(payment.virtualBankAccountNumber||'').trim();
+  const amount=Number(payment.amount??order.total);
+  if(!transactionId||!accountNumber||!Number.isFinite(amount)||Math.abs(amount-Number(order.total))>0.01){
+   await orders.updateOne({id:order.id,paymentInitializationLockId:lockId},{$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
+   console.error('ALATPay buyer checkout returned incomplete or mismatched payment details.');
+   return res.status(502).json({error:'The payment provider returned incomplete payment details. No payment was started; please retry.'});
+  }
+  const updated=await orders.updateOne({id:order.id,paymentInitializationLockId:lockId,paymentStatus:{$nin:['paid']}},
+   {$set:{paymentProvider:'alatpay',paymentMethod:'alatpay_bank_transfer',paymentStatus:'awaiting_transfer',
+    paymentTransactionId:transactionId,paymentReference:payment.orderId||order.id,
+    paymentAccountNumber:accountNumber,paymentBankCode:payment.virtualBankCode||'',
+    paymentExpiresAt:payment.expiredAt||null,paymentUpdatedAt:now()},
+    $unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
+  if(!updated.modifiedCount){
+   await orders.updateOne({id:order.id,paymentInitializationLockId:lockId},{$unset:{paymentInitializationLockId:"",paymentInitializationLockExpiresAt:""}});
+   return res.status(409).json({error:'The order changed while payment was being prepared. Refresh and try again.'});
+  }
+  return res.status(201).json({orderId:order.id,transactionId,accountNumber,
+   bankCode:payment.virtualBankCode||null,amount,currency:payment.currency||'NGN',
+   expiresAt:payment.expiredAt||null,status:payment.status||'pending'});
+ }catch(error){
+  console.error('ALATPay buyer payment initialization failed:',error?.name||'ProviderError');
+  return res.status(502).json({error:'Unable to prepare bank transfer payment. Please retry.'});
+ }
+});
+
 // Callback payloads are notifications only. Payment state is changed only after a server-to-server ALATPay lookup.
 app.post('/api/payments/alatpay/callback',routeGuard,async(req,res)=>{try{
  // ALATPay signs the exact raw request body with HMAC-SHA256 and Base64 in x-signature.
