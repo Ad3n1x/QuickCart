@@ -127,6 +127,11 @@ export function createWhatsAppWebhookHandlers({
               const matchedOrder = orderIdMatch
                 ? await database.collection('orders').findOne({ id: orderIdMatch[1], customerPhone: { $in: phoneVariants } }, { projection: { id: 1, storeId: 1, customerName: 1, customerPhone: 1 } })
                 : null;
+              const contextMessageId = boundedString(message?.context?.id, 256);
+              const repliedToOutbound = contextMessageId ? await events.findOne(
+                { eventType: 'outbound', phoneNumberId, messageId: contextMessageId, recipient: sender },
+                { projection: { storeId: 1 } }
+              ) : null;
               const routes = database.collection('whatsapp_conversation_routes');
               const existingRoute = await routes.findOne(
                 { phoneNumberId, sender, updatedAt: { $gte: new Date(receivedAt.getTime() - 30 * 24 * 60 * 60 * 1000) } },
@@ -135,9 +140,11 @@ export function createWhatsAppWebhookHandlers({
               const matchingStores = [...new Set(matchingCustomers.map(customer => String(customer.storeId || '')).filter(Boolean))];
               const matchedStoreId = matchedOrder?.storeId
                 ? String(matchedOrder.storeId)
-                : existingRoute?.storeId
-                  ? String(existingRoute.storeId)
-                  : matchingCustomers.length <= 20 && matchingStores.length === 1 ? matchingStores[0] : null;
+                : repliedToOutbound?.storeId
+                  ? String(repliedToOutbound.storeId)
+                  : existingRoute?.storeId
+                    ? String(existingRoute.storeId)
+                    : matchingCustomers.length <= 20 && matchingStores.length === 1 ? matchingStores[0] : null;
               let matchedCustomer = matchedStoreId
                 ? (matchingCustomers.find(customer => String(customer.storeId) === matchedStoreId)
                   || await customers.findOne({ storeId: matchedStoreId, phone: { $in: phoneVariants } }, { projection: { storeId: 1, name: 1, phone: 1 } }))
