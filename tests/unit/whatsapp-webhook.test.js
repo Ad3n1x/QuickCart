@@ -14,16 +14,36 @@ function response() {
   };
 }
 
-function fakeDatabase() {
+function fakeDatabase(customerRecords = []) {
   const documents = new Map();
   return {
     documents,
+    customerRecords,
     collection(name) {
+      if (name === 'customers') {
+        return {
+          find(filter) {
+            const matches = customerRecords.filter(customer => filter.phone.$in.includes(customer.phone));
+            return { limit() { return this; }, async toArray() { return matches; } };
+          },
+          async updateOne(filter, update) {
+            const customer = customerRecords.find(item => item.storeId === filter.storeId && item.phone === filter.phone);
+            if (customer) Object.assign(customer, update.$set || {});
+            return { modifiedCount: customer ? 1 : 0 };
+          }
+        };
+      }
       assert.equal(name, 'whatsapp_webhook_events');
       return {
         async updateOne(filter, update) {
           if (!documents.has(filter.eventKey)) documents.set(filter.eventKey, update.$setOnInsert);
           return { upsertedCount: documents.has(filter.eventKey) ? 1 : 0 };
+        },
+        async updateMany(filter, update) {
+          for (const document of documents.values()) {
+            if (document.eventType === filter.eventType && document.phoneNumberId === filter.phoneNumberId && document.messageId === filter.messageId) Object.assign(document, update.$set || {});
+          }
+          return { modifiedCount: 0 };
         }
       };
     }
@@ -169,4 +189,36 @@ test('uses both supported Render naming conventions for webhook secrets', () => 
     if (previousSecret === undefined) delete process.env.META_APP_SECRET; else process.env.META_APP_SECRET = previousSecret;
     if (previousSecretAlias === undefined) delete process.env.WHATSAPP_APP_SECRET; else process.env.WHATSAPP_APP_SECRET = previousSecretAlias;
   }
+});
+
+test('maps an inbound customer conversation to one store and processes STOP consent', async () => {
+  const database = fakeDatabase([{ storeId: 'store-1', phone: '2348012345678', name: 'Customer One', whatsappOptIn: true }]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    messages: [{ id: 'wamid.stop', from: '2348012345678', type: 'text', text: { body: 'STOP' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  const event = database.documents.get('message:phone-123:wamid.stop');
+  assert.equal(event.storeId, 'store-1');
+  assert.equal(event.customerName, 'Customer One');
+  assert.equal(database.customerRecords[0].whatsappOptIn, false);
+});
+
+test('does not assign a shared WhatsApp conversation when the sender belongs to multiple stores', async () => {
+  const database = fakeDatabase([
+    { storeId: 'store-1', phone: '2348012345678', name: 'Customer One' },
+    { storeId: 'store-2', phone: '2348012345678', name: 'Customer One' }
+  ]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    messages: [{ id: 'wamid.ambiguous', from: '2348012345678', type: 'text', text: { body: 'Hello' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.documents.get('message:phone-123:wamid.ambiguous').storeId, undefined);
 });
