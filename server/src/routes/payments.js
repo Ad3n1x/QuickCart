@@ -61,7 +61,7 @@ app.post('/api/payments/alatpay',routeGuard,auth,async(req,res)=>{
   const updated=await orders.updateOne(
    {id:order.id,storeId:order.storeId,paymentInitializationLockId:initializationLockId,paymentStatus:{$ne:'paid'}},
    {$set:{
-    paymentProvider:'alatpay',paymentStatus:'awaiting_transfer',
+    paymentProvider:'alatpay',paymentBusinessId:payment.businessId||null,paymentStatus:'awaiting_transfer',
     paymentTransactionId:payment.transactionId||payment.id||'',
     paymentReference:payment.orderId||order.id,
     paymentAccountNumber:payment.virtualBankAccountNumber||'',
@@ -80,6 +80,7 @@ app.post('/api/payments/alatpay',routeGuard,auth,async(req,res)=>{
    expiresAt:payment.expiredAt||null,status:payment.status||'pending'
   });
  } catch(error) {
+  if(error?.code==='SELLER_SETTLEMENT_NOT_CONFIGURED')return res.status(409).json({error:'This seller has not enabled direct bank settlement yet. Arrange payment with the seller on WhatsApp.'});
   console.error('ALATPay payment initialization failed:',error?.name||'ProviderError');
   return res.status(502).json({error:'Unable to initialize ALATPay payment. Please retry.'});
  }
@@ -131,7 +132,7 @@ app.post('/api/payments/alatpay/buyer',routeGuard,async(req,res)=>{
    return res.status(502).json({error:'The payment provider returned incomplete payment details. No payment was started; please retry.'});
   }
   const updated=await orders.updateOne({id:order.id,paymentInitializationLockId:lockId,paymentStatus:{$nin:['paid']}},
-   {$set:{paymentProvider:'alatpay',paymentMethod:'alatpay_bank_transfer',paymentStatus:'awaiting_transfer',
+   {$set:{paymentProvider:'alatpay',paymentBusinessId:payment.businessId||null,paymentMethod:'alatpay_bank_transfer',paymentStatus:'awaiting_transfer',
     paymentTransactionId:transactionId,paymentReference:payment.orderId||order.id,
     paymentAccountNumber:accountNumber,paymentBankName:payment.virtualBankName||payment.bankName||'',paymentBankCode:payment.virtualBankCode||'',
     paymentExpiresAt:payment.expiredAt||null,paymentUpdatedAt:now()},
@@ -144,6 +145,7 @@ app.post('/api/payments/alatpay/buyer',routeGuard,async(req,res)=>{
    bankName:payment.virtualBankName||payment.bankName||null,bankCode:payment.virtualBankCode||null,amount,currency,
    expiresAt:payment.expiredAt||null,status:payment.status||'pending'});
  }catch(error){
+  if(error?.code==='SELLER_SETTLEMENT_NOT_CONFIGURED')return res.status(409).json({error:'This seller has not enabled direct bank settlement yet. Arrange payment with the seller on WhatsApp.'});
   console.error('ALATPay buyer payment initialization failed:',error?.name||'ProviderError');
   return res.status(502).json({error:'Unable to prepare bank transfer payment. Please retry.'});
  }
@@ -169,7 +171,7 @@ app.post('/api/payments/alatpay/callback',routeGuard,async(req,res)=>{try{
  const orders=database.collection('orders');
  const order=await orders.findOne({paymentProvider:'alatpay',paymentTransactionId:transactionId});
  if(!order)return res.status(202).json({received:true,verified:false});
- const verified=await verifyAlatPayTransaction(transactionId);
+ const verified=await verifyAlatPayTransaction(transactionId,order.paymentBusinessId||null);
  const verifiedTransactionId=String(verified.transactionId||verified.id||verified.nipTransaction?.transactionId||'').trim();
  if(verifiedTransactionId!==transactionId){
   console.warn('ALATPay callback rejected: provider transaction identity did not match the requested transaction.');
