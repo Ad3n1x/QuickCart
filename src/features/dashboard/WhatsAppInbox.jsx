@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useMemo,useState} from "react";
-import { MessageCircle,RefreshCw,Send,Search,Clock3 } from "lucide-react";
+import { MessageCircle,RefreshCw,Send,Search,Clock3,ShieldCheck } from "lucide-react";
 import { api } from "../../lib/api.js";
 import "../../styles/whatsapp-inbox.css";
 
@@ -54,7 +54,7 @@ export default function WhatsAppInbox(){
     {loading?<p className="whatsapp-inbox-empty">Loading conversations…</p>:filtered.length?filtered.map(item=><button type="button" key={item.phone} className={"whatsapp-conversation-item"+(active?.phone===item.phone?" active":"")} onClick={()=>setSelectedPhone(item.phone)}><span className="whatsapp-avatar">{String(item.name||"W").trim().charAt(0).toUpperCase()}</span><span className="whatsapp-conversation-copy"><b>{item.name}</b><small>{item.phone}</small><em>{item.messages.at(-1)?.body||"No message content"}</em></span><time>{timeLabel(item.lastMessageAt)}</time></button>):<p className="whatsapp-inbox-empty">No conversations yet. When a customer messages your connected WhatsApp number and QuickCart can safely match them to this store, the conversation appears here.</p>}
    </aside>
    <section className="whatsapp-chat-panel">
-    {active?<><header className="whatsapp-chat-head"><span className="whatsapp-avatar">{String(active.name||"W").trim().charAt(0).toUpperCase()}</span><div><b>{active.name}</b><small>{active.phone}</small></div><span className="whatsapp-consent-state">{active.replyWindowOpen?<><Clock3 size={13}/> 24h reply window</>:<><Clock3 size={13}/> Reply window closed</>}</span></header>
+    {active?<><header className="whatsapp-chat-head"><span className="whatsapp-avatar">{String(active.name||"W").trim().charAt(0).toUpperCase()}</span><div><b>{active.name}</b><small>{active.phone}</small></div><span className="whatsapp-consent-state">{active.replyWindowOpen?<><Clock3 size={13}/> 24h reply window</>:<><Clock3 size={13}/> Reply window closed</>}</span><span className="whatsapp-consent-state">{active.whatsappOptIn?<><ShieldCheck size={13}/> Order updates opted in</>: "Order updates off"}</span></header>
      <div className="whatsapp-chat-messages">{active.messages.map((message,index)=><article key={message.id||index} className={"whatsapp-message "+message.direction}><p>{message.body}</p><small>{timeLabel(message.timestamp)}{message.direction==="outbound"?" · "+message.deliveryStatus:""}</small></article>)}</div>
      <form className="whatsapp-compose" onSubmit={send}><textarea value={draft} onChange={e=>setDraft(e.target.value)} maxLength={4096} rows={2} placeholder={active.replyWindowOpen?"Write a WhatsApp reply…":"The 24-hour reply window is closed. Only approved order notifications can be sent outside it."} aria-label="WhatsApp message"/><button className="primary-button" disabled={!draft.trim()||sending||!active.replyWindowOpen}>{sending?"Sending…":<><Send size={15}/> Send</>}</button></form>
      <p className="whatsapp-inbox-footnote">Free-form seller replies are available only within 24 hours of the customer's latest message. Outside that window, QuickCart sends only approved order-update templates to customers who opted in.</p>
