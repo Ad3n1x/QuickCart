@@ -179,7 +179,7 @@ test('POST returns a retryable error when persistence fails', async () => {
   assert.equal(res.statusCode, 500);
 });
 
-test('uses both supported Render naming conventions for webhook secrets', () => {
+test('uses both supported Render naming conventions for webhook secrets', async () => {
   const previousVerify = process.env.META_WHATSAPP_VERIFY_TOKEN;
   const previousVerifyAlias = process.env.WHATSAPP_VERIFY_TOKEN;
   const previousSecret = process.env.META_APP_SECRET;
