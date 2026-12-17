@@ -119,20 +119,18 @@ export function createWhatsAppWebhookHandlers({
               if (sender.startsWith('234') && sender.length >= 13) phoneVariants.push('0' + sender.slice(3));
               const matchingCustomers = await database.collection('customers')
                 .find({ phone: { $in: phoneVariants } }, { projection: { storeId: 1, name: 1, phone: 1 } })
-                .limit(20).toArray();
+                .limit(21).toArray();
               const matchingStores = [...new Set(matchingCustomers.map(customer => String(customer.storeId || '')).filter(Boolean))];
-              const matchedStoreId = matchingStores.length === 1 ? matchingStores[0] : null;
+              const matchedStoreId = matchingCustomers.length <= 20 && matchingStores.length === 1 ? matchingStores[0] : null;
               const matchedCustomer = matchedStoreId ? matchingCustomers.find(customer => String(customer.storeId) === matchedStoreId) : null;
               const inboundText = message?.type === 'text' ? boundedString(message?.text?.body, 128).trim().toUpperCase() : '';
               if (['STOP', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'].includes(inboundText)) {
                 // A STOP to the shared platform number opts the sender out across every
                 // matching store record, including when their number appears in multiple stores.
-                for (const customer of matchingCustomers) {
-                  await database.collection('customers').updateOne(
-                    { storeId: customer.storeId, phone: customer.phone },
-                    { $set: { whatsappOptIn: false, whatsappOptOutAt: receivedAt, whatsappConsentSource: 'whatsapp-keyword', updatedAt: receivedAt } }
-                  );
-                }
+                await database.collection('customers').updateMany(
+                  { phone: { $in: phoneVariants } },
+                  { $set: { whatsappOptIn: false, whatsappOptOutAt: receivedAt, whatsappConsentSource: 'whatsapp-keyword', updatedAt: receivedAt } }
+                );
               } else if (matchedStoreId && matchedCustomer && inboundText === 'START') {
                 await database.collection('customers').updateOne(
                   { storeId: matchedStoreId, phone: matchedCustomer.phone },
