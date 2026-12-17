@@ -225,17 +225,19 @@ check("Service worker refreshes cached shell and fetches JS/CSS assets network-f
   serviceWorker.includes("const isAsset = /\\.(?:js|css)(?:$|\\?)/i") &&
   serviceWorker.includes("fetch(request, { cache: 'no-store' })"));
 
-check("WhatsApp checkout uses the official wa.me link with encoded order details and validated international phone number",
+check("WhatsApp checkout uses the shared QuickCart number with an encoded order-routing reference",
   /const encodedText=encodeURIComponent\(text\)/.test(app) &&
   /const whatsappUrl="https:\/\/wa\.me\/"\+phoneDigits\+"\?text="\+encodedText/.test(app) &&
-  /phoneDigits\.startsWith\("0"\)\)phoneDigits="234"\+phoneDigits\.slice\(1\)/.test(app) &&
-  app.indexOf('if(phoneDigits.length<10||phoneDigits.length>15)') < app.indexOf('const order=await api("/api/orders"') &&
+  /const whatsappConfig=await api\("\/api\/whatsapp\/public-config"\)/.test(app) &&
+  /"Order ID: "\+order\.orderId/.test(app) &&
+  /app\.get\('\/api\/whatsapp\/public-config'/.test(api) &&
   !app.includes("https://api.whatsapp.com/send?phone="));
 
-check("Checkout validates WhatsApp destination before opening checkout or creating an order",
-  app.indexOf('if(phoneDigits.length<10||phoneDigits.length>15)') >= 0 &&
-  app.indexOf('if(phoneDigits.length<10||phoneDigits.length>15)') < app.indexOf('const order=await api("/api/orders"') &&
-  app.indexOf('if(phoneDigits.length<10||phoneDigits.length>15)') < app.indexOf('whatsappWindow=window.open("about:blank","_blank")'));
+check("Checkout opens WhatsApp safely and validates the central number before creating an order",
+  app.indexOf('whatsappWindow=window.open("about:blank","_blank")') >= 0 &&
+  app.indexOf('whatsappWindow=window.open("about:blank","_blank")') < app.indexOf('const whatsappConfig=await api("/api/whatsapp/public-config")') &&
+  app.indexOf('const whatsappConfig=await api("/api/whatsapp/public-config")') < app.indexOf('if(phoneDigits.length<8||phoneDigits.length>15)') &&
+  app.indexOf('if(phoneDigits.length<8||phoneDigits.length>15)') < app.indexOf('const order=await api("/api/orders"'));
 check("Checkout has a per-store duplicate-submit lock and stable retry idempotency key",
   /quickcart_checkout_lock:/.test(app) &&
   /sessionStorage\.getItem\(checkoutLockKey\)==="1"/.test(app) &&
