@@ -164,7 +164,11 @@ test('POST rejects malformed payloads and reports missing storage configuration'
 test('POST returns a retryable error when persistence fails', async () => {
   const handlers = createWhatsAppWebhookHandlers({
     appSecret: 'test-app-secret',
-    db: async () => ({ collection: () => ({ updateOne: async () => { throw new Error('database unavailable'); } }) })
+    db: async () => ({
+      collection: name => name === 'customers'
+        ? { find: () => ({ limit() { return this; }, async toArray() { return []; } }) }
+        : { updateOne: async () => { throw new Error('database unavailable'); }, updateMany: async () => ({ modifiedCount: 0 }) }
+    })
   });
   const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
     metadata: { phone_number_id: 'phone-123' },
