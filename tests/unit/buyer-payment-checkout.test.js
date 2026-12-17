@@ -4,7 +4,7 @@ import { registerPaymentRoutes } from "../../server/src/routes/payments.js";
 
 const token = "a".repeat(64);
 
-function harness() {
+function harness({ paymentOverride } = {}) {
   const routes = new Map();
   const order = {
     id: "buyer-order-1", storeId: "store-1", total: 2400, status: "new",
@@ -42,7 +42,7 @@ function harness() {
     uniquePaymentReference: async () => "ref",
     createAlatPayVirtualAccount: async current => {
       creates += 1;
-      return { transactionId: "alat-tx-1", orderId: current.id, virtualBankAccountNumber: "0123456789", virtualBankCode: "000", amount: current.total, currency: "NGN", expiredAt: "2099-01-01T00:00:00.000Z" };
+      return paymentOverride || { transactionId: "alat-tx-1", orderId: current.id, virtualBankAccountNumber: "0123456789", virtualBankCode: "000", amount: current.total, currency: "NGN", expiredAt: "2099-01-01T00:00:00.000Z" };
     },
     verifyAlatPayTransaction: async () => ({}),
     alatPayWebhookSecret: "unit-test-webhook-secret-with-more-than-32-characters",
@@ -87,8 +87,10 @@ test("buyer retries reuse the active virtual account instead of creating another
 });
 
 test("buyer payment initialization rejects a provider amount mismatch", async () => {
-  const h = harness();
-  // Replace the provider response with an amount that cannot be reconciled to the order.
-  const route = h.routes.get("POST /api/payments/alatpay/buyer");
-  assert.equal(typeof route, "function");
+  const h = harness({ paymentOverride: { transactionId: "alat-tx-1", virtualBankAccountNumber: "0123456789", amount: 2401, currency: "NGN" } });
+  const res = h.response();
+  await h.routes.get("POST /api/payments/alatpay/buyer")({ body: { orderId: "buyer-order-1", confirmationToken: token } }, res);
+  assert.equal(res.statusCode, 502);
+  assert.equal(h.order.paymentStatus, "pending");
+  assert.equal(h.order.paymentProvider, undefined);
 });
