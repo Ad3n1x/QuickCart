@@ -14,7 +14,8 @@
     "test:qa": "npm run check && npm test && npm run test:e2e",
     "test:perf": "node scripts/qa/performance-smoke.mjs",
     "preview": "vite preview",
-    "admin:hash": "node scripts/generate-admin-password-hash.mjs"
+    "admin:hash": "node scripts/generate-admin-password-hash.mjs",
+    "payments:reconcile": "node scripts/reconcile-payments.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/node": "^2.1.2",
