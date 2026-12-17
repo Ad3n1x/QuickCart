@@ -12,6 +12,25 @@
  * in `scripts/check-email-auth.mjs` stays a thin shell.
  */
 
+// Domains the product is hosted on rather than owns. Publishing SPF, DKIM or DMARC
+// for these is impossible: the platform controls the zone. Checking them is how a
+// mail-authentication gate becomes permanent noise, so they are recognised
+// explicitly and reported as an unowned sender domain instead.
+const PLATFORM_DOMAINS = ["vercel.app", "github.io", "netlify.app", "onrender.com", "herokuapp.com"];
+// Free mailbox providers authenticate their own users. Mail sent from one is
+// protected by that provider's records, but it cannot carry the product's brand.
+const FREEMAIL_DOMAINS = ["gmail.com", "googlemail.com", "yahoo.com", "outlook.com", "hotmail.com", "live.com", "icloud.com", "proton.me", "protonmail.com", "yandex.com", "aol.com"];
+
+/** @returns {"owned"|"platform"|"freemail"} */
+export function domainOwnership(domain = "") {
+  const value = String(domain).trim().toLowerCase();
+  if (!value) return "platform";
+  if (value === "localhost" || value.startsWith("localhost:")) return "platform";
+  if (PLATFORM_DOMAINS.some(suffix => value === suffix || value.endsWith("." + suffix))) return "platform";
+  if (FREEMAIL_DOMAINS.includes(value)) return "freemail";
+  return "owned";
+}
+
 const PERMISSIVE_ALL = /(^|\s)\+all(\s|$)/i;
 const SOFT_ALL = /(^|\s)~all(\s|$)/i;
 const HARD_ALL = /(^|\s)-all(\s|$)/i;
@@ -78,21 +97,33 @@ export function parseDkim(answers = [], { selector = "brevo" } = {}) {
  * @param {{domain: string, spf: object, dmarc: object, dkim: object}} input
  */
 export function assessEmailAuth({ domain = "", spf = {}, dmarc = {}, dkim = {} } = {}) {
+  const ownership = domainOwnership(domain);
   const problems = [
     ...(spf.problems || []),
     ...(dmarc.problems || []),
     ...(dkim.problems || [])
   ];
+  // An unowned domain cannot be authenticated by us, so the missing records are not
+  // a mistake to fix in this zone — they are a decision to make about the sender.
   const ok = problems.length === 0;
   const actions = [];
-  if (!spf.present) actions.push("Publish one TXT record at the apex: v=spf1 include:spf.brevo.com -all");
-  else if (!spf.valid) actions.push("Correct the apex SPF record so it ends in -all and stays within 10 lookups");
-  if (!dmarc.present) actions.push("Publish a TXT record at _dmarc: v=DMARC1; p=none; rua=mailto:dmarc@" + (domain || "your-domain") + " — then move p to quarantine, then reject");
-  else if (dmarc.policy === "none") actions.push("Move DMARC from p=none to p=quarantine once the reports look clean, then to p=reject");
-  if (!dkim.present) actions.push("Copy the DKIM selector and key from the mail provider's dashboard into DNS");
+  if (ownership === "platform") {
+    actions.push("Move the sending address to a domain you control and set EMAIL_DOMAIN to it: " + (domain || "the current domain") + " is hosted by a platform, so SPF, DKIM and DMARC cannot be published for it");
+  } else if (ownership === "freemail") {
+    actions.push("Mail currently leaves as " + domain + ", which is authenticated by that provider rather than by QuickCart. Use a domain you own if branded mail matters");
+  }
+  // Advice to publish records is only meaningful in a zone we control.
+  if (ownership === "owned") {
+    if (!spf.present) actions.push("Publish one TXT record at the apex: v=spf1 include:spf.brevo.com -all");
+    else if (!spf.valid) actions.push("Correct the apex SPF record so it ends in -all and stays within 10 lookups");
+    if (!dmarc.present) actions.push("Publish a TXT record at _dmarc: v=DMARC1; p=none; rua=mailto:dmarc@" + domain + " — then move p to quarantine, then reject");
+    else if (dmarc.policy === "none") actions.push("Move DMARC from p=none to p=quarantine once the reports look clean, then to p=reject");
+    if (!dkim.present) actions.push("Copy the DKIM selector and key from the mail provider's dashboard into DNS");
+  }
   return {
     ok,
     domain,
+    ownership,
     grade: ok ? "pass" : problems.length > 2 ? "fail" : "partial",
     spf: { present: Boolean(spf.present), valid: Boolean(spf.valid), record: spf.record || "", problems: spf.problems || [] },
     dkim: { present: Boolean(dkim.present), valid: Boolean(dkim.valid), selector: dkim.selector || "", problems: dkim.problems || [] },

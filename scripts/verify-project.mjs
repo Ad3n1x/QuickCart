@@ -417,12 +417,15 @@ check("A restore drill restores a real backup into a scratch cluster and verifie
   !/MONGODB_URI\b/.test(read("scripts/restore-drill.mjs")) &&
   existsSync(resolve(process.cwd(), "tests/unit/restore-drill.test.js")));
 
-check("Mail authentication is verified against live DNS instead of assumed from the provider",
+check("Mail authentication is verified against live DNS for a domain we actually own",
   existsSync(resolve(process.cwd(), ".github/workflows/email-auth.yml")) &&
   /cron:/.test(read(".github/workflows/email-auth.yml")) &&
   /check-email-auth\.mjs/.test(read(".github/workflows/email-auth.yml")) &&
   /v=spf1/.test(read("server/src/services/email-auth.js")) &&
   /p=none/.test(read("server/src/services/email-auth.js")) &&
+  /PLATFORM_DOMAINS/.test(read("server/src/services/email-auth.js")) &&
+  /domainOwnership/.test(read("server/src/services/email-auth.js")) &&
+  /vars\.EMAIL_DOMAIN/.test(read(".github/workflows/email-auth.yml")) &&
   existsSync(resolve(process.cwd(), "tests/unit/email-auth.test.js")));
 
 check("Every administrator permission is enforced, owner-only or explicitly reserved",
