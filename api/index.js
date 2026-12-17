@@ -22,6 +22,7 @@ import { registerQuickCartDeveloperMcp } from "../server/src/mcp/quickcart-devel
 import { createDatabaseConnection } from "../server/src/config/database.js";
 import { GridFSBucket, ObjectId } from "mongodb";
 import { createAuthServices } from "../server/src/middleware/auth.js";
+import { createOriginPolicy } from "../server/src/middleware/origin.js";
 import { createDistributedRateLimiter } from "../server/src/middleware/rate-limit.js";
 import { createOtp,emailPattern,now,slugify } from "../server/src/utils/identity.js";
 import { PLAN_CONFIG,planFor,planStoreLimit } from "../server/src/config/plans.js";
@@ -36,8 +37,8 @@ app.disable('x-powered-by');
 const frontendUrl = (process.env.FRONTEND_URL || 'https://quick-cart-ad3n1x.vercel.app').replace(/\/+$/, '');
 const adminWebAuthnOrigin = process.env.ADMIN_WEBAUTHN_ORIGIN || frontendUrl;
 const adminWebAuthnRPID = process.env.ADMIN_WEBAUTHN_RP_ID || new URL(adminWebAuthnOrigin).hostname;
-const allowedOrigins = new Set([frontendUrl, 'https://quick-cart-three-chi.vercel.app', 'https://quick-cart-adeniran-victor-adebowales-projects.vercel.app', 'https://quick-cart-git-main-adeniran-victor-adebowales-projects.vercel.app', 'https://quick-cart-three-chi.vercel.app', 'https://ad3n1x.github.io', 'http://localhost:5173', 'http://localhost:4173']);
-const isAllowedOrigin = origin => !origin || allowedOrigins.has(origin) || /^https:\/\/quick-cart-[a-z0-9-]+-adeniran-victor-adebowales-projects\.vercel\.app$/i.test(origin);
+const { isAllowedOrigin } = createOriginPolicy({ frontendUrl });
+
 app.set('trust proxy',1);
 app.use((req,res,next)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
