@@ -99,24 +99,70 @@ app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
 app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
 
 const sendWhatsAppText = createWhatsAppMessageSender();
+const whatsappEvents = () => db().then(database => database.collection('whatsapp_webhook_events'));
+
+app.get('/api/whatsapp/conversations', auth, async (req, res) => {
+  try {
+    const database = await db();
+    const store = await getUserStore(database, req);
+    if (!store) return res.status(404).json({ error: 'Store not found.' });
+    const events = await database.collection('whatsapp_webhook_events')
+      .find({ storeId: store.id, eventType: { $in: ['message', 'outbound'] } })
+      .sort({ receivedAt: -1, sentAt: -1 }).limit(250).toArray();
+    const grouped = new Map();
+    for (const event of events) {
+      const phone = String(event.eventType === 'message' ? event.sender : event.recipient || '');
+      if (!/^\\d{8,15}$/.test(phone)) continue;
+      if (!grouped.has(phone)) grouped.set(phone, []);
+      grouped.get(phone).push({
+        id: event.messageId,
+        direction: event.eventType === 'message' ? 'inbound' : 'outbound',
+        body: event.content?.type === 'text' ? event.content.text : event.content?.type === 'interactive' ? (event.content.interactiveReply?.title || 'Interactive message') : '[' + String(event.content?.type || 'message') + ']',
+        type: event.content?.type || 'text',
+        timestamp: event.receivedAt || event.sentAt || new Date(),
+        deliveryStatus: event.deliveryStatus || (event.eventType === 'outbound' ? 'sent' : 'received'),
+        errors: event.deliveryErrors || []
+      });
+    }
+    const conversations = [];
+    for (const [phone, messages] of grouped) {
+      const variants = [phone, '+' + phone];
+      if (phone.startsWith('234') && phone.length >= 13) variants.push('0' + phone.slice(3));
+      const customer = await database.collection('customers').findOne({ storeId: store.id, phone: { $in: variants } }, { projection: { name: 1, whatsappOptIn: 1 } });
+      messages.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+      conversations.push({ phone, name: customer?.name || 'WhatsApp customer', whatsappOptIn: customer?.whatsappOptIn === true, messages: messages.slice(-80), lastMessageAt: messages[messages.length - 1]?.timestamp || null });
+    }
+    conversations.sort((a, b) => new Date(b.lastMessageAt || 0) - new Date(a.lastMessageAt || 0));
+    return res.json({ conversations });
+  } catch (error) {
+    console.error('WhatsApp inbox load failed:', error?.message || error);
+    return res.status(500).json({ error: 'Unable to load WhatsApp conversations.' });
+  }
+});
+
 app.post('/api/whatsapp/messages', auth, async (req, res) => {
   try {
     const database = await db();
     const store = await getUserStore(database, req);
     if (!store) return res.status(404).json({ error: 'Store not found.' });
-
     const rawPhone = String(req.body?.to || '').trim();
     const phone = rawPhone.replace(/\\D/g, '');
     const message = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
     if (!/^\\d{8,15}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid international WhatsApp number.' });
     if (!message || message.length > 4096) return res.status(400).json({ error: 'Message text must contain between 1 and 4096 characters.' });
 
-    const customer = await database.collection('customers').findOne({
+    const variants = [phone, '+' + phone];
+    if (phone.startsWith('234') && phone.length >= 13) variants.push('0' + phone.slice(3));
+    const customer = await database.collection('customers').findOne({ storeId: store.id, phone: { $in: variants } }, { projection: { phone: 1, whatsappOptIn: 1 } });
+    if (!customer) return res.status(404).json({ error: 'Customer not found in this store.' });
+    const recentInbound = await database.collection('whatsapp_webhook_events').findOne({
       storeId: store.id,
-      phone: { $in: [rawPhone, phone, '+' + phone] }
-    }, { projection: { phone: 1, whatsappOptIn: 1 } });
-    if (!customer || customer.whatsappOptIn !== true) {
-      return res.status(403).json({ error: 'This customer has not recorded WhatsApp messaging consent for this store.', code: 'WHATSAPP_CONSENT_REQUIRED' });
+      eventType: 'message',
+      sender: phone,
+      receivedAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) }
+    }, { projection: { _id: 1 } });
+    if (customer.whatsappOptIn !== true && !recentInbound) {
+      return res.status(403).json({ error: 'Customer consent is required unless they messaged your WhatsApp account within the last 24 hours.', code: 'WHATSAPP_CONSENT_OR_SERVICE_WINDOW_REQUIRED' });
     }
 
     const result = await sendWhatsAppText({ to: customer.phone, body: message });
@@ -130,7 +176,9 @@ app.post('/api/whatsapp/messages', auth, async (req, res) => {
         messageId: result.messageId,
         recipient: result.recipient,
         storeId: store.id,
+        content: { type: 'text', text: message },
         sentAt,
+        deliveryStatus: 'sent',
         expiresAt: new Date(sentAt.getTime() + 30 * 24 * 60 * 60 * 1000)
       } },
       { upsert: true }
