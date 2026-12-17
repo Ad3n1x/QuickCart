@@ -100,6 +100,7 @@ app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
 
 const sendWhatsAppText = createWhatsAppMessageSender();
 const sendWhatsAppTemplate = sendWhatsAppText.sendTemplateMessage;
+const whatsappMessageRateLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many WhatsApp messages. Try again shortly.', code: 'WHATSAPP_RATE_LIMITED' } });
 
 app.get('/api/whatsapp/conversations', auth, async (req, res) => {
   try {
@@ -142,7 +143,7 @@ app.get('/api/whatsapp/conversations', auth, async (req, res) => {
   }
 });
 
-app.post('/api/whatsapp/messages', auth, async (req, res) => {
+app.post('/api/whatsapp/messages', auth, whatsappMessageRateLimit, async (req, res) => {
   try {
     const database = await db();
     const store = await getUserStore(database, req);
