@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useMemo,useState} from "react";
-import { MessageCircle,RefreshCw,Send,Search,ShieldCheck,Clock3 } from "lucide-react";
+import { MessageCircle,RefreshCw,Send,Search,Clock3 } from "lucide-react";
 import { api } from "../../lib/api.js";
 import "../../styles/whatsapp-inbox.css";
 
