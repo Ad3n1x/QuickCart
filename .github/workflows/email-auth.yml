@@ -1,0 +1,97 @@
+name: QuickCart Email Authentication
+# Checks the live SPF, DKIM and DMARC records for the storefront domain.
+#
+# Those records are the only thing stopping someone from sending a forged
+# password reset or administrator invitation as QuickCart. The mail provider
+# supplies DKIM, but the DNS entries are the owner's, so drift is invisible
+# until a receiver starts rejecting mail — or a phish lands.
+#
+# Weekly, on dispatch, and on changes to the checker itself.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: "Domain to check (blank = the storefront domain)"
+        required: false
+        default: ""
+      selector:
+        description: "DKIM selector (blank = brevo)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: quickcart-email-auth
+  cancel-in-progress: false
+
+env:
+  EMAIL_DOMAIN: "quick-cart-ad3n1x.vercel.app"
+  DKIM_SELECTOR: "brevo"
+
+jobs:
+  check:
+    name: Verify SPF, DKIM and DMARC
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Look up the records
+        env:
+          DOMAIN_INPUT: ${{ inputs.domain }}
+          SELECTOR_INPUT: ${{ inputs.selector }}
+        run: |
+          set -euo pipefail
+          domain="${DOMAIN_INPUT:-$EMAIL_DOMAIN}"
+          selector="${SELECTOR_INPUT:-$DKIM_SELECTOR}"
+          echo "Checking $domain with DKIM selector $selector"
+          node scripts/check-email-auth.mjs --domain "$domain" --selector "$selector"
+
+      - name: Open or update the email authentication issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          title="Email authentication: SPF, DKIM or DMARC is missing or unenforced"
+          body="The scheduled email-authentication check failed at $(date -u +%Y-%m-%dT%H:%M:%SZ).
+
+          Until this is fixed, QuickCart's transactional mail can be rejected, land in spam,
+          or be forged by anyone — and a forged password reset is an account takeover.
+
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          The run summary lists the exact records to publish. Fix them in the DNS zone for
+          \`${EMAIL_DOMAIN}\`, then re-run this workflow."
+          existing=$(gh issue list --repo "$REPO" --label email --state open --limit 1 --json number --jq '.[0].number // ""')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body"
+          else
+            gh label create email --repo "$REPO" --color 5319E7 --description "Transactional mail authentication" --force
+            gh issue create --repo "$REPO" --title "$title" --body "$body" --label email
+          fi
+
+      - name: Close the issue when the records are healthy
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          existing=$(gh issue list --repo "$REPO" --label email --state open --limit 1 --json number --jq '.[0].number // ""')
+          if [ -n "$existing" ]; then
+            gh issue close "$existing" --repo "$REPO" --comment "SPF, DKIM and DMARC now check out. Closing."
+          else
+            echo "Mail authentication healthy, no open issue."
+          fi

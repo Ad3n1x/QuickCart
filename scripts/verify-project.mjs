@@ -378,6 +378,12 @@ check("Backup and uptime operations are automated, verified and non-silent",
   /_healthcheck/.test(read(".github/workflows/uptime.yml")) &&
   existsSync(resolve(process.cwd(), "docs/BACKUP_AND_RESTORE.md")));
 
+check("Seller writes are counted by the distributed limiter, with the tighter policies still winning",
+  /name: "seller-writes"/.test(read("server/src/middleware/rate-limit.js")) &&
+  /POLICIES\.find\(item => item\.appliesTo\(req\.path, req\)\)/.test(read("server/src/middleware/rate-limit.js")) &&
+  /\["POST", "PUT", "PATCH", "DELETE"\]/.test(read("server/src/middleware/rate-limit.js")) &&
+  /tighter checkout quota still wins/.test(read("tests/unit/rate-limit.test.js")));
+
 check("Account signup shares the strict authentication quota",
   /\["login", "register", "signup", "verify", "resend", "otp"\]/.test(read("server/src/middleware/rate-limit.js")));
 
@@ -393,6 +399,31 @@ check("Reconciliation findings are ranked worst-first and the rank is pinned by 
   /const SEVERITY_RANK = Object\.freeze\(\{ critical: 0, high: 1, medium: 2, low: 3 \}\)/.test(read("server/src/services/reconciliation.js")) &&
   /SEVERITY_RANK\[left\.severity\] - SEVERITY_RANK\[right\.severity\]/.test(read("server/src/services/reconciliation.js")) &&
   /ranked by severity, not by the order they were discovered/.test(read("tests/unit/payment-reconciliation.test.js")));
+
+check("Production WebAuthn relying party is compared with the storefront and asserted on a schedule",
+  /describeWebAuthnConfig\(\{origin:adminWebAuthnOrigin,rpId:adminWebAuthnRPID,storefrontUrl:frontendUrl\}\)/.test(read("api/index.js")) &&
+  /webauthn,/.test(read("api/index.js")) &&
+  existsSync(resolve(process.cwd(), "server/src/services/webauthn-config.js")) &&
+  /webauthn-relying-party:/.test(read(".github/workflows/uptime.yml")) &&
+  /matches the storefront/.test(read(".github/workflows/uptime.yml")) &&
+  existsSync(resolve(process.cwd(), "tests/unit/webauthn-config.test.js")));
+
+check("A restore drill restores a real backup into a scratch cluster and verifies what arrived",
+  existsSync(resolve(process.cwd(), ".github/workflows/restore-drill.yml")) &&
+  /Type RESTORE/.test(read(".github/workflows/restore-drill.yml")) &&
+  /RESTORE_DRILL_URI/.test(read(".github/workflows/restore-drill.yml")) &&
+  /the restore created no new database/.test(read("server/src/services/restore-drill.js")) &&
+  /requiredCollections/.test(read("server/src/services/restore-drill.js")) &&
+  !/MONGODB_URI\b/.test(read("scripts/restore-drill.mjs")) &&
+  existsSync(resolve(process.cwd(), "tests/unit/restore-drill.test.js")));
+
+check("Mail authentication is verified against live DNS instead of assumed from the provider",
+  existsSync(resolve(process.cwd(), ".github/workflows/email-auth.yml")) &&
+  /cron:/.test(read(".github/workflows/email-auth.yml")) &&
+  /check-email-auth\.mjs/.test(read(".github/workflows/email-auth.yml")) &&
+  /v=spf1/.test(read("server/src/services/email-auth.js")) &&
+  /p=none/.test(read("server/src/services/email-auth.js")) &&
+  existsSync(resolve(process.cwd(), "tests/unit/email-auth.test.js")));
 
 check("Every administrator permission is enforced, owner-only or explicitly reserved",
   existsSync(resolve(process.cwd(), "tests/unit/admin-permission-integrity.test.js")) &&

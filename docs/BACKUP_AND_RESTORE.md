@@ -87,3 +87,21 @@ Decide these before an incident, not during one:
    records are the financial source of truth.
 5. Write a short post-incident note: what was lost, what was restored, and which
    RPO assumption turned out to be wrong.
+
+## The automated drill
+
+The restore is now a workflow, not an afternoon: **Actions → QuickCart Restore Drill → Run workflow**.
+
+1. Add a repository secret `RESTORE_DRILL_URI` pointing at a **scratch** cluster — never production. Add `BACKUP_PASSPHRASE` too if your backups are encrypted.
+2. Run the workflow, typing `RESTORE` in the confirmation field. It refuses to start without that word, and it refuses to run when the drill URI equals the production `MONGODB_URI`.
+3. It downloads the newest successful backup (or the `backup_run_id` you pass), decrypts it, parses it with `mongorestore --dryRun`, snapshots which databases already exist on the scratch cluster, restores the archive for real, then counts every collection that appeared.
+4. It fails the run when the restore created no new database, when a required collection (`orders`, `payment_events`, `stores`, `customer_users`) is missing or empty, or when nothing arrived at all. The step summary is the evidence: archive name, duration, per-collection counts.
+5. It drops the databases it created afterwards, unless you tick `keep_restored`.
+
+`node scripts/restore-drill.mjs list|verify` is the same check from a laptop with `RESTORE_DRILL_URI` exported, for the nights you want to watch a restore by hand.
+
+**Write the number down.** The duration the drill reports is your recovery floor — a real incident is slower, because it also includes the decision, the announcement and the reconciliation. Record passing drills here:
+
+| Date | Duration | Documents recovered | Notes |
+| --- | --- | --- | --- |
+| _pending first drill_ | | | Run the workflow, then paste the summary here. |
