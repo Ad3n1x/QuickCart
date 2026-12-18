@@ -62,16 +62,17 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
     const fingerprint=JSON.stringify({storeId:group.store.id,customerEmail:customer?.email||"",customerName:buyer.name.trim(),customerPhone:internationalPhone,whatsappOptIn:buyer.whatsappOptIn===true,address:mode==="delivery"?buyer.address.trim():"Pickup from store",fulfillment:mode,items:group.items.map(x=>({id:x.id,quantity:x.quantity})).sort((a,b)=>String(a.id).localeCompare(String(b.id)))});
     const idempotencyKey="quickcart_marketplace_checkout:"+group.store.id;
     let saved=null;try{saved=JSON.parse(localStorage.getItem(idempotencyKey)||"null")}catch{}
-    const clientOrderId=saved&&saved.fingerprint===fingerprint?saved.id:(globalThis.crypto?.randomUUID?.()||("qc-market-"+Date.now()+"-"+Math.random().toString(36).slice(2)));
-    localStorage.setItem(idempotencyKey,JSON.stringify({id:clientOrderId,fingerprint}));
+    const createClientOrderId=()=>{if(globalThis.crypto?.randomUUID)return globalThis.crypto.randomUUID();const bytes=new Uint8Array(16);if(globalThis.crypto?.getRandomValues)globalThis.crypto.getRandomValues(bytes);else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const hex=Array.from(bytes,b=>b.toString(16).padStart(2,"0"));return hex.slice(0,4).join("")+"-"+hex.slice(4,6).join("")+"-"+hex.slice(6,8).join("")+"-"+hex.slice(8,10).join("")+"-"+hex.slice(10).join("");};
+    const clientOrderId=saved&&saved.fingerprint===fingerprint&&saved.id?saved.id:createClientOrderId();
+    try{localStorage.setItem(idempotencyKey,JSON.stringify({id:clientOrderId,fingerprint}))}catch{}
     const response=await api("/api/orders",{method:"POST",headers:{Authorization:localStorage.getItem("quickcart_customer_token")?"Bearer "+localStorage.getItem("quickcart_customer_token"):""},body:body({storeId:group.store.id,clientOrderId,customerName:buyer.name.trim(),customerPhone:internationalPhone,customerEmail:customer?.email||"",whatsappOptIn:buyer.whatsappOptIn===true,address:mode==="delivery"?buyer.address.trim():"Pickup from store",fulfillment:mode,paymentMethod:"seller_direct",items:group.items.map(x=>({id:x.id,quantity:x.quantity}))})});
-    localStorage.removeItem(idempotencyKey);
-    localStorage.setItem("qc_order_token:"+response.orderId,response.confirmationToken);
+    if(response.confirmationToken){try{localStorage.setItem("qc_order_token:"+response.orderId,response.confirmationToken)}catch{}}
+    try{localStorage.removeItem(idempotencyKey)}catch{}
     const orderResult={store:group.store,orderId:response.orderId,total:Number(response.total||total(group)),status:"created",url:""};
     if(!customer){
      const guestOrder={id:response.orderId,guestCheckout:true,storeName:group.store.storeName,storeId:group.store.id,fulfillment:mode,total:orderResult.total,status:"new",createdAt:new Date().toISOString(),items:group.items.map(x=>({id:x.id,name:x.name,price:x.price,quantity:x.quantity}))};
      const guestKey="qc_guest_orders:"+group.store.id;let previous=[];try{previous=JSON.parse(localStorage.getItem(guestKey)||"[]")}catch{}
-     localStorage.setItem(guestKey,JSON.stringify([guestOrder,...(Array.isArray(previous)?previous:[])].slice(0,10)));
+     try{localStorage.setItem(guestKey,JSON.stringify([guestOrder,...(Array.isArray(previous)?previous:[])].slice(0,10)))}catch{}
     }
     const phone=phoneForWhatsApp(group.store.vendorPhone);
     if(phone){

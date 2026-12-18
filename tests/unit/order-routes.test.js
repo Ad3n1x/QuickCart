@@ -104,23 +104,23 @@ test("guest checkout creates an order without a customer account and reserves ca
 });
 
 
-test("guest order replay cannot disclose an existing confirmation token",async()=>{
+test("guest checkout retry with the same random request key recovers the order confirmation token",async()=>{
  const h=createHarness();
- h.state.orders.push({
-  id:"existing-order",storeId:"store-1",clientOrderId:"client-key-1",customerEmail:"guest@example.com",
-  customerId:null,subtotal:2500,deliveryFee:0,discount:0,total:2500,
-  customerConfirmationTokenHash:"hash:original-secret",status:"new"
- });
+ const clientOrderId="8b5f3e21-9f64-4e9a-8c31-2a7f0c5d9e11";
+ h.state.orders.push({id:"existing-order",storeId:"store-1",clientOrderId,customerEmail:"",customerId:null,subtotal:2500,deliveryFee:0,discount:0,total:2500,customerConfirmationTokenHash:"hash:original-secret",status:"new"});
  try{
-  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
-   storeId:"store-1",clientOrderId:"client-key-1",customerEmail:"guest@example.com",
-   customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]
-  })});
+  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({storeId:"store-1",clientOrderId,customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]})});
   const data=await response.json();
-  assert.equal(response.status,409);
-  assert.equal(data.code,"ORDER_ALREADY_EXISTS");
-  assert.equal(data.confirmationToken,undefined);
-  assert.equal(data.orderId,undefined);
+  assert.equal(response.status,200);assert.equal(data.orderId,"existing-order");assert.equal(data.replayed,true);assert.ok(data.confirmationToken);assert.equal(h.state.orders.length,1);assert.equal(h.state.orders[0].customerConfirmationTokenHash,"hash:"+data.confirmationToken);
+ }finally{h.server.close()}
+});
+
+test("guest order replay with a predictable request key cannot disclose an existing confirmation token",async()=>{
+ const h=createHarness();
+ h.state.orders.push({id:"existing-order",storeId:"store-1",clientOrderId:"client-key-1",customerEmail:"guest@example.com",customerId:null,subtotal:2500,deliveryFee:0,discount:0,total:2500,customerConfirmationTokenHash:"hash:original-secret",status:"new"});
+ try{
+  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({storeId:"store-1",clientOrderId:"client-key-1",customerEmail:"guest@example.com",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]})});
+  const data=await response.json();assert.equal(response.status,409);assert.equal(data.code,"ORDER_ALREADY_EXISTS");assert.equal(data.confirmationToken,undefined);assert.equal(data.orderId,undefined);
  }finally{h.server.close()}
 });
 
