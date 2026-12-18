@@ -34,6 +34,36 @@ const notifyOrderUpdate=async(database,order,storeName)=>{
   );
  }catch(error){console.error("Customer WhatsApp order notification failed:",error?.message||error)}
 };
+const notifySellerOfNewOrder=async(database,order,store)=>{
+ try{
+  const templateName=process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;
+  const recipient=String(store?.vendorPhone||"").trim();
+  if(store?.whatsappOrderNotificationsEnabled!==true||!recipient||!templateName||typeof sendWhatsAppTemplate!=="function")return;
+  const eventKey="seller-order-created:"+String(order.id);
+  const events=database.collection("whatsapp_webhook_events");
+  if(await events.findOne({eventKey,deliveryStatus:"sent"}))return;
+  try{
+   await events.insertOne({eventKey,eventType:"outbound",storeId:store.id,recipient,content:{type:"template",templateName},deliveryStatus:"sending",createdAt:new Date(now()),expiresAt:new Date(Date.now()+30*24*60*60*1000)});
+  }catch(error){
+   if(error?.code===11000)return;
+   throw error;
+  }
+  try{
+   const result=await sendWhatsAppTemplate({
+    storeId:store.id,
+    to:recipient,
+    name:templateName,
+    languageCode:process.env.WHATSAPP_TEMPLATE_LANGUAGE||"en_US",
+    parameters:[String(store.storeName||"QuickCart Store").slice(0,160),String(order.id||"").slice(0,64),String(order.customerName||"Customer").slice(0,160),String(order.total??0).slice(0,64)]
+   });
+   const sentAt=new Date(now());
+   await events.updateOne({eventKey},{$set:{messageId:result.messageId,recipient:result.recipient||recipient,deliveryStatus:"sent",sentAt,updatedAt:sentAt}});
+  }catch(error){
+   await events.updateOne({eventKey},{$set:{deliveryStatus:"failed",failureCode:String(error?.code||"WHATSAPP_SEND_FAILED"),updatedAt:new Date(now())}});
+   throw error;
+  }
+ }catch(error){console.error("Seller WhatsApp new-order notification failed:",error?.message||error)}
+};
 app.post('/api/orders',async(req,res)=>{try{
  const database=await db();
  const customerAuthHeader=String(req.headers.authorization||'').trim();
@@ -121,6 +151,7 @@ app.post('/api/orders',async(req,res)=>{try{
   await database.collection('customers').updateOne({storeId,phone:customerPhone},{$set:{storeId,name:customerName,phone:customerPhone,address,updatedAt:now(),...(whatsappOptIn?{whatsappOptIn:true,whatsappOptInAt:now(),whatsappConsentSource:"checkout"}:{})},$setOnInsert:{createdAt:now()}},{upsert:true});
  }
  await notifyOrderUpdate(database,order,store.storeName);
+ await notifySellerOfNewOrder(database,order,store);
  res.status(201).json({orderId:order.id,subtotal,deliveryFee,discount,total,confirmationToken,guestCheckout:!customerPayload});
 }catch(error){console.error(error);res.status(500).json({error:'Unable to create order.'});}});
 
