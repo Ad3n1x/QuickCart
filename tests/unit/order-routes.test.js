@@ -4,10 +4,10 @@ import express from "express";
 import { randomUUID } from "node:crypto";
 import { registerOrderRoutes } from "../../server/src/routes/orders.js";
 
-function createHarness({stock=5}={}) {
+function createHarness({stock=5,sellerWhatsApp=false,sendWhatsAppTemplate}={}) {
  const state={
   products:[{id:"p-1",storeId:"store-1",name:"Classic Tee",price:2500,stock,active:true}],
-  stores:[{id:"store-1",deliveryEnabled:true,deliveryFee:300}],discounts:[],orders:[],customers:[]
+  stores:[{id:"store-1",deliveryEnabled:true,deliveryFee:300,vendorPhone:sellerWhatsApp?"2347033455023":"",whatsappOrderNotificationsEnabled:sellerWhatsApp,storeName:"Test Store"}],discounts:[],orders:[],customers:[],events:[]
  };
  const products={
   find(filter){return {toArray:async()=>state.products.filter(p=>p.storeId===filter.storeId&&p.active===true)}},
@@ -26,8 +26,9 @@ function createHarness({stock=5}={}) {
  };
  const customers={async updateOne(filter,update){state.customers.push({filter,update});return {matchedCount:1,modifiedCount:1}}};
  const stores={async findOne(filter){return state.stores.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v))||null}};
+ const events={async findOne(filter){return state.events.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v))||null},async insertOne(event){if(state.events.some(x=>x.eventKey===event.eventKey))throw Object.assign(new Error("duplicate"),{code:11000});state.events.push(structuredClone(event));return {insertedId:event.eventKey}},async updateOne(filter,update){const row=state.events.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v));if(!row)return {matchedCount:0,modifiedCount:0};Object.assign(row,update.$set||{});return {matchedCount:1,modifiedCount:1}}};
  const discounts={async findOne(filter){return state.discounts.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v))||null}};
- const database={collection(name){return ({products,orders,customers,stores,discounts})[name]}};
+ const database={collection(name){return ({products,orders,customers,stores,discounts,whatsapp_webhook_events:events})[name]}};
  const app=express();app.use(express.json());
  registerOrderRoutes(app,{
   db:async()=>database,
@@ -37,7 +38,7 @@ function createHarness({stock=5}={}) {
   randomUUID,randomBytes:()=>Buffer.from("test-confirmation-token"),
   hashToken:value=>"hash:"+value,getUserStore:async()=>({id:"store-1",deliveryEnabled:true,deliveryFee:300}),
   jwt:{verify:()=>({role:"customer",sub:"customer-1",email:"customer@example.com"})},
-  jwtSecret:"test-secret",emailPattern:/^[^@\s]+@[^@\s]+\.[^@\s]+$/
+  jwtSecret:"test-secret",emailPattern:/^[^@\s]+@[^@\s]+\.[^@\s]+$/,sendWhatsAppTemplate
  });
  const server=app.listen(0);
  const url=new Promise(resolve=>server.once("listening",()=>resolve("http://127.0.0.1:"+server.address().port)));
@@ -182,4 +183,40 @@ test("customer delivery confirmation requires the seller to have shipped the ord
   assert.equal(data.confirmed,true);
   assert.equal(h.state.orders[0].status,"delivered");
  }finally{h.server.close()}
+});
+
+
+test("marketplace checkout sends an approved WhatsApp order template to an opted-in seller",async()=>{
+ const originalTemplate=process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;
+ process.env.WHATSAPP_SELLER_ORDER_TEMPLATE="quickcart_seller_new_order";
+ const sent=[];
+ const h=createHarness({sellerWhatsApp:true,sendWhatsAppTemplate:async payload=>{sent.push(payload);return {messageId:"wamid.seller-order",recipient:payload.to}}});
+ try{
+  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+   storeId:"store-1",clientOrderId:"seller-alert-1",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",paymentMethod:"seller_direct",items:[{id:"p-1",quantity:2}]
+  })});
+  const data=await response.json();
+  assert.equal(response.status,201);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].to,"2347033455023");
+  assert.equal(sent[0].name,"quickcart_seller_new_order");
+  assert.deepEqual(sent[0].parameters,["Test Store",data.orderId,"Ada","5000"]);
+  assert.equal(h.state.events[0].deliveryStatus,"sent");
+  assert.equal(h.state.events[0].messageId,"wamid.seller-order");
+ }finally{h.server.close();if(originalTemplate===undefined)delete process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;else process.env.WHATSAPP_SELLER_ORDER_TEMPLATE=originalTemplate}
+});
+
+test("marketplace checkout never sends a seller WhatsApp alert without seller opt-in",async()=>{
+ const originalTemplate=process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;
+ process.env.WHATSAPP_SELLER_ORDER_TEMPLATE="quickcart_seller_new_order";
+ let calls=0;
+ const h=createHarness({sellerWhatsApp:false,sendWhatsAppTemplate:async()=>{calls++;return {messageId:"wamid.unexpected"}}});
+ try{
+  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+   storeId:"store-1",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]
+  })});
+  assert.equal(response.status,201);
+  assert.equal(calls,0);
+  assert.equal(h.state.events.length,0);
+ }finally{h.server.close();if(originalTemplate===undefined)delete process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;else process.env.WHATSAPP_SELLER_ORDER_TEMPLATE=originalTemplate}
 });
