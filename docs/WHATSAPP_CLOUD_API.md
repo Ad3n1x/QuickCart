@@ -11,10 +11,15 @@ Configure these on the QuickCart API service:
 - `META_APP_SECRET` or `WHATSAPP_APP_SECRET` — Meta app secret used for webhook HMAC validation.
 - `META_WHATSAPP_VERIFY_TOKEN` or `WHATSAPP_VERIFY_TOKEN` — private verification string entered in Meta's webhook setup.
 - `WHATSAPP_ORDER_UPDATE_TEMPLATE` — approved Utility template name for opted-in order notifications outside the 24-hour customer-service window.
+- `WHATSAPP_SELLER_ORDER_TEMPLATE` — approved Utility template name for new-order alerts sent to sellers who explicitly enable WhatsApp new-order alerts in Store settings.
 - `WHATSAPP_TEMPLATE_LANGUAGE` — optional; defaults to `en_US`.
 - `WHATSAPP_GRAPH_API_VERSION` — optional; defaults to `v23.0`.
 
 Never commit tokens, app secrets or verification strings to the repository. The public storefront obtains only the display number from `GET /api/whatsapp/public-config`; the access token is never returned.
+
+## Seller new-order alerts
+
+Sellers must add a WhatsApp contact number and explicitly enable **Store settings → WhatsApp new-order alerts**. QuickCart sends an approved template to that number after a marketplace order is successfully created. Configure the exact approved Utility template name in `WHATSAPP_SELLER_ORDER_TEMPLATE` on Render. The template body must contain four text placeholders in this order: store name, order reference, buyer name, and order total. Free-form business-initiated messages are not used, because WhatsApp requires an approved template outside an open 24-hour customer-service window. If the seller has not opted in, has no valid contact number, or the template is not configured, QuickCart skips the automatic alert; the buyer's prefilled WhatsApp handoff remains available.
 
 ## Meta webhook
 
