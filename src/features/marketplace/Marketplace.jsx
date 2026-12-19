@@ -3,7 +3,7 @@ import { api } from "../../lib/api.js";
 import { body } from "../../lib/json.js";
 import { fmt } from "../../lib/format.js";
 import { Logo,Modal } from "../../components/common/SharedUI.jsx";
-import { BASE } from "../../lib/navigation.js";
+import { BASE,go } from "../../lib/navigation.js";
 import { demoCatalog } from "./demoCatalog.js";
 import PhoneField from "../../components/forms/PhoneField.jsx";
 import PaymentReceiptUpload from "../../components/forms/PaymentReceiptUpload.jsx";
@@ -100,6 +100,7 @@ function MarketplaceOrderMonitorCard({order,store,receipt,preparing,uploading,re
  const orderId=String(order.id||order.orderId||"");
  const storeName=order.storeName||store?.storeName||"QuickCart seller";
  const storeSlug=order.storeSlug||store?.slug||"";
+ const trackingHref=storeSlug&&orderId?BASE+"/store/"+encodeURIComponent(storeSlug)+"?trackingOrderId="+encodeURIComponent(orderId):"";
  const closed=terminalOrderStatuses.has(String(order.status||""));
  const receiptUploaded=Boolean(order.paymentReceipt?.uploadedAt);
  const needsReceipt=order.paymentReceiptRequired===true&&order.paymentStatus!=="paid"&&!closed;
@@ -124,7 +125,7 @@ function MarketplaceOrderMonitorCard({order,store,receipt,preparing,uploading,re
    {receiptError&&receipt&&<button className="ghost-button" type="button" disabled={uploading} onClick={onRetryReceipt}>{uploading?"Retrying…":"Retry receipt upload"}</button>}
   </div>}
   <div className="market-order-monitor-actions">
-   {storeSlug?<a href={BASE+"/store/"+encodeURIComponent(storeSlug)}>Open full order tracking <ArrowUpRight size={14}/></a>:<span>Tracking link unavailable for this seller.</span>}
+   {trackingHref?<a href={trackingHref} onClick={event=>{if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();go("/store/"+encodeURIComponent(storeSlug)+"?trackingOrderId="+encodeURIComponent(orderId))}}>Open full order tracking <ArrowUpRight size={14}/></a>:<span>Tracking link unavailable for this seller.</span>}
    <small>Updates automatically while this page is open.</small>
   </div>
  </article>;
