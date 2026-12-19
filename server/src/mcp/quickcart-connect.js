@@ -4,6 +4,8 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import * as z from "zod/v4";
 import { GridFSBucket, ObjectId } from "mongodb";
+import { commitOrderInventory, ensureLegacyOrderInventoryReservations, releaseOrderInventory } from "../services/inventory.js";
+import { hasActiveCustomerPaymentInitialization, isCustomerCancellationPaymentLocked } from "../utils/order-cancellation-policy.js";
 
 const MAX_LIMIT = 100;
 const TOKEN_TTL_DAYS = 90;
@@ -537,6 +539,43 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
         const orders = database.collection("orders");
         const current = await orders.findOne({ id: orderId, storeId });
         if (!current) throw new Error("Order not found in this store.");
+        const timestamp = new Date().toISOString();
+        const settleCancellation = async (order, replayed) => {
+          if (order.inventoryReservationStatus === "release_pending") {
+            try {
+              await releaseOrderInventory(database, order.id, storeId);
+              await orders.updateOne({ id: order.id, storeId, status: "cancelled", inventoryReservationStatus: "release_pending" }, { $set: { inventoryReservationStatus: "released", updatedAt: new Date().toISOString() } });
+              const pendingChange = (order.changeHistory || []).find(event => event.action === "cancel" && event.inventoryAdjustmentStatus !== "completed");
+              if (pendingChange?.changeId) await orders.updateOne({ id: order.id, "changeHistory.changeId": pendingChange.changeId }, { $set: { "changeHistory.$.inventoryAdjustmentStatus": "completed" } });
+            } catch (error) {
+              console.error("Seller MCP cancelled-order inventory release requires reconciliation:", error?.code || error?.message || "unknown error");
+            }
+          }
+          try { await database.collection("deliveries").deleteMany({ storeId, orderId: order.id }); }
+          catch (error) { console.error("Seller MCP cancelled-order delivery cleanup failed:", error?.code || error?.message || "unknown error"); }
+          const fresh = await orders.findOne({ id: order.id, storeId });
+          const released = fresh?.inventoryReservationStatus === "released";
+          const reconciliationRequired = !released && fresh?.inventoryReservationStatus !== "release_pending";
+          return textResult({ updated: true, orderId: order.id, status: "cancelled", inventoryPending: !released, ...(reconciliationRequired ? { inventoryReconciliationRequired: true } : {}), replayed });
+        };
+        const settleCompletion = async (order, replayed) => {
+          if (order.inventoryReservationStatus === "committed") return textResult({ updated: true, orderId: order.id, status: order.status, inventoryPending: false, replayed });
+          try {
+            const legacy = await ensureLegacyOrderInventoryReservations(database, order);
+            if (legacy.some(item => item.missingProduct)) throw new Error("Inventory reservation requires reconciliation.");
+            await commitOrderInventory(database, order.id, storeId);
+            await orders.updateOne({ id: order.id, storeId, status: order.status, inventoryReservationStatus: { $ne: "committed" } }, { $set: { inventoryReservationStatus: "committed", updatedAt: new Date().toISOString() } });
+          } catch (error) {
+            console.error("Seller MCP completed-order inventory commit requires reconciliation:", error?.code || error?.message || "unknown error");
+          }
+          const fresh = await orders.findOne({ id: order.id, storeId });
+          return textResult({ updated: true, orderId: order.id, status: order.status, inventoryPending: fresh?.inventoryReservationStatus !== "committed", replayed });
+        };
+        if (current.status === status) {
+          if (status === "cancelled") return settleCancellation(current, true);
+          if (status === "delivered" || status === "picked_up") return settleCompletion(current, true);
+          return textResult({ updated: true, replayed: true, status });
+        }
         const transitions = {
           new: ["confirmed", "cancelled"],
           confirmed: ["processing", "cancelled"],
@@ -547,17 +586,37 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
           picked_up: [],
           cancelled: []
         };
-        if (current.status === status) return textResult({ updated: true, replayed: true, status });
-        if (status === "cancelled" && current.paymentStatus === "paid") throw new Error("This order has already been paid. Do not cancel it through MCP; use the approved refund workflow.");
-        if (!transitions[current.status]?.includes(status)) throw new Error("That order status transition is not allowed.");
-        const updated = await orders.updateOne({ id: orderId, storeId, status: current.status }, { $set: { status, updatedAt: new Date().toISOString() } });
-        if (!updated.modifiedCount) throw new Error("Order changed concurrently. Refresh and try again.");
-        if (status === "cancelled") {
-          for (const item of current.items || []) {
-            if (item.id) await database.collection("products").updateOne({ id: item.id, storeId }, { $inc: { stock: Math.max(0, Number(item.quantity) || 0) } });
-          }
-          await database.collection("deliveries").deleteMany({ storeId, orderId });
+        if (status === "cancelled" && isCustomerCancellationPaymentLocked(current)) throw new Error("This order has a verified or active payment. Resolve it with the seller before cancellation.");
+        if (hasActiveCustomerPaymentInitialization(current, timestamp)) throw new Error("Payment initialization is in progress. Refresh the order before changing its status.");
+        const paymentUnverified = current.paymentReceiptRequired === true && current.paymentStatus !== "paid";
+        if (paymentUnverified) {
+          const cashAtHandoff = current.paymentMethod === "pay_on_delivery";
+          const blocked = cashAtHandoff ? ["delivered", "picked_up"].includes(status) : ["processing", "ready", "shipped", "delivered", "picked_up"].includes(status);
+          if (blocked) throw new Error(cashAtHandoff ? "Verify payment before completing this cash-on-delivery order." : "Verify payment before fulfilment can begin.");
         }
+        if (!transitions[current.status]?.includes(status)) throw new Error("That order status transition is not allowed.");
+        const needsInventoryTransition = status === "cancelled" || status === "delivered" || status === "picked_up";
+        if (needsInventoryTransition) {
+          const legacy = await ensureLegacyOrderInventoryReservations(database, current);
+          if (legacy.some(item => item.missingProduct)) throw new Error("Product inventory needs reconciliation before this order can be completed.");
+        }
+        const inventoryReservationStatus = status === "cancelled" ? "release_pending" : ["delivered", "picked_up"].includes(status) ? "commit_pending" : current.inventoryReservationStatus;
+        const updateFilter = {
+          id: orderId, storeId, status: current.status, fulfillment: current.fulfillment,
+          items: current.items, paymentStatus: current.paymentStatus,
+          $and: [
+            { $or: [{ paymentInitializationLockId: { $exists: false } }, { paymentInitializationLockExpiresAt: { $lte: timestamp } }] },
+            ...(status === "cancelled" ? [{ $or: [
+              { paymentProvider: { $ne: "alatpay" } }, { paymentTransactionId: { $exists: false } },
+              { paymentTransactionId: "" }, { paymentStatus: { $in: ["failed", "failure", "expired", "cancelled", "canceled"] } }
+            ] }] : [])
+          ]
+        };
+        const update = { $set: { status, updatedAt: timestamp, ...(inventoryReservationStatus ? { inventoryReservationStatus } : {}) }, $push: { statusHistory: { status, at: timestamp, actor: { type: "seller", id: userId } } } };
+        const updated = await orders.updateOne(updateFilter, update);
+        if (!updated.modifiedCount) throw new Error("Order changed concurrently. Refresh and try again.");
+        if (status === "cancelled") return settleCancellation(await orders.findOne({ id: orderId, storeId }) || { ...current, status, inventoryReservationStatus }, false);
+        if (status === "delivered" || status === "picked_up") return settleCompletion(await orders.findOne({ id: orderId, storeId }) || { ...current, status, inventoryReservationStatus }, false);
         return textResult({ updated: true, orderId, previousStatus: current.status, status });
       }
     );
@@ -697,11 +756,152 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
 
     registerTool("quickcart_create_purchase_order",{title:"Create purchase order",description:"Create a draft purchase order for an active supplier and products in this store. Does not send it to the supplier.",inputSchema:z.object({supplierId:z.string().min(1),items:z.array(z.object({productId:z.string().min(1),quantity:z.number().int().min(1),unitCost:z.number().min(0)})).min(1).max(50),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({supplierId,items,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db();const supplier=await database.collection("businessSuppliers").findOne({id:supplierId,storeId,active:true});if(!supplier)throw new Error("Active supplier not found.");const normalized=[];for(const item of items){const product=await database.collection("products").findOne({id:item.productId,storeId},{projection:{_id:0,id:1,name:1}});if(!product)throw new Error("A selected product does not belong to this store.");normalized.push({productId:product.id,productName:product.name,quantity:item.quantity,unitCost:item.unitCost});}const purchaseOrder={id:randomUUID(),storeId,supplierId,supplierName:supplier.name,items:normalized,status:"draft",total:normalized.reduce((sum,item)=>sum+item.quantity*item.unitCost,0),createdBy:userId,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};await database.collection("purchaseOrders").insertOne(purchaseOrder);return textResult({created:true,purchaseOrder,note:"Draft only; not sent to supplier."});});
 
-    registerTool("quickcart_receive_purchase_order",{title:"Receive purchase order",description:"Receive a draft or submitted purchase order and add its item quantities to store stock. Requires confirmation.",inputSchema:z.object({purchaseOrderId:z.string().min(1),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({purchaseOrderId,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db(),pos=database.collection("purchaseOrders"),po=await pos.findOne({id:purchaseOrderId,storeId});if(!po)throw new Error("Purchase order not found.");if(po.status==="received")return textResult({received:true,replayed:true,purchaseOrderId});if(!["draft","submitted"].includes(po.status))throw new Error("Purchase order cannot be received in its current state.");const movements=database.collection("stockMovements");for(const [index,item] of po.items.entries()){const movementId=po.id+":"+index+":"+item.productId;if(await movements.findOne({storeId,id:movementId}))continue;const updated=await database.collection("products").updateOne({id:item.productId,storeId},{$inc:{stock:item.quantity}});if(!updated.modifiedCount)throw new Error("A purchase-order product is missing; reconcile before retrying.");await movements.insertOne({id:movementId,storeId,productId:item.productId,quantity:item.quantity,reason:"purchase_order_received",reference:po.id,createdBy:userId,createdAt:new Date().toISOString()});}const marked=await pos.updateOne({id:po.id,storeId,status:po.status},{$set:{status:"received",receivedAt:new Date().toISOString(),updatedAt:new Date().toISOString(),receivedBy:userId}});if(!marked.modifiedCount)throw new Error("Purchase order changed concurrently; verify status.");return textResult({received:true,purchaseOrderId});});
+    registerTool(
+      "quickcart_receive_purchase_order",
+      {
+        title: "Receive purchase order",
+        description: "Receive a draft or submitted purchase order and add its item quantities to store stock. Requires confirmation.",
+        inputSchema: z.object({ purchaseOrderId: z.string().min(1), confirm: z.boolean() }),
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
+      },
+      async ({ purchaseOrderId, confirm }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required.");
+        const database = await db(), pos = database.collection("purchaseOrders"), po = await pos.findOne({ id: purchaseOrderId, storeId });
+        if (!po) throw new Error("Purchase order not found.");
+        if (po.status === "received") return textResult({ received: true, replayed: true, purchaseOrderId });
+        if (!["draft", "submitted"].includes(po.status)) throw new Error("Purchase order cannot be received in its current state.");
+        const movements = database.collection("stockMovements");
+        for (const [index, item] of po.items.entries()) {
+          const movementId = po.id + ":" + index + ":" + item.productId;
+          const existing = await movements.findOne({ storeId, id: movementId });
+          if (existing) {
+            if (existing.status === "applied") continue;
+            throw new Error("A purchase-order stock movement is already processing or requires reconciliation. No duplicate stock was applied.");
+          }
+          const movement = { id: movementId, storeId, productId: item.productId, quantity: item.quantity, reason: "purchase_order_received", reference: po.id, createdBy: userId, createdAt: new Date().toISOString(), status: "pending" };
+          try {
+            await movements.insertOne(movement);
+          } catch (error) {
+            if (error?.code !== 11000) throw error;
+            const existing = await movements.findOne({ storeId, id: movementId });
+            if (existing?.status === "applied") continue;
+            throw new Error("A purchase-order stock movement is already processing or requires reconciliation. No duplicate stock was applied.");
+          }
+          const updated = await database.collection("products").updateOne({ id: item.productId, storeId }, { $inc: { stock: item.quantity } });
+          if (!updated.modifiedCount) {
+            await movements.deleteOne({ storeId, id: movementId, status: "pending" });
+            throw new Error("A purchase-order product is missing; reconcile before retrying.");
+          }
+          const marked = await movements.updateOne({ storeId, id: movementId, status: "pending" }, { $set: { status: "applied", appliedAt: new Date().toISOString() } });
+          if (!marked.modifiedCount) throw new Error("Stock changed but its movement is pending reconciliation. Do not retry with a new purchase order.");
+        }
+        const marked = await pos.updateOne({ id: po.id, storeId, status: po.status }, { $set: { status: "received", receivedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), receivedBy: userId } });
+        if (!marked.modifiedCount) {
+          const latest = await pos.findOne({ id: po.id, storeId });
+          if (latest?.status === "received") return textResult({ received: true, replayed: true, purchaseOrderId });
+          throw new Error("Purchase order changed concurrently; verify its stock movements.");
+        }
+        return textResult({ received: true, purchaseOrderId });
+      }
+    );
 
-    registerTool("quickcart_assign_delivery",{title:"Assign delivery",description:"Create a courier assignment for a delivery order in this seller store.",inputSchema:z.object({orderId:z.string().min(1),courierName:z.string().trim().min(1).max(120),courierPhone:z.string().max(40).optional().default(""),trackingReference:z.string().max(120).optional().default(""),notes:z.string().max(500).optional().default(""),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}},async({orderId,courierName,courierPhone,trackingReference,notes,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db(),order=await database.collection("orders").findOne({id:orderId,storeId});if(!order)throw new Error("Order not found.");if(order.fulfillment!=="delivery")throw new Error("Only delivery orders can be assigned.");if(await database.collection("deliveries").findOne({storeId,orderId}))throw new Error("Delivery assignment already exists.");const delivery={id:randomUUID(),storeId,orderId,courierName,courierPhone,status:"assigned",trackingReference,notes,timeline:[{status:"assigned",at:new Date().toISOString(),by:userId}],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};await database.collection("deliveries").insertOne(delivery);return textResult({created:true,delivery});});
+    registerTool(
+      "quickcart_assign_delivery",
+      {
+        title: "Assign delivery",
+        description: "Create a courier assignment for an active delivery order in this seller store.",
+        inputSchema: z.object({ orderId: z.string().min(1), courierName: z.string().trim().min(1).max(120), courierPhone: z.string().max(40).optional().default(""), trackingReference: z.string().max(120).optional().default(""), notes: z.string().max(500).optional().default(""), confirm: z.boolean() }),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+      },
+      async ({ orderId, courierName, courierPhone, trackingReference, notes, confirm }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required.");
+        const database = await db(), orders = database.collection("orders"), order = await orders.findOne({ id: orderId, storeId });
+        if (!order) throw new Error("Order not found.");
+        if (order.status === "cancelled") throw new Error("Cancelled orders cannot receive a delivery assignment.");
+        if (order.fulfillment !== "delivery") throw new Error("Only delivery orders can be assigned.");
+        const deliveries = database.collection("deliveries");
+        if (await deliveries.findOne({ storeId, orderId })) throw new Error("Delivery assignment already exists.");
+        const delivery = { id: randomUUID(), storeId, orderId, courierName, courierPhone, status: "assigned", trackingReference, notes, timeline: [{ status: "assigned", at: new Date().toISOString(), by: userId }], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+        await deliveries.insertOne(delivery);
+        const latest = await orders.findOne({ id: orderId, storeId });
+        if (!latest || latest.status === "cancelled") {
+          await deliveries.deleteOne({ id: delivery.id, storeId });
+          throw new Error("The order was cancelled before delivery could be assigned.");
+        }
+        return textResult({ created: true, delivery });
+      }
+    );
 
-    registerTool("quickcart_update_delivery",{title:"Update delivery status",description:"Move a delivery through allowed states and synchronize its order status.",inputSchema:z.object({deliveryId:z.string().min(1),status:z.enum(["assigned","picked_up","in_transit","delivered","failed","cancelled"]),note:z.string().max(300).optional().default(""),trackingReference:z.string().max(120).optional(),confirm:z.boolean()}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},async({deliveryId,status,note,trackingReference,confirm})=>{requireWrite();if(confirm!==true)throw new Error("Confirmation required.");const database=await db(),deliveries=database.collection("deliveries"),delivery=await deliveries.findOne({id:deliveryId,storeId});if(!delivery)throw new Error("Delivery not found.");const transitions={assigned:["picked_up","in_transit","failed","cancelled"],picked_up:["in_transit","delivered","failed"],in_transit:["delivered","failed"],delivered:[],failed:[],cancelled:[]};if(delivery.status===status)return textResult({updated:true,replayed:true});if(!transitions[delivery.status]?.includes(status))throw new Error("Delivery transition not allowed.");const timeline=[...(delivery.timeline||[]),{status,at:new Date().toISOString(),by:userId,note}];const changed=await deliveries.updateOne({id:deliveryId,storeId,status:delivery.status},{$set:{status,timeline,updatedAt:new Date().toISOString(),...(trackingReference!==undefined?{trackingReference}:{})}});if(!changed.modifiedCount)throw new Error("Delivery changed concurrently.");if(status==="delivered")await database.collection("orders").updateOne({id:delivery.orderId,storeId},{$set:{status:"delivered",updatedAt:new Date().toISOString()}});else if(status==="picked_up"||status==="in_transit")await database.collection("orders").updateOne({id:delivery.orderId,storeId},{$set:{status:"shipped",updatedAt:new Date().toISOString()}});return textResult({updated:true,deliveryId,status,timeline});});
+    registerTool(
+      "quickcart_update_delivery",
+      {
+        title: "Update delivery status",
+        description: "Move a delivery through allowed states without reopening cancelled orders or bypassing payment verification.",
+        inputSchema: z.object({ deliveryId: z.string().min(1), status: z.enum(["assigned", "picked_up", "in_transit", "delivered", "failed", "cancelled"]), note: z.string().max(300).optional().default(""), trackingReference: z.string().max(120).optional(), confirm: z.boolean() }),
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
+      },
+      async ({ deliveryId, status, note, trackingReference, confirm }) => {
+        requireWrite();
+        if (confirm !== true) throw new Error("Confirmation required.");
+        const database = await db(), deliveries = database.collection("deliveries"), delivery = await deliveries.findOne({ id: deliveryId, storeId });
+        if (!delivery) throw new Error("Delivery not found.");
+        const orders = database.collection("orders"), order = await orders.findOne({ id: delivery.orderId, storeId });
+        if (!order) throw new Error("Order not found.");
+        if (order.status === "cancelled") throw new Error("Cancelled orders cannot be reopened through delivery tracking.");
+        if (order.fulfillment !== "delivery") throw new Error("This order is not configured for delivery.");
+        const transitions = { assigned: ["picked_up", "in_transit", "failed", "cancelled"], picked_up: ["in_transit", "delivered", "failed"], in_transit: ["delivered", "failed"], delivered: [], failed: [], cancelled: [] };
+        const nextOrderStatus = status === "delivered" ? "delivered" : ["picked_up", "in_transit"].includes(status) ? "shipped" : null;
+        const finalizeDeliveredOrder = async (current, replayed) => {
+          if (current.inventoryReservationStatus === "committed") return textResult({ updated: true, replayed, deliveryId, status, inventoryPending: false });
+          try {
+            const legacy = await ensureLegacyOrderInventoryReservations(database, current);
+            if (legacy.some(item => item.missingProduct)) throw new Error("Inventory reservation requires reconciliation.");
+            await commitOrderInventory(database, current.id, storeId);
+            await orders.updateOne({ id: current.id, storeId, status: "delivered" }, { $set: { inventoryReservationStatus: "committed", updatedAt: new Date().toISOString() } });
+          } catch (error) {
+            console.error("Seller MCP delivery inventory commit requires reconciliation:", error?.code || error?.message || "unknown error");
+            return textResult({ updated: true, replayed, deliveryId, status, inventoryPending: true });
+          }
+          const fresh = await orders.findOne({ id: current.id, storeId });
+          return textResult({ updated: true, replayed, deliveryId, status, inventoryPending: fresh?.inventoryReservationStatus !== "committed" });
+        };
+        if (nextOrderStatus) {
+          if (hasActiveCustomerPaymentInitialization(order, Date.now())) throw new Error("Payment initialization is in progress. Refresh the order before dispatch or delivery.");
+          const paymentUnverified = order.paymentReceiptRequired === true && order.paymentStatus !== "paid";
+          const cashAtHandoff = order.paymentMethod === "pay_on_delivery";
+          const dispatchStep = ["picked_up", "in_transit", "delivered"].includes(status);
+          if (order.paymentProvider === "alatpay" && order.paymentStatus !== "paid") throw new Error("Verify the provider payment before dispatch or delivery.");
+          if (paymentUnverified && (cashAtHandoff ? status === "delivered" : dispatchStep)) throw new Error(cashAtHandoff ? "Verify payment before completing this cash-on-delivery order." : "Verify payment before dispatch or delivery.");
+          if (nextOrderStatus === "shipped" && !["processing", "shipped"].includes(order.status)) throw new Error("Move the order into processing before dispatch.");
+          if (nextOrderStatus === "delivered" && !["shipped", "delivered"].includes(order.status)) throw new Error("The order must be shipped before it can be marked delivered.");
+        }
+        if (delivery.status === status) {
+          if (status === "delivered" && order.status === "delivered") return finalizeDeliveredOrder(order, true);
+          return textResult({ updated: true, replayed: true });
+        }
+        if (!transitions[delivery.status]?.includes(status)) throw new Error("Delivery transition not allowed.");
+        if (status === "delivered") {
+          const legacy = await ensureLegacyOrderInventoryReservations(database, order);
+          if (legacy.some(item => item.missingProduct)) throw new Error("Product inventory needs reconciliation before delivery can be completed.");
+        }
+        const timeline = [...(delivery.timeline || []), { status, at: new Date().toISOString(), by: userId, note }];
+        const changed = await deliveries.updateOne({ id: deliveryId, storeId, status: delivery.status }, { $set: { status, timeline, updatedAt: new Date().toISOString(), ...(trackingReference !== undefined ? { trackingReference } : {}) } });
+        if (!changed.modifiedCount) throw new Error("Delivery changed concurrently.");
+        if (nextOrderStatus && order.status !== nextOrderStatus) {
+          const changedAt = new Date().toISOString();
+          const patch = { status: nextOrderStatus, updatedAt: changedAt, ...(nextOrderStatus === "delivered" ? { inventoryReservationStatus: "commit_pending" } : {}) };
+          const orderChanged = await orders.updateOne({ id: order.id, storeId, status: order.status, fulfillment: "delivery", paymentStatus: order.paymentStatus, $and: [{ $or: [{ paymentInitializationLockId: { $exists: false } }, { paymentInitializationLockExpiresAt: { $lte: changedAt } }] }] }, { $set: patch, $push: { statusHistory: { status: nextOrderStatus, at: changedAt, actor: { type: "seller", id: userId } } } });
+          if (!orderChanged.modifiedCount) {
+            await deliveries.updateOne({ id: deliveryId, storeId, status }, { $set: { status: delivery.status, timeline: delivery.timeline || [], updatedAt: new Date().toISOString() } }).catch(() => {});
+            throw new Error("Order changed concurrently. Refresh and try again.");
+          }
+        }
+        if (status === "delivered") return finalizeDeliveredOrder({ ...order, status: "delivered", inventoryReservationStatus: "commit_pending" }, false);
+        return textResult({ updated: true, deliveryId, status, timeline });
+      }
+    );
 
     registerTool("quickcart_list_abandoned_checkouts",{title:"List abandoned checkouts",description:"List stale, unconverted checkout sessions in this store. Customer contact data is excluded.",inputSchema:z.object({limit:z.number().int().min(1).max(100).optional().default(30)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async({limit})=>{const database=await db(),cutoff=new Date(Date.now()-30*60*1000).toISOString();const checkouts=await database.collection("checkoutSessions").find({storeId,updatedAt:{$lt:cutoff},convertedAt:{$exists:false},followUpPreparedAt:{$exists:false}},{projection:{_id:0,id:1,updatedAt:1,items:1}}).sort({updatedAt:-1}).limit(limit).toArray();return textResult({count:checkouts.length,checkouts});});
 

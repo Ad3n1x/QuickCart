@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { registerPaymentRoutes, verifyAlatPayWebhookSignature } from "../../server/src/routes/payments.js";
 
-function createPaymentHarness({ order: initialOrder, verified, verifyError } = {}) {
+function createPaymentHarness({ order: initialOrder, verified, verifyError, beforePaymentReturn } = {}) {
   const routes = new Map();
   const updates = [];
   const appliedUpdates = [];
@@ -29,6 +29,8 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
             updates.push({ filter, update });
             if (filter.paymentStatus?.$ne === "paid" && order.paymentStatus === "paid") return { matchedCount: 0, modifiedCount: 0 };
             if (filter.paymentStatus?.$in && !filter.paymentStatus.$in.includes(order.paymentStatus)) return { matchedCount: 0, modifiedCount: 0 };
+            if (filter.status?.$ne && order.status === filter.status.$ne) return { matchedCount: 0, modifiedCount: 0 };
+            if (filter.status?.$in && !filter.status.$in.includes(order.status)) return { matchedCount: 0, modifiedCount: 0 };
             if (filter.paymentInitializationLockId && order.paymentInitializationLockId !== filter.paymentInitializationLockId) return { matchedCount: 0, modifiedCount: 0 };
             if (filter.$or && order.paymentInitializationLockId && new Date(order.paymentInitializationLockExpiresAt).getTime() > Date.now()) return { modifiedCount: 0 };
             Object.assign(order, update.$set || {});
@@ -85,6 +87,7 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
     uniquePaymentReference: async () => "reference",
     createAlatPayVirtualAccount: async () => {
       paymentInitializationCalls += 1;
+      if (beforePaymentReturn) await beforePaymentReturn(order);
       return { transactionId: "tx-created", virtualBankAccountNumber: "0123456789", virtualBankCode: "000", amount: order.total, currency: "NGN" };
     },
     alatPayWebhookSecret: webhookSecret,
@@ -239,6 +242,23 @@ test("duplicate failed callbacks cannot repeatedly apply a terminal payment stat
   assert.equal(harness.paymentEvents.size, 1);
 });
 
+test("a later success callback cannot overwrite a previously verified terminal failure", async () => {
+  const verified = { ...successfulVerification, status: "failed" };
+  const harness = createPaymentHarness({ order: baseOrder, verified });
+  const handler = harness.routes.get("SIGNED POST /api/payments/alatpay/callback");
+  const failedResponse = harness.responseHarness();
+  await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, failedResponse);
+  assert.equal(harness.order.paymentStatus, "failed");
+
+  verified.status = "successful";
+  const staleSuccess = harness.responseHarness();
+  await handler({ body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, staleSuccess);
+  assert.equal(staleSuccess.statusCode, 200);
+  assert.equal(harness.order.paymentStatus, "failed");
+  assert.equal(harness.appliedUpdates.length, 1);
+  assert.equal(harness.paymentEvents.size, 2, "both independently verified terminal outcomes remain auditable");
+});
+
 test("payment callback fails safely when provider verification is unavailable", async () => {
   const harness = createPaymentHarness({ order: baseOrder, verifyError: new Error("provider unavailable") });
   const response = harness.responseHarness();
@@ -297,6 +317,57 @@ test("concurrent payment initialization requests create only one provider accoun
 });
 
 
+test("ALATPay initialization is limited to pre-fulfilment order statuses", async () => {
+  for (const status of ["ready", "shipped", "delivered", "picked_up"]) {
+    const harness = createPaymentHarness({
+      order: { ...baseOrder, status, paymentProvider: "", paymentStatus: "unpaid", paymentTransactionId: "" }
+    });
+    const response = harness.responseHarness();
+    await harness.routes.get("POST /api/payments/alatpay")(
+      { body: { orderId: "order-1" }, user: { sub: "seller-1" } }, response
+    );
+    assert.equal(response.statusCode, 409, `${status} orders must not initialize a new provider payment`);
+    assert.equal(harness.paymentInitializationCalls, 0);
+    assert.equal(harness.order.paymentInitializationLockId, undefined);
+  }
+});
+
+test("payment initialization cannot attach a provider account after a concurrent order cancellation", async () => {
+  const harness = createPaymentHarness({
+    order: { ...baseOrder, paymentProvider: "", paymentStatus: "unpaid", paymentTransactionId: "" },
+    beforePaymentReturn: order => { order.status = "cancelled"; }
+  });
+  const response = harness.responseHarness();
+  await harness.routes.get("POST /api/payments/alatpay")(
+    { body: { orderId: "order-1" }, user: { sub: "seller-1" } }, response
+  );
+
+  assert.equal(response.statusCode, 409);
+  assert.equal(harness.paymentInitializationCalls, 1);
+  assert.equal(harness.order.status, "cancelled");
+  assert.equal(harness.order.paymentProvider, "");
+  assert.equal(harness.order.paymentTransactionId, "");
+  assert.equal(harness.order.paymentInitializationLockId, undefined);
+});
+
+test("payment initialization cannot attach after an order enters fulfilment concurrently", async () => {
+  const harness = createPaymentHarness({
+    order: { ...baseOrder, paymentProvider: "", paymentStatus: "unpaid", paymentTransactionId: "" },
+    beforePaymentReturn: order => { order.status = "shipped"; }
+  });
+  const response = harness.responseHarness();
+  await harness.routes.get("POST /api/payments/alatpay")(
+    { body: { orderId: "order-1" }, user: { sub: "seller-1" } }, response
+  );
+
+  assert.equal(response.statusCode, 409);
+  assert.equal(harness.paymentInitializationCalls, 1);
+  assert.equal(harness.order.status, "shipped");
+  assert.equal(harness.order.paymentProvider, "");
+  assert.equal(harness.order.paymentTransactionId, "");
+  assert.equal(harness.order.paymentInitializationLockId, undefined);
+});
+
 test("ALATPay webhook signature verifier requires canonical Base64 HMAC and the exact raw body", () => {
   const secret = "unit-test-webhook-secret-with-more-than-32-characters";
   const rawBody = Buffer.from('{"data":{"transactionId":"tx-1"}}');
@@ -325,6 +396,41 @@ test("payment callback rejects a provider transaction identity mismatch", async 
   assert.equal(harness.order.paymentStatus, "awaiting_transfer");
   assert.equal(harness.updates.length, 0);
   assert.equal(harness.paymentEvents.size, 0);
+});
+
+test("payment callback rejects a verified transaction whose provider order reference belongs elsewhere", async () => {
+  const harness = createPaymentHarness({
+    order: baseOrder,
+    verified: { ...successfulVerification, orderId: "order-2" }
+  });
+  const response = harness.responseHarness();
+  await harness.routes.get("SIGNED POST /api/payments/alatpay/callback")(
+    { body: { data: { transactionId: "tx-1", orderId: "order-2" } } }, response
+  );
+
+  assert.equal(response.statusCode, 202);
+  assert.equal(response.body.verified, false);
+  assert.equal(harness.order.paymentStatus, "awaiting_transfer");
+  assert.equal(harness.updates.length, 0);
+  assert.equal(harness.paymentEvents.size, 0);
+});
+
+test("a stale callback for a replaced transaction cannot change the current order payment", async () => {
+  const harness = createPaymentHarness({
+    order: { ...baseOrder, paymentTransactionId: "tx-current" },
+    verified: successfulVerification
+  });
+  const response = harness.responseHarness();
+  await harness.routes.get("SIGNED POST /api/payments/alatpay/callback")(
+    { body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, response
+  );
+
+  assert.equal(response.statusCode, 202);
+  assert.equal(response.body.verified, false);
+  assert.equal(harness.verificationCalls, 0, "unknown old transaction IDs must not be sent to provider verification");
+  assert.equal(harness.order.paymentStatus, "awaiting_transfer");
+  assert.equal(harness.order.paymentTransactionId, "tx-current");
+  assert.equal(harness.updates.length, 0);
 });
 
 test("payment callback passes the configured business ID to provider verification", async () => {

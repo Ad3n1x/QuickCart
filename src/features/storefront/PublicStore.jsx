@@ -553,6 +553,11 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
    setCustomerOrders(current=>dedupeCustomerOrders(current.map(order=>String(order.id)===String(id)?{...order,paymentReceiptRequired:true,paymentReceipt:result.paymentReceipt||null,paymentStatus:result.paymentStatus||order.paymentStatus,checkoutReceiptError:""}:order)));
    if(String(receiptUploadFailedOrderId)===String(id)){setReceiptUploadFailedOrderId("");setCheckoutReceiptError("");setPaymentReceipt(null)}
  };
+ const signOut=()=>{
+   setCustomerForm({name:"",email:"",phone:"",address:""});setGuestRecoveryEmail("");setGuestRecoveryPhone("");
+   setCustomerOrders([]);setCustomerOrdersHydrated(false);setTrackingVisible(false);setWhatsAppFallback(null);
+   onSignOut?.();
+ };
  return <>
  <main className="public-store-page">
   <div className="public-store-announcement">Welcome to {s.storeName} <span>·</span> Shop directly from this store</div>
@@ -566,7 +571,7 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
       <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search products…" aria-label="Search products"/>
       {q&&<button type="button" onClick={()=>setQ("")} aria-label="Clear search">×</button>}
     </div>
-    <div className="public-nav-actions">{customer?<><span className="public-customer-name"><UserRound size={14}/> {customer.name}</span><button className="public-nav-link public-orders-link" type="button" aria-haspopup="dialog" aria-expanded={trackingVisible} onClick={()=>setTrackingVisible(true)}><span>My Orders</span>{activeTrackingCount>0?<b className="customer-orders-count">{activeTrackingCount}</b>:null}</button><button className="public-nav-link" type="button" onClick={onSignOut}>Sign out</button></>:<button className="public-nav-link public-signin-link" type="button" onClick={()=>onLogin?.("login")}>Sign in</button>}<button className="public-cart-button" type="button" disabled={!cartCount} onClick={()=>document.getElementById("public-checkout")?.scrollIntoView({behavior:"smooth",block:"start"})}><ShoppingBag size={17}/><span>Cart</span><b>{cartCount}</b></button></div>
+    <div className="public-nav-actions">{customer?<><span className="public-customer-name"><UserRound size={14}/> {customer.name}</span><button className="public-nav-link public-orders-link" type="button" aria-haspopup="dialog" aria-expanded={trackingVisible} onClick={()=>setTrackingVisible(true)}><span>My Orders</span>{activeTrackingCount>0?<b className="customer-orders-count">{activeTrackingCount}</b>:null}</button><button className="public-nav-link" type="button" onClick={signOut}>Sign out</button></>:<button className="public-nav-link public-signin-link" type="button" onClick={()=>onLogin?.("login")}>Sign in</button>}<button className="public-cart-button" type="button" disabled={!cartCount} onClick={()=>document.getElementById("public-checkout")?.scrollIntoView({behavior:"smooth",block:"start"})}><ShoppingBag size={17}/><span>Cart</span><b>{cartCount}</b></button></div>
   </header>
   <section className="public-store-hero">
     <div className="public-store-hero-copy">

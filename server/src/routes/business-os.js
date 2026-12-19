@@ -1,3 +1,6 @@
+import { commitOrderInventory, ensureLegacyOrderInventoryReservations } from "../services/inventory.js";
+import { hasActiveCustomerPaymentInitialization } from "../utils/order-cancellation-policy.js";
+
 const money=value=>{const n=Number(value);return Number.isFinite(n)&&n>=0?Math.round(n*100)/100:null};
 const clean=value=>String(value??"").trim();
 const pageLimit=value=>Math.min(200,Math.max(1,Number.parseInt(value,10)||50));
@@ -26,8 +29,85 @@ export function registerBusinessOsRoutes(app,{db,auth,getUserStore,randomUUID,no
 
   // Delivery dispatch records; no fabricated GPS tracking.
   app.get("/api/business/deliveries",auth,async(req,res)=>{try{const c=await owned(req,res);if(!c)return;res.json({deliveries:await c.database.collection("deliveries").find({storeId:c.store.id}).sort({createdAt:-1}).limit(pageLimit(req.query.limit)).toArray()});}catch(e){res.status(500).json({error:"Unable to load deliveries."});}});
-  app.post("/api/business/deliveries",auth,async(req,res)=>{try{const c=await owned(req,res);if(!c)return;const orderId=clean(req.body.orderId),courierName=clean(req.body.courierName),courierPhone=clean(req.body.courierPhone);const order=await c.database.collection("orders").findOne({id:orderId,storeId:c.store.id});if(!order)return res.status(404).json({error:"Order not found."});if(order.fulfillment!=="delivery")return res.status(400).json({error:"Only delivery orders can be assigned to a courier."});const existing=await c.database.collection("deliveries").findOne({storeId:c.store.id,orderId});if(existing)return res.status(409).json({error:"A delivery assignment already exists for this order."});const delivery={id:randomUUID(),storeId:c.store.id,orderId,courierName,courierPhone,status:"assigned",trackingReference:clean(req.body.trackingReference),notes:clean(req.body.notes),timeline:[{status:"assigned",at:now(),by:req.user.sub}],createdAt:now(),updatedAt:now()};await c.database.collection("deliveries").insertOne(delivery);res.status(201).json({delivery});}catch(e){res.status(500).json({error:"Unable to assign delivery."});}});
-  app.patch("/api/business/deliveries/:id",auth,async(req,res)=>{try{const c=await owned(req,res);if(!c)return;const status=clean(req.body.status);if(!["assigned","picked_up","in_transit","delivered","failed","cancelled"].includes(status))return res.status(400).json({error:"Invalid delivery status."});const deliveries=c.database.collection("deliveries"),delivery=await deliveries.findOne({id:req.params.id,storeId:c.store.id});if(!delivery)return res.status(404).json({error:"Delivery not found."});if(delivery.status===status)return res.json({updated:true,replayed:true,timeline:delivery.timeline||[]});const transitions={assigned:["picked_up","in_transit","failed","cancelled"],picked_up:["in_transit","delivered","failed"],in_transit:["delivered","failed"],delivered:[],failed:[],cancelled:[]};if(!transitions[delivery.status]?.includes(status))return res.status(409).json({error:"That delivery status transition is not allowed."});const timeline=[...(delivery.timeline||[]),{status,at:now(),by:req.user.sub,note:clean(req.body.note)}];const updated=await deliveries.updateOne({id:delivery.id,storeId:c.store.id,status:delivery.status},{$set:{status,timeline,updatedAt:now(),...(req.body.trackingReference!==undefined?{trackingReference:clean(req.body.trackingReference)}:{})}});if(!updated.modifiedCount)return res.status(409).json({error:"Delivery changed elsewhere. Refresh and try again."});if(status==="delivered")await c.database.collection("orders").updateOne({id:delivery.orderId,storeId:c.store.id},{$set:{status:"delivered",updatedAt:now()}});else if(status==="picked_up"||status==="in_transit")await c.database.collection("orders").updateOne({id:delivery.orderId,storeId:c.store.id},{$set:{status:"shipped",updatedAt:now()}});res.json({updated:true,timeline});}catch(e){res.status(500).json({error:"Unable to update delivery."});}});
+  app.post("/api/business/deliveries",auth,async(req,res)=>{
+   try{
+    const c=await owned(req,res);if(!c)return;
+    const orderId=clean(req.body.orderId),courierName=clean(req.body.courierName),courierPhone=clean(req.body.courierPhone);
+    const orders=c.database.collection("orders"),order=await orders.findOne({id:orderId,storeId:c.store.id});
+    if(!order)return res.status(404).json({error:"Order not found."});
+    if(order.status==="cancelled")return res.status(409).json({error:"Cancelled orders cannot receive a delivery assignment."});
+    if(order.fulfillment!=="delivery")return res.status(400).json({error:"Only delivery orders can be assigned to a courier."});
+    const deliveries=c.database.collection("deliveries"),existing=await deliveries.findOne({storeId:c.store.id,orderId});
+    if(existing)return res.status(409).json({error:"A delivery assignment already exists for this order."});
+    const delivery={id:randomUUID(),storeId:c.store.id,orderId,courierName,courierPhone,status:"assigned",trackingReference:clean(req.body.trackingReference),notes:clean(req.body.notes),timeline:[{status:"assigned",at:now(),by:req.user.sub}],createdAt:now(),updatedAt:now()};
+    await deliveries.insertOne(delivery);
+    const latest=await orders.findOne({id:orderId,storeId:c.store.id});
+    if(!latest||latest.status==="cancelled"){
+     await deliveries.deleteOne({id:delivery.id,storeId:c.store.id});
+     return res.status(409).json({error:"The order was cancelled before delivery could be assigned."});
+    }
+    res.status(201).json({delivery});
+   }catch(e){res.status(500).json({error:"Unable to assign delivery."});}
+  });
+  app.patch("/api/business/deliveries/:id",auth,async(req,res)=>{
+   try{
+    const c=await owned(req,res);if(!c)return;
+    const status=clean(req.body.status);
+    if(!["assigned","picked_up","in_transit","delivered","failed","cancelled"].includes(status))return res.status(400).json({error:"Invalid delivery status."});
+    const deliveries=c.database.collection("deliveries"),delivery=await deliveries.findOne({id:req.params.id,storeId:c.store.id});
+    if(!delivery)return res.status(404).json({error:"Delivery not found."});
+    const orders=c.database.collection("orders"),order=await orders.findOne({id:delivery.orderId,storeId:c.store.id});
+    if(!order)return res.status(404).json({error:"Order not found."});
+    if(order.status==="cancelled")return res.status(409).json({error:"Cancelled orders cannot be reopened through delivery tracking."});
+    if(order.fulfillment!=="delivery")return res.status(409).json({error:"This order is not configured for delivery."});
+    const transitions={assigned:["picked_up","in_transit","failed","cancelled"],picked_up:["in_transit","delivered","failed"],in_transit:["delivered","failed"],delivered:[],failed:[],cancelled:[]};
+    if(delivery.status===status){
+     if(status==="delivered"&&order.status==="delivered"&&order.inventoryReservationStatus!=="committed"){
+      try{
+       const legacy=await ensureLegacyOrderInventoryReservations(c.database,order,{now});
+       if(legacy.some(item=>item.missingProduct))throw new Error("Inventory reservation requires reconciliation.");
+       await commitOrderInventory(c.database,order.id,c.store.id,{now});
+       await orders.updateOne({id:order.id,storeId:c.store.id,status:"delivered"},{$set:{inventoryReservationStatus:"committed",updatedAt:now()}});
+      }catch(error){console.error("Delivery replay inventory commit requires reconciliation:",error?.code||error?.message||"unknown error");return res.status(202).json({updated:true,replayed:true,inventoryPending:true});}
+     }
+     return res.json({updated:true,replayed:true,timeline:delivery.timeline||[]});
+    }
+    if(!transitions[delivery.status]?.includes(status))return res.status(409).json({error:"That delivery status transition is not allowed."});
+    const nextOrderStatus=status==="delivered"?"delivered":["picked_up","in_transit"].includes(status)?"shipped":null;
+    if(nextOrderStatus==="shipped"&&!['processing','shipped'].includes(order.status))return res.status(409).json({error:"Move the order into processing before dispatch."});
+    if(nextOrderStatus==="delivered"&&!['shipped','delivered'].includes(order.status))return res.status(409).json({error:"The order must be shipped before it can be marked delivered."});
+    if(nextOrderStatus){
+     if(hasActiveCustomerPaymentInitialization(order,now()))return res.status(409).json({error:"Payment initialization is in progress. Refresh the order before dispatch or delivery."});
+     const paymentUnverified=order.paymentReceiptRequired===true&&order.paymentStatus!=="paid",cashAtHandoff=order.paymentMethod==="pay_on_delivery";
+     const dispatchSteps=["picked_up","in_transit","delivered"].includes(status);
+     if(order.paymentProvider==="alatpay"&&order.paymentStatus!=="paid")return res.status(409).json({error:"Verify the provider payment before dispatch or delivery."});
+     if(paymentUnverified&&(cashAtHandoff?status==="delivered":dispatchSteps))return res.status(409).json({error:cashAtHandoff?"Verify payment before completing this cash-on-delivery order.":"Verify payment before dispatch or delivery."});
+    }
+    if(status==="delivered"){
+     const legacy=await ensureLegacyOrderInventoryReservations(c.database,order,{now});
+     if(legacy.some(item=>item.missingProduct))return res.status(409).json({error:"Product inventory needs reconciliation before delivery can be completed."});
+    }
+    const timeline=[...(delivery.timeline||[]),{status,at:now(),by:req.user.sub,note:clean(req.body.note)}];
+    const updatedDelivery=await deliveries.updateOne({id:delivery.id,storeId:c.store.id,status:delivery.status},{$set:{status,timeline,updatedAt:now(),...(req.body.trackingReference!==undefined?{trackingReference:clean(req.body.trackingReference)}:{})}});
+    if(!updatedDelivery.modifiedCount)return res.status(409).json({error:"Delivery changed elsewhere. Refresh and try again."});
+    if(nextOrderStatus&&order.status!==nextOrderStatus){
+     const changedAt=now(),patch={status:nextOrderStatus,updatedAt:changedAt};
+     if(nextOrderStatus==="delivered")patch.inventoryReservationStatus="commit_pending";
+     const updatedOrder=await orders.updateOne({id:order.id,storeId:c.store.id,status:order.status,fulfillment:"delivery",paymentStatus:order.paymentStatus,$and:[{$or:[{paymentInitializationLockId:{$exists:false}},{paymentInitializationLockExpiresAt:{$lte:changedAt}}]}]},{$set:patch,$push:{statusHistory:{status:nextOrderStatus,at:patch.updatedAt,actor:{type:"seller",id:req.user.sub}}}});
+     if(!updatedOrder.modifiedCount){
+      await deliveries.updateOne({id:delivery.id,storeId:c.store.id,status},{$set:{status:delivery.status,timeline:delivery.timeline||[],updatedAt:now()}}).catch(()=>{});
+      return res.status(409).json({error:"Order status changed elsewhere. Refresh before updating delivery tracking."});
+     }
+    }
+    if(status==="delivered"){
+     try{
+      await commitOrderInventory(c.database,order.id,c.store.id,{now});
+      await orders.updateOne({id:order.id,storeId:c.store.id,status:"delivered",inventoryReservationStatus:"commit_pending"},{$set:{inventoryReservationStatus:"committed",updatedAt:now()}});
+     }catch(error){console.error("Delivered order inventory commit requires reconciliation:",error?.code||error?.message||"unknown error");return res.status(202).json({updated:true,inventoryPending:true,timeline});}
+    }
+    res.json({updated:true,timeline});
+   }catch(e){res.status(500).json({error:"Unable to update delivery."});}
+  });
 
   // Marketing attribution and referral capture; abandoned checkout follow-up is seller-initiated.
   app.post("/api/marketing/attribution",async(req,res)=>{try{const database=await db(),storeId=clean(req.body.storeId),store=await database.collection("stores").findOne({id:storeId});if(!store)return res.status(404).json({error:"Store not found."});const sessionId=clean(req.body.sessionId);if(!sessionId||sessionId.length>128)return res.status(400).json({error:"A valid checkout session ID is required."});const record={id:randomUUID(),storeId,sessionId,source:clean(req.body.source).slice(0,80),medium:clean(req.body.medium).slice(0,80),campaign:clean(req.body.campaign).slice(0,120),referralCode:clean(req.body.referralCode).slice(0,64),updatedAt:now()};await database.collection("marketingAttribution").updateOne({storeId,sessionId},{$set:record,$setOnInsert:{createdAt:now()}},{upsert:true});res.status(201).json({captured:true});}catch(e){res.status(500).json({error:"Unable to record attribution."});}});

@@ -219,6 +219,101 @@ test("Marketplace My orders expands only the selected guest-order tracking dropd
   expect(documentNavigations).toBe(navigationCountBefore);
 });
 
+test("Marketplace buyer confirms cancellation from the expanded tracking panel", async ({ page }) => {
+  const store = marketplaceFixture.stores[0];
+  const order = {
+    id: "qa-market-cancel-001", guestCheckout: true, storeName: store.storeName, storeSlug: store.slug,
+    storeId: store.id, fulfillment: "pickup", total: 2500, currency: "NGN", status: "confirmed",
+    paymentMethod: "seller_direct", paymentStatus: "pending", createdAt: "2026-12-18T00:00:00.000Z",
+    items: [{ id: "market-qa-product-1", name: "Order to cancel", price: 2500, quantity: 1 }]
+  };
+  const confirmationToken = "c".repeat(64);
+  const cancellationRequests = [];
+  await page.addInitScript(({ savedOrder, token }) => {
+    localStorage.setItem("qc_order_token:" + savedOrder.id, token);
+    localStorage.setItem("qc_guest_orders:" + savedOrder.storeId, JSON.stringify([savedOrder]));
+  }, { savedOrder: order, token: confirmationToken });
+  await page.route("**/api/orders/qa-market-cancel-001/customer-status", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ orderId: order.id, status: order.status, paymentStatus: order.paymentStatus })
+  }));
+  await page.route("**/api/orders/qa-market-cancel-001/customer-update", async route => {
+    cancellationRequests.push(route.request().postDataJSON());
+    await route.fulfill({
+      status: 200, contentType: "application/json", body: JSON.stringify({
+        cancelled: true, inventoryReleasePending: false,
+        order: { ...order, status: "cancelled", updatedAt: "2026-12-18T00:02:00.000Z", statusHistory: [], changeHistory: [], inventoryReservationStatus: "released" }
+      })
+    });
+  });
+
+  await openMarketplace(page);
+  await page.getByRole("button", { name: /My orders/ }).click();
+  const dialog = page.getByRole("dialog", { name: "My orders & tracking" });
+  const card = dialog.locator('.market-order-monitor-card[data-order-id="qa-market-cancel-001"]');
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Open full order tracking" }).click();
+  const details = card.locator(".market-order-tracking-panel");
+  await expect(details.getByText("Need to cancel?", { exact: true })).toBeVisible();
+  await details.getByRole("button", { name: "Cancel order" }).click();
+  const confirmation = details.getByRole("group", { name: "Confirm order cancellation" });
+  await expect(confirmation).toBeVisible();
+  await expect(confirmation.getByText("Cancel this order? This cannot be undone.")).toBeVisible();
+  await confirmation.getByRole("button", { name: "Yes, cancel order" }).click();
+
+  await expect.poll(() => cancellationRequests.length).toBe(1);
+  expect(cancellationRequests[0]).toMatchObject({ confirmationToken, action: "cancel" });
+  expect(cancellationRequests[0].changeId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  await expect(details.locator(".market-order-tracking-current strong")).toHaveText("Cancelled");
+  await expect(details.getByText("Order cancelled. The seller’s stock has been restored.", { exact: true })).toBeVisible();
+  await expect(details.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(({ storeId, id }) => {
+    const orders = JSON.parse(localStorage.getItem("qc_guest_orders:" + storeId) || "[]");
+    return orders.find(saved => saved.id === id)?.status;
+  }, { storeId: store.id, id: order.id })).toBe("cancelled");
+});
+
+test("Marketplace tracking disables cancellation after processing and for completed orders", async ({ page }) => {
+  const store = marketplaceFixture.stores[0];
+  const orderStates = [
+    { status: "processing", paymentStatus: "pending" },
+    { status: "confirmed", paymentStatus: "paid" },
+    { status: "new", paymentStatus: "awaiting_transfer" },
+    { status: "delivered", paymentStatus: "pending" },
+    { status: "picked_up", paymentStatus: "pending" }
+  ];
+  const orders = orderStates.map(({ status, paymentStatus }, index) => ({
+    id: "qa-market-cutoff-" + (index + 1), guestCheckout: true, storeName: store.storeName, storeSlug: store.slug,
+    storeId: store.id, fulfillment: status === "delivered" ? "delivery" : "pickup", total: 2500,
+    currency: "NGN", status, paymentMethod: "seller_direct", paymentStatus,
+    createdAt: "2026-12-18T00:0" + index + ":00.000Z",
+    items: [{ id: "market-qa-product-1", name: "Tracked " + status + " item", price: 2500, quantity: 1 }]
+  }));
+  await page.addInitScript(savedOrders => {
+    localStorage.setItem("qc_guest_orders:" + savedOrders[0].storeId, JSON.stringify(savedOrders));
+  }, orders);
+  await openMarketplace(page);
+  await page.getByRole("button", { name: /My orders/ }).click();
+  const dialog = page.getByRole("dialog", { name: "My orders & tracking" });
+  await expect(dialog.locator(".market-order-monitor-card")).toHaveCount(3);
+  for (const order of orders) {
+    const card = dialog.locator('.market-order-monitor-card[data-order-id="' + order.id + '"]');
+    await card.getByRole("button", { name: "Open full order tracking" }).click();
+    const details = card.locator(".market-order-tracking-panel");
+    await expect(details).toBeVisible();
+    await expect(details.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
+    if (order.status === "processing") {
+      await expect(details.getByText(/Self-service cancellation closes once the seller starts preparing/)).toBeVisible();
+    } else if (["paid", "awaiting_transfer"].includes(order.paymentStatus)) {
+      await expect(details.getByText(/Self-service cancellation is unavailable while payment is verified or an active transfer is pending/)).toBeVisible();
+    } else {
+      await expect(details.locator(".market-order-cancellation")).toBeVisible();
+      await expect(details.getByText(/Completed orders cannot be cancelled\./)).toBeVisible();
+      await expect(details.locator(".market-order-tracking-current strong")).toHaveText(order.status === "delivered" ? "Delivered" : "Picked Up");
+    }
+    await card.getByRole("button", { name: "Hide full order tracking" }).click();
+  }
+});
+
 test("Marketplace My orders expands only the selected customer-account order dropdown", async ({ page }) => {
   const store = marketplaceFixture.stores[0];
   const orders = [

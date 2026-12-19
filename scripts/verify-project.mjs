@@ -17,7 +17,7 @@ const app = [read("src/App.jsx"), read("src/app/App.jsx"), read("src/lib/order-u
 const css = read("src/styles/main.css");
 const serviceWorker = read("public/sw.js");
 const vite = read("vite.config.js");
-const api = [read("api/index.js"), read("server/src/config/database.js"), read("server/src/middleware/auth.js"), read("server/src/services/email.js"), read("server/src/services/payments.js"), read("server/src/services/stores.js"), read("server/src/config/plans.js"), read("server/src/utils/identity.js"), read("server/src/routes/customer-auth.js"), read("server/src/routes/seller-auth.js"), read("server/src/routes/account-password-recovery.js"), read("server/src/routes/store.js"), read("server/src/routes/payments.js"), read("server/src/routes/discounts.js"), read("server/src/routes/orders.js"), read("server/src/services/order-pricing.js"), read("server/src/services/inventory.js"), read("server/src/services/notification-outbox.js")].join("\n");
+const api = [read("api/index.js"), read("server/src/config/database.js"), read("server/src/middleware/auth.js"), read("server/src/services/email.js"), read("server/src/services/payments.js"), read("server/src/services/stores.js"), read("server/src/config/plans.js"), read("server/src/utils/identity.js"), read("server/src/routes/customer-auth.js"), read("server/src/routes/seller-auth.js"), read("server/src/routes/account-password-recovery.js"), read("server/src/routes/store.js"), read("server/src/routes/payments.js"), read("server/src/routes/discounts.js"), read("server/src/routes/orders.js"), read("server/src/utils/order-cancellation-policy.js"), read("server/src/services/order-pricing.js"), read("server/src/services/inventory.js"), read("server/src/services/notification-outbox.js")].join("\n");
 const workflow = read(".github/workflows/deploy-pages.yml");
 const vercel = JSON.parse(read("vercel.json"));
 const vercelCsp = vercel.headers.flatMap(rule => rule.headers || []).find(header => header.key === "Content-Security-Policy")?.value || "";
@@ -235,11 +235,16 @@ check("Server order history remains authoritative after reload while preserving 
 check("Customer order quantity changes use idempotent inventory reservations and preserve minimum quantities",
   /\/api\/orders\/:id\/customer-update/.test(api) &&
   /customerConfirmationTokenHash/.test(api) &&
-  /status:\{\$in:\["new","confirmed"\]\}/.test(api) &&
+  /CUSTOMER_CANCELABLE_ORDER_STATUSES\s*=\s*Object\.freeze\(\[\s*"new",\s*"confirmed"\s*\]\)/.test(api) &&
+  /CUSTOMER_CANCELLATION_LOCKED_PAYMENT_STATUSES\s*=\s*Object\.freeze\(\[\s*"paid",\s*"awaiting_transfer"\s*\]\)/.test(api) &&
+  /status:\{\$in:CUSTOMER_CANCELABLE_ORDER_STATUSES\}/.test(api) &&
   /reserveAdditionalInventory\(database,\{orderId:order\.id,storeId:order\.storeId,productId:itemId,quantity:1,changeId,now:clock\}\)/.test(api) &&
   /releaseAdditionalInventory\(database,\{orderId:order\.id,storeId:order\.storeId,productId:itemId,quantity:1,changeId,now:clock\}\)/.test(api) &&
   /if\(action==="increase"\)/.test(api) &&
   /Each item must stay at quantity one or more/.test(api));
+check("Buyer MCP cancellation shares the server policy and atomically guards status, items and payment state",
+  /isCustomerOrderCancellationEligible\(order\)/.test(read("server/src/mcp/quickcart-buyer-mcp.js")) &&
+  /status:\{\$in:CUSTOMER_CANCELABLE_ORDER_STATUSES\},items:order\.items,paymentStatus:\{\$nin:CUSTOMER_CANCELLATION_LOCKED_PAYMENT_STATUSES\}/.test(read("server/src/mcp/quickcart-buyer-mcp.js")));
 check("Customer order tracking exposes plus/minus and cancel actions and refreshes storefront data after changes",
   /onModifyOrder/.test(app) &&
   /action:"reduce",itemId:item\.id/.test(app) &&
@@ -329,7 +334,7 @@ check("Order retries replay only the same buyer's existing store order under a U
   /orderFingerprint===fingerprint/.test(api) && /checkoutOwnerKey===ownerKey/.test(api) &&
   /orders_store_clientOrder_unique/.test(api));
 check("Customer order edits use compare-and-set status and item snapshots to reject stale concurrent updates",
-  /status:\{\$in:\["new","confirmed"\]\},items:order\.items/.test(api) &&
+  /status:\{\$in:CUSTOMER_CANCELABLE_ORDER_STATUSES\},items:order\.items/.test(api) &&
   /order changed elsewhere\. Refresh tracking and try again\./.test(api) &&
   /if\(!result\.modifiedCount\)/.test(api));
 check("Order creation reserves stock with an idempotent ledger and reconciles partial failures safely",
@@ -337,14 +342,15 @@ check("Order creation reserves stock with an idempotent ledger and reconciles pa
   /releaseOrderInventory\(database/.test(api) &&
   /inventory_reservations/.test(api) &&
   /INVENTORY_RECONCILIATION_REQUIRED/.test(api));
-check("Order cancellation restores reserved stock only after a conditional status change",
-  /orders\.updateOne\(\{id:current\.id,storeId:store\.id,status:current\.status,fulfillment:current\.fulfillment\}/.test(api) &&
+check("Order cancellation restores reserved stock only after a guarded conditional status change",
+  /orders\.updateOne\(\{id:current\.id,storeId:store\.id,status:current\.status,fulfillment:current\.fulfillment,paymentStatus:current\.paymentStatus,\$and:\[/.test(api) &&
   /if\(!result\.modifiedCount\)return res\.status\(409\)/.test(api) &&
   /await releaseOrderInventory\(database,current\.id,store\.id/.test(api));
 
-check("Seller order status cannot reopen cancelled orders or cancel paid orders after dispatch",
+check("Seller order status cannot reopen cancelled orders or cancel orders during an active provider payment",
   /if\(current\.status==="cancelled"\)return res\.status\(409\)\.json\(\{error:"Cancelled orders cannot be reopened/.test(api) &&
-  /if\(status==="cancelled"&&\["paid","awaiting_transfer"\]\.includes\(String\(current\.paymentStatus\|\|""\)\)\)/.test(api) &&
+  /if\(status==="cancelled"&&isCustomerCancellationPaymentLocked\(current\)\)/.test(api) &&
+  /paymentProvider:\{\$ne:"alatpay"\}/.test(api) && /paymentTransactionId:\{\$exists:false\}/.test(api) &&
   /shipped:\["delivered"\],delivered:\[\],picked_up:\[\],cancelled:\[\]/.test(api));
 
 
