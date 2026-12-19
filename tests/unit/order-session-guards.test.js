@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import jwt from "jsonwebtoken";
+import { randomUUID } from "node:crypto";
 import { registerOrderRoutes } from "../../server/src/routes/orders.js";
+import { createMemoryDatabase } from "../helpers/memory-mongo.js";
 
 const jwtSecret = "order-session-test-secret";
 
@@ -13,43 +15,13 @@ function customerToken(overrides = {}) {
 }
 
 function createHarness({ customers = [], orders = [] } = {}) {
-  const state = {
+  const { state, collection } = createMemoryDatabase({
     products: [{ id: "p-1", storeId: "store-1", name: "Classic Tee", price: 2500, stock: 5, active: true }],
     stores: [{ id: "store-1", deliveryEnabled: true, deliveryFee: 300 }],
-    discounts: [],
-    orders: [...orders],
-    customers: [...customers],
-    customerUsers: [{ id: "customer-1", email: "customer@example.com", name: "Ada", emailVerified: true, authVersion: 0 }]
-  };
-  const collection = name => {
-    if (name === "products") return {
-      find(filter) { return { toArray: async () => state.products.filter(p => p.storeId === filter.storeId && p.active === true) }; },
-      async updateOne(filter, update) {
-        const product = state.products.find(item => item.id === filter.id && item.storeId === filter.storeId && (filter.stock?.$gte === undefined || item.stock >= filter.stock.$gte));
-        if (!product) return { modifiedCount: 0 };
-        product.stock += Number(update.$inc?.stock || 0);
-        return { modifiedCount: 1 };
-      }
-    };
-    if (name === "orders") {
-      const matches = (item, filter) => Object.entries(filter).every(([key, value]) => {
-        if (value && typeof value === "object" && Array.isArray(value.$in)) return value.$in.includes(item[key]);
-        if (Array.isArray(value)) return JSON.stringify(item[key]) === JSON.stringify(value);
-        return item[key] === value;
-      });
-      return {
-        async insertOne(order) { state.orders.push(structuredClone(order)); return { insertedId: order.id }; },
-        async findOne(filter) { return state.orders.find(item => matches(item, filter)) || null; },
-        async updateOne(filter, update) { const row = state.orders.find(item => matches(item, filter)); if (!row) return { modifiedCount: 0 }; Object.assign(row, update.$set || {}); return { modifiedCount: 1 }; }
-      };
-    }
-    if (name === "customer_users") return { async findOne(filter) { return state.customerUsers.find(item => item.id === filter.id) || null; } };
-    if (name === "customers") return { async updateOne() { return { matchedCount: 1, modifiedCount: 1 }; } };
-    if (name === "stores") return { async findOne(filter) { return state.stores.find(item => Object.entries(filter).every(([key, value]) => item[key] === value)) || null; } };
-    if (name === "discounts") return { async findOne() { return null; } };
-    if (name === "deliveries") return { async deleteMany() { return { deletedCount: 0 }; } };
-    throw new Error("Unexpected collection " + name);
-  };
+    discounts: [], orders: structuredClone(orders), customers: structuredClone(customers),
+    customer_users: [{ id: "customer-1", email: "customer@example.com", name: "Ada", emailVerified: true, authVersion: 0 }],
+    checkout_attempts: [], inventory_reservations: [], inventory_adjustments: [], notification_outbox: [], deliveries: []
+  });
   const database = { collection };
   const app = express();
   app.use(express.json());
@@ -59,8 +31,8 @@ function createHarness({ customers = [], orders = [] } = {}) {
     customerAuth: (_req, _res, next) => next(),
     customerTokenFor: () => "",
     now: () => new Date().toISOString(),
-    randomUUID: () => "order-" + (state.orders.length + 1),
-    randomBytes: () => Buffer.from("confirmation-token"),
+    randomUUID,
+    randomBytes: size => Buffer.alloc(size, 1),
     hashToken: value => "hash:" + value,
     getUserStore: async () => ({ id: "store-1", deliveryEnabled: true, deliveryFee: 300 }),
     jwt,
@@ -77,6 +49,16 @@ const guestOrder = {
   storeId: "store-1", customerName: "Ada", customerPhone: "08012345678",
   fulfillment: "pickup", paymentMethod: "pay_on_delivery", items: [{ id: "p-1", quantity: 1 }]
 };
+
+async function postCheckout(h, request, { authorization = "" } = {}) {
+  const payload = { ...request, clientOrderId: request.clientOrderId || randomUUID() };
+  if (!authorization && !payload.customerEmail) payload.customerEmail = "guest@example.com";
+  const headers = { "content-type": "application/json", ...(authorization ? { authorization } : {}) };
+  const quoteResponse = await fetch((await h.url) + "/api/orders/quote", { method: "POST", headers, body: JSON.stringify(payload) });
+  const quote = await quoteResponse.json();
+  assert.equal(quoteResponse.status, 200, "checkout fixture must first obtain a current server quote: " + JSON.stringify(quote));
+  return fetch((await h.url) + "/api/orders", { method: "POST", headers, body: JSON.stringify({ ...payload, quoteVersion: quote.quoteVersion }) });
+}
 
 test("a garbage bearer token on checkout is rejected as an invalid session instead of becoming a guest order", async () => {
   const h = createHarness();
@@ -96,11 +78,7 @@ test("a garbage bearer token on checkout is rejected as an invalid session inste
 test("checkout with a valid customer token records ownership and is not a guest order", async () => {
   const h = createHarness();
   try {
-    const response = await fetch((await h.url) + "/api/orders", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer " + customerToken() },
-      body: JSON.stringify(guestOrder)
-    });
+    const response = await postCheckout(h, guestOrder, { authorization: "Bearer " + customerToken() });
     const data = await response.json();
     assert.equal(response.status, 201);
     assert.equal(data.guestCheckout, false);
@@ -183,7 +161,7 @@ test("manual order accepts a formatted international phone number", async () => 
     const response = await fetch((await h.url) + "/api/orders/manual", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ customerName: "Ada", customerPhone: "+234 801 234 5678", items: [{ name: "Custom service", price: 900, quantity: 1 }] })
+      body: JSON.stringify({ clientOrderId: randomUUID(), customerName: "Ada", customerPhone: "+234 801 234 5678", items: [{ name: "Custom service", price: 900, quantity: 1 }] })
     });
     assert.equal(response.status, 201);
     assert.equal(h.state.orders.length, 1);

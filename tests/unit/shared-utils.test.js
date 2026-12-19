@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fmt } from "../../src/lib/format.js";
 import { splitPhone,joinPhone } from "../../src/lib/phone.js";
 import { slugify,emailOf } from "../../src/lib/identity.js";
-import { orderDisplayTotal,dedupeCustomerOrders } from "../../src/lib/order-utils.js";
+import { orderDisplayTotal,dedupeCustomerOrders,mergeCustomerOrderStatus } from "../../src/lib/order-utils.js";
 
 test("formats amounts in Nigerian naira",()=>{
   const value=fmt(1234);
@@ -25,6 +25,27 @@ test("normalizes store slugs and customer email addresses",()=>{
 test("calculates order totals from subtotal, delivery fee and discount when needed",()=>{
   assert.equal(orderDisplayTotal({subtotal:1000,deliveryFee:150,discount:100}),1050);
   assert.equal(orderDisplayTotal({items:[{price:200,quantity:2}],deliveryFee:50}),450);
+});
+
+test("merges customer status without clearing a receipt or reverting a newer local order",()=>{
+  const uploaded={
+    id:"order-one",status:"new",paymentStatus:"pending",paymentReceiptRequired:true,
+    createdAt:"2026-12-18T00:00:00.000Z",updatedAt:"2026-12-18T00:02:00.000Z",
+    paymentReceipt:{id:"receipt-one",uploadedAt:"2026-12-18T00:02:00.000Z"}
+  };
+  const stale=mergeCustomerOrderStatus(uploaded,{
+    status:"new",paymentStatus:"pending",paymentReceiptRequired:true,paymentReceipt:null,
+    updatedAt:"2026-12-18T00:01:00.000Z"
+  });
+  assert.equal(stale,uploaded);
+  assert.equal(stale.paymentReceipt.id,"receipt-one");
+
+  const fresh=mergeCustomerOrderStatus(uploaded,{
+    status:"processing",paymentStatus:"pending",paymentReceiptRequired:true,paymentReceipt:null,
+    updatedAt:"2026-12-18T00:03:00.000Z"
+  });
+  assert.equal(fresh.status,"processing");
+  assert.equal(fresh.paymentReceipt.id,"receipt-one");
 });
 
 test("deduplicates repeated order identifiers and ignores malformed empty orders",()=>{

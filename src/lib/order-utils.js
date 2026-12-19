@@ -9,6 +9,38 @@ export function orderDisplayTotal(order){
   return itemTotal>0?Math.max(0,itemTotal+Number(order.deliveryFee||0)-Number(order.discount||0)):Math.max(0,Number.isFinite(stored)?stored:0);
 }
 
+/** Merge a customer-visible status snapshot without letting an older poll undo local receipt state. */
+export function mergeCustomerOrderStatus(order, update){
+  if(!order||!update)return order;
+  const timestamp=value=>{
+    const parsed=Date.parse(value||"");
+    return Number.isFinite(parsed)?parsed:0;
+  };
+  const currentAt=Math.max(timestamp(order.updatedAt),timestamp(order.createdAt),timestamp(order.paymentReceipt?.uploadedAt),timestamp(order.paymentVerifiedAt));
+  const incomingAt=Math.max(timestamp(update.updatedAt),timestamp(update.paymentReceipt?.uploadedAt),timestamp(update.paymentVerifiedAt));
+  if(currentAt&&incomingAt&&incomingAt<currentAt)return update.whatsappSent===true&&order.whatsappSent!==true?{...order,whatsappSent:true}:order;
+
+  // Receipt uploads are monotonic: a status response racing the upload may still
+  // carry a null receipt, so only a concrete uploaded receipt can replace it.
+  const paymentReceipt=update.paymentReceipt?.id?update.paymentReceipt:order.paymentReceipt||null;
+  const next={
+    ...order,
+    ...update,
+    status:update.status||order.status,
+    paymentMethod:update.paymentMethod||order.paymentMethod,
+    paymentStatus:order.paymentStatus==="paid"&&update.paymentStatus!=="paid"?"paid":update.paymentStatus||order.paymentStatus,
+    paymentReceiptRequired:update.paymentReceiptRequired===true||order.paymentReceiptRequired===true,
+    paymentReceipt,
+    paymentVerifiedAt:update.paymentVerifiedAt||order.paymentVerifiedAt||null,
+    updatedAt:update.updatedAt||order.updatedAt
+  };
+  if(order.whatsappSent===true||update.whatsappSent===true)next.whatsappSent=true;
+  else if(order.whatsappSent===undefined)delete next.whatsappSent;
+  else next.whatsappSent=order.whatsappSent;
+  const keys=new Set([...Object.keys(order),...Object.keys(next)]);
+  return [...keys].every(key=>Object.is(order[key],next[key]))?order:next;
+}
+
 export function dedupeCustomerOrders(list){
  const seenIds=new Set(),seenClientIds=new Set(),recentFingerprints=new Map();
  return (Array.isArray(list)?list:[]).filter(order=>{

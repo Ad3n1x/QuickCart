@@ -58,6 +58,8 @@ const sellerRoutes = [
   ["GET", "/api/orders"],
   ["POST", "/api/orders/manual"],
   ["PUT", "/api/orders/:id/status"],
+  ["GET", "/api/orders/:id/payment-receipt"],
+  ["PUT", "/api/orders/:id/payment-verification"],
   ["DELETE", "/api/orders/:id"]
 ];
 
@@ -71,9 +73,13 @@ const publicRoutes = [
   ["POST", "/api/discounts/validate"],
   ["POST", "/api/marketing/attribution"],
   ["POST", "/api/orders"],
+  ["POST", "/api/orders/quote"],
+  ["POST", "/api/orders/guest-recovery/request"],
+  ["POST", "/api/orders/guest-recovery/claim"],
   ["POST", "/api/orders/:id/customer-update"],
   ["POST", "/api/orders/:id/customer-confirm"],
   ["POST", "/api/orders/:id/customer-status"],
+  ["POST", "/api/orders/:id/payment-receipt"],
   ["POST", "/api/orders/:id/customer-whatsapp-sent"]
 ];
 

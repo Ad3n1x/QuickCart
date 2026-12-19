@@ -27,7 +27,7 @@ import { createOriginPolicy } from "../server/src/middleware/origin.js";
 import { createDistributedRateLimiter } from "../server/src/middleware/rate-limit.js";
 import { createOtp,emailPattern,now,slugify } from "../server/src/utils/identity.js";
 import { PLAN_CONFIG,planFor,planStoreLimit } from "../server/src/config/plans.js";
-import { createVerificationEmailSender,createOrderUpdateEmailSender,createAdminPasswordResetEmailSender,createAdminInvitationEmailSender,createAccountPasswordResetEmailSender } from "../server/src/services/email.js";
+import { createVerificationEmailSender,createOrderUpdateEmailSender,createGuestOrderRecoveryEmailSender,createAdminPasswordResetEmailSender,createAdminInvitationEmailSender,createAccountPasswordResetEmailSender } from "../server/src/services/email.js";
 import { createPaymentServices } from "../server/src/services/payments.js";
 import { getUserStore } from "../server/src/services/stores.js";
 import { describeWebAuthnConfig } from "../server/src/services/webauthn-config.js";
@@ -257,6 +257,7 @@ const requireCurrentAdminSession = (req,res,next)=>authenticateAdmin(req,res,()=
 });
 const sendVerificationEmail = createVerificationEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
 const sendOrderUpdateEmail = createOrderUpdateEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
+const sendGuestOrderRecoveryEmail = createGuestOrderRecoveryEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName, frontendUrl });
 const sendAdminPasswordResetEmail = createAdminPasswordResetEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
 const sendAdminInvitationEmail = createAdminInvitationEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
 const sendAccountPasswordResetEmail = createAccountPasswordResetEmailSender({ apiKey: brevoApiKey, fromEmail: brevoFromEmail, fromName: brevoFromName });
@@ -264,7 +265,7 @@ const { uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransa
 
 app.get('/api/_healthcheck',async(_req,res)=>{try{const database=await db();await database.command({ping:1});const adminRecovery={adminJwtSecret:adminJwtSecret?'configured':'unavailable',passwordBootstrap:adminPasswordHash?'configured':'automatic',brevoApiKey:brevoApiKey?'configured':'unavailable',brevoSender:brevoFromEmail?'configured':'unavailable',frontendUrl:frontendUrl?'configured':'unavailable'};const adminReady=Boolean(adminJwtSecret&&brevoApiKey&&brevoFromEmail&&frontendUrl);const ready=Boolean(jwtSecret&&brevoApiKey&&brevoFromEmail&&adminReady);const webauthn=describeWebAuthnConfig({origin:adminWebAuthnOrigin,rpId:adminWebAuthnRPID,storefrontUrl:frontendUrl});const status={webauthn,database:'connected',authentication:jwtSecret?'configured':'unavailable',emailProvider:brevoApiKey&&brevoFromEmail?'configured':'unavailable',adminRecovery:{...adminRecovery,ready:adminReady}};if(!ready)return res.status(503).json({ok:false,...status});res.json({ok:true,...status});}catch(error){console.error('Health check failed:',error?.message||error);res.status(503).json({ok:false,database:'unavailable',error:'Service dependencies are not ready.'});}});
 
-const routeDependencies = { db, auth, customerAuth, customerTokenFor, tokenFor, hashToken, emailPattern, createOtp, sendVerificationEmail, sendOrderUpdateEmail, sendWhatsAppTemplate, bcrypt, randomUUID, randomBytes, jwt, jwtSecret, now, slugify, planFor, planStoreLimit, PLAN_CONFIG, uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction, alatPayWebhookSecret, getUserStore };
+const routeDependencies = { db, auth, customerAuth, customerTokenFor, tokenFor, hashToken, emailPattern, createOtp, sendVerificationEmail, sendOrderUpdateEmail, sendGuestOrderRecoveryEmail, sendWhatsAppTemplate, bcrypt, randomUUID, randomBytes, jwt, jwtSecret, now, slugify, planFor, planStoreLimit, PLAN_CONFIG, uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction, alatPayBusinessId, alatPayWebhookSecret, getUserStore };
 registerCustomerAuthRoutes(app, routeDependencies);
 registerSellerAuthRoutes(app, routeDependencies);
 registerAccountPasswordRecoveryRoutes(app, { db, hashToken, randomBytes, bcrypt, sendAccountPasswordResetEmail });

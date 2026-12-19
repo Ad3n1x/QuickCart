@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import jwt from "jsonwebtoken";
+import { randomUUID } from "node:crypto";
 import { registerOrderRoutes } from "../../server/src/routes/orders.js";
+import { createMemoryDatabase } from "../helpers/memory-mongo.js";
 
 const jwtSecret = "tenant-isolation-test-secret";
 
@@ -29,56 +31,17 @@ function customerToken(overrides = {}) {
 }
 
 function createHarness({ orders = [orderOne, orderTwo], sellerStore = storeOne, customer = { sub: "customer-1", email: "ada@example.com" } } = {}) {
-  const state = { orders: structuredClone(orders), removals: [] };
-  const matches = (item, filter) => Object.entries(filter).every(([key, value]) => {
-    if (value && typeof value === "object" && Array.isArray(value.$in)) return value.$in.includes(item[key]);
-    return item[key] === value;
+  const { state, collection } = createMemoryDatabase({
+    orders: structuredClone(orders),
+    stores: [storeOne, storeTwo],
+    products: [
+      { id: "p-1", storeId: "store-1", active: true, stock: 5 },
+      { id: "p-2", storeId: "store-2", active: true, stock: 5 }
+    ],
+    customer_users: [{ id: "customer-1", email: "ada@example.com", emailVerified: true, authVersion: 0 }],
+    customers: [], deliveries: [], inventory_reservations: [], inventory_adjustments: [], notification_outbox: []
   });
-  const applyProjection = (row, projection) => {
-    const copy = structuredClone(row);
-    if (!projection) return copy;
-    for (const [field, include] of Object.entries(projection)) {
-      if (include === 0 || include === false) delete copy[field];
-    }
-    return copy;
-  };
-  const orderCollection = {
-    find(filter, options) {
-      const projection = options?.projection;
-      const rows = state.orders.filter(item => matches(item, filter));
-      const cursor = {
-        sort() { return cursor; },
-        project() { return cursor; },
-        limit() { return cursor; },
-        async toArray() { return rows.map(row => applyProjection(row, projection)); }
-      };
-      return cursor;
-    },
-    async findOne(filter) { const row = state.orders.find(item => matches(item, filter)); return row ? structuredClone(row) : null; },
-    async updateOne(filter, update) {
-      const row = state.orders.find(item => matches(item, filter));
-      if (!row) return { matchedCount: 0, modifiedCount: 0 };
-      Object.assign(row, update.$set || {});
-      return { matchedCount: 1, modifiedCount: 1 };
-    },
-    async deleteOne(filter) {
-      const index = state.orders.findIndex(item => matches(item, filter));
-      if (index === -1) return { deletedCount: 0 };
-      state.removals.push(state.orders[index].id);
-      state.orders.splice(index, 1);
-      return { deletedCount: 1 };
-    }
-  };
-  const database = {
-    collection(name) {
-      if (name === "orders") return orderCollection;
-      if (name === "customer_users") return { async findOne() { return { id: "customer-1", email: "ada@example.com", emailVerified: true, authVersion: 0 }; } };
-      if (name === "stores") return { async findOne(filter) { return [storeOne, storeTwo].find(item => matches(item, filter)) || null; } };
-      if (name === "products") return { async updateOne() { return { modifiedCount: 1 }; } };
-      if (name === "deliveries") return { async deleteMany() { return { deletedCount: 0 }; } };
-      throw new Error("Unexpected collection " + name);
-    }
-  };
+  const database = { collection };
   const app = express();
   app.use(express.json());
   registerOrderRoutes(app, {
@@ -87,8 +50,8 @@ function createHarness({ orders = [orderOne, orderTwo], sellerStore = storeOne, 
     customerAuth: (req, _res, next) => { req.customer = customer; next(); },
     customerTokenFor: () => "",
     now: () => "2026-02-01T00:00:00.000Z",
-    randomUUID: () => "generated-id",
-    randomBytes: () => Buffer.from("bytes"),
+    randomUUID,
+    randomBytes: size => Buffer.alloc(size, 1),
     hashToken: value => "hash:" + value,
     getUserStore: async (_db, req) => (req.user?.sub === storeOne.userId ? storeOne : req.user?.sub === storeTwo.userId ? storeTwo : null),
     jwt,
@@ -116,24 +79,30 @@ test("a seller cannot delete another store's order", async () => {
   try {
     const response = await fetch((await h.url) + "/api/orders/order-2", { method: "DELETE" });
     assert.equal(response.status, 404);
-    assert.deepEqual(h.state.removals, []);
+    assert.equal(h.state.orders.find(order => order.id === "order-2").archivedAt, undefined);
     assert.ok(h.state.orders.some(order => order.id === "order-2"));
   } finally { h.server.close(); }
 });
 
-test("a seller can delete their own order only once it is cancelled or completed", async () => {
+test("a seller can archive their own order only once it is cancelled or completed, preserving history", async () => {
   const locked = createHarness();
   try {
     const refused = await fetch((await locked.url) + "/api/orders/order-1", { method: "DELETE" });
-    assert.equal(refused.status, 409, "an active order must be cancelled or completed before deletion");
-    assert.deepEqual(locked.state.removals, []);
+    assert.equal(refused.status, 409, "an active order must be cancelled or completed before archiving");
+    assert.equal(locked.state.orders.find(order => order.id === "order-1").archivedAt, undefined);
   } finally { locked.server.close(); }
 
   const h = createHarness({ orders: [{ ...orderOne, status: "cancelled" }, orderTwo] });
   try {
     const response = await fetch((await h.url) + "/api/orders/order-1", { method: "DELETE" });
+    const data = await response.json();
     assert.equal(response.status, 200);
-    assert.deepEqual(h.state.removals, ["order-1"]);
+    assert.equal(data.archived, true);
+    assert.equal(data.historyRetained, true);
+    assert.ok(h.state.orders.find(order => order.id === "order-1").archivedAt);
+    assert.equal(h.state.orders.length, 2, "archiving must retain the order record");
+    const queue = await fetch((await h.url) + "/api/orders").then(result => result.json());
+    assert.deepEqual(queue.orders, [], "archived seller orders must disappear from the active queue");
   } finally { h.server.close(); }
 });
 

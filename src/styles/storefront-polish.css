@@ -449,3 +449,5 @@
   .qc-image-lightbox-panel img{height:min(72dvh,620px)}
 }
 @media(prefers-reduced-motion:reduce){.public-store-page .qc-shop-image-zoom{transition:none}}
+
+.public-store-page .checkout-pricing-summary{display:grid;gap:8px;margin-top:14px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2)}.public-store-page .checkout-pricing-summary>div:not(.checkout-total){display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:12px}.public-store-page .checkout-pricing-summary .checkout-total{margin:0;padding:10px 0 0;border-top:1px solid var(--border)}.public-store-page .guest-recovery-panel{width:min(var(--max),calc(100% - 40px));margin:0 auto 44px;padding:18px}.guest-recovery-panel summary{cursor:pointer;font-weight:800;color:var(--foreground)}.guest-recovery-panel .stack{max-width:520px;margin-top:14px}.guest-recovery-panel .form-note{margin-top:12px}.checkout-quote-pending{margin:7px 2px 0;font-size:12px;line-height:1.5}

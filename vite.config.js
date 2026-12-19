@@ -10,6 +10,15 @@ export default defineConfig(({ mode }) => {
     define: {
       'import.meta.env.VITE_API_URL': JSON.stringify(env.VITE_API_URL || env.API_URL || '')
     },
-    build: { outDir: 'dist' }
+    build: {
+      outDir: 'dist',
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('/node_modules/lucide-react/')) return 'lucide-icons';
+          }
+        }
+      }
+    }
   };
 });
