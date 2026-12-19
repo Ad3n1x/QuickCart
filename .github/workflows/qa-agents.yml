@@ -6,6 +6,11 @@ on:
   push:
     branches: [implementation/business-os-phase-1]
   workflow_dispatch:
+    inputs:
+      preview_url:
+        description: Public Vercel PR preview URL for read-only web persona smoke tests
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -76,3 +81,114 @@ jobs:
             test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  preview-web-personas:
+    name: Read-only web preview personas
+    if: github.event_name == 'workflow_dispatch' && inputs.preview_url != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium webkit
+      - name: Run four read-only web personas against the preview
+        env:
+          PREVIEW_URL: ${{ inputs.preview_url }}
+          QA_SOURCE_SHA: ${{ github.sha }}
+          QA_RUN_ID: ${{ github.run_id }}
+        run: node scripts/qa/preview-web-smoke.mjs
+      - name: Upload persona report and screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quickcart-preview-web-personas
+          path: preview-web-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  preview-signup-web-agent-replay:
+    name: Mocked signup replay via web-agent-testers
+    if: github.event_name == 'workflow_dispatch' && inputs.preview_url != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6
+        with:
+          node-version: 24
+      - name: Validate QuickCart preview URL
+        env:
+          PREVIEW_URL: ${{ inputs.preview_url }}
+        run: |
+          node --input-type=module <<'NODE'
+          const preview = new URL(process.env.PREVIEW_URL);
+          if (preview.protocol !== "https:" || preview.hostname !== "quick-cart-git-arena-8963dd64-quickcart-ad3n1x.vercel.app" || preview.username || preview.password || preview.search || preview.hash) {
+            throw new Error("preview_url must be the public QuickCart branch preview over HTTPS");
+          }
+          NODE
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Fetch the pinned web-agent-testers replay harness
+        run: |
+          mkdir -p "$RUNNER_TEMP/web-agent-testers"
+          curl --fail --silent --show-error --location \
+            https://codeload.github.com/pierridotite/web-agent-testers/tar.gz/af8259752a2d8677729275ee9f6a389a05f626a5 \
+            | tar -xz --strip-components=1 -C "$RUNNER_TEMP/web-agent-testers"
+      - name: Set up the web-agent-testers Playwright replay
+        id: setup
+        env:
+          WAT_TESTS: web-agent-testers/tests
+          WAT_BROWSERS: chromium
+        run: node "$RUNNER_TEMP/web-agent-testers/action/setup.ts" "$WAT_TESTS" "$WAT_BROWSERS"
+      - name: Install Chromium for replay
+        env:
+          PLAYWRIGHT_CLI: ${{ steps.setup.outputs.cli }}
+          ENGINES: ${{ steps.setup.outputs.engines }}
+        run: node "$PLAYWRIGHT_CLI" install --with-deps $ENGINES
+      - name: Replay mocked signup against the supplied preview
+        id: replay
+        env:
+          BASE_URL: ${{ inputs.preview_url }}
+          WAT_TESTS: web-agent-testers/tests
+          WAT_BROWSERS: chromium
+          WAT_OUTPUT: ${{ steps.setup.outputs.output }}
+          PLAYWRIGHT_CLI: ${{ steps.setup.outputs.cli }}
+        run: |
+          set +e
+          node "$PLAYWRIGHT_CLI" test --config "$RUNNER_TEMP/web-agent-testers/action/playwright.config.ts"
+          echo "exit-code=$?" >> "$GITHUB_OUTPUT"
+      - name: Upload web-agent-testers report
+        id: upload
+        if: always() && steps.replay.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quickcart-web-agent-signup-replay
+          path: ${{ steps.setup.outputs.output }}
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Summarize web-agent-testers replay
+        id: summary
+        if: always() && steps.replay.outcome == 'success'
+        env:
+          WAT_TESTS: web-agent-testers/tests
+          BASE_URL: ${{ inputs.preview_url }}
+          WAT_OUTPUT: ${{ steps.setup.outputs.output }}
+          WAT_REPORT_URL: ${{ steps.upload.outputs.artifact-url }}
+          WAT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node "$RUNNER_TEMP/web-agent-testers/action/summary.ts" "$WAT_OUTPUT/report.json" "$WAT_OUTPUT/summary.md"
+      - name: Fail if a replay test failed
+        if: always() && steps.replay.outputs.exit-code != '' && steps.replay.outputs.exit-code != '0'
+        env:
+          FAILED: ${{ steps.summary.outputs.failed }}
+        run: |
+          echo "::error title=web-agent-testers::The replay failed (${FAILED:-?} path(s) failed): see the summary"
+          exit 1
