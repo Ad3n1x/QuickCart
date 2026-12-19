@@ -14,3 +14,95 @@
 .admin-refund-panel{max-width:1240px;margin:22px auto 0}.admin-refund-panel .admin-panel-heading h2{display:flex;align-items:center;gap:8px}.admin-refund-form{display:grid;grid-template-columns:1fr .8fr 1fr 1.2fr;gap:10px;align-items:end;margin:16px 0 18px}.admin-refund-form label{display:flex;flex-direction:column;gap:6px;font-size:11px;font-weight:700;color:#34483a}.admin-refund-form input{width:100%;box-sizing:border-box;border:1px solid #dce5de;border-radius:9px;padding:10px 11px;background:#fff;color:#263b2e;font:inherit;font-size:12px}.admin-refund-form .admin-refund-wide{grid-column:1/-1}.admin-refund-form button{justify-self:start}.admin-refund-result{margin:0 0 16px;border:1px solid #cfe6d6;background:#f0f8f2;border-radius:11px;padding:12px 14px}.admin-refund-result b{font-size:12px;color:#17231d}.admin-refund-result p{margin:6px 0 0;font-size:11px;line-height:1.6;color:#4a5c50}@media(max-width:680px){.admin-refund-form{grid-template-columns:1fr}.admin-refund-form .admin-refund-wide{grid-column:auto}.admin-refund-form button{width:100%}}
 
 .admin-reconcile-panel{max-width:1240px;margin:22px auto 0}.admin-reconcile-panel .admin-panel-heading h2{display:flex;align-items:center;gap:8px}.admin-reconcile-summary{margin:0 0 16px;border-radius:11px;padding:12px 14px;border:1px solid #e6ece7;background:#fbfdfb}.admin-reconcile-summary.is-balanced{border-color:#cfe6d6;background:#f0f8f2}.admin-reconcile-summary.is-unbalanced{border-color:#f0d6c8;background:#fdf4ef}.admin-reconcile-summary b{font-size:12px;color:#17231d}.admin-reconcile-summary p{margin:6px 0 0;font-size:11px;line-height:1.6;color:#4a5c50}.admin-reconcile-sev{font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:3px 7px;border-radius:999px;white-space:nowrap}.sev-critical{background:#fbe3e3;color:#9b1c1c}.sev-high{background:#fdeeda;color:#8a5313}.sev-medium{background:#eef2fb;color:#3a4d80}.sev-low{background:#eef4ef;color:#4a6b55}
+
+/* Admin workspace: responsive grids, readable controls and scroll-safe panels. */
+.admin-page,.admin-auth-page,.admin-gate{box-sizing:border-box;min-width:0;max-width:100%;overflow-x:clip}
+.admin-page *,.admin-auth-page *,.admin-gate *{box-sizing:border-box;min-width:0}
+.admin-header,.admin-header-actions,.admin-brand,.admin-welcome,.admin-panel-heading,.admin-list-row,.admin-dev-token-row,.admin-case-detail-head{min-width:0}
+.admin-brand{flex:1 1 auto}
+.admin-brand>span{min-width:0;flex-wrap:wrap}
+.admin-header-actions{flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
+.admin-panel,.admin-metrics article,.admin-columns>*{min-width:0}
+.admin-panel{overflow-wrap:anywhere}
+.admin-panel-heading{gap:12px;flex-wrap:wrap}
+.admin-panel-heading>div{min-width:0}
+.admin-panel-heading h2{overflow-wrap:anywhere}
+.admin-row-main b,.admin-row-main small,.admin-dev-token-row strong,.admin-dev-token-row small{overflow-wrap:anywhere}
+.admin-dev-token-row>span:first-child{min-width:0}
+.admin-case-row>span,.admin-case-detail,.admin-case-messages,.admin-case-form,.admin-refund-form{min-width:0}
+.admin-case-detail{overflow-wrap:anywhere}
+.admin-auth-card,.admin-gate-card{width:min(100%,440px);min-width:0}
+.admin-auth-card input,.admin-gate-card input{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.admin-auth-form button,.admin-gate-card form button{min-height:44px}
+.admin-page :is(button,a,input,select,textarea):focus-visible,.admin-auth-page :is(button,a,input,select,textarea):focus-visible,.admin-gate :is(button,a,input,select,textarea):focus-visible{outline:3px solid rgba(47,126,74,.38);outline-offset:3px}
+@media(max-width:900px){
+ .admin-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}
+ .admin-columns{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:760px){
+ .admin-page{padding:0 16px 30px}
+ .admin-header{height:auto;min-height:66px;gap:12px;padding-block:8px}
+ .admin-header-actions{gap:6px}
+ .admin-header-actions span{display:none}
+ .admin-welcome{padding:28px 0 20px}
+ .admin-panel,.admin-metrics article{padding:16px}
+ .admin-case-form,.admin-refund-form{grid-template-columns:minmax(0,1fr)}
+ .admin-case-form>*{grid-column:1/-1}
+ .admin-case-form button,.admin-refund-form button{width:100%}
+ .admin-staff-invite{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .admin-staff-invite button{width:100%}
+ .admin-dev-actions{align-items:stretch}
+ .admin-dev-actions button{min-height:44px}
+ .admin-case-reply>div{align-items:stretch;flex-wrap:wrap}
+ .admin-case-reply select{max-width:none;flex:1 1 140px;width:auto}
+ .admin-case-reply button{flex:1 1 160px}
+ .admin-footer{gap:10px}
+ .admin-auth-page{padding:16px}
+ .admin-auth-card{padding:26px 22px}
+}
+@media(max-width:520px){
+ .admin-page{padding:0 12px 24px}
+ .admin-header{min-height:62px}
+ .admin-brand{gap:7px;font-size:15px}
+ .admin-brand>svg{width:30px;height:30px;flex:none}
+ .admin-brand span{gap:6px}
+ .admin-brand small{font-size:8px;padding:4px 6px}
+ .admin-header-actions{gap:5px}
+ .admin-header-actions button{display:grid;place-items:center;width:40px;min-width:40px;min-height:40px;padding:0;font-size:0}
+ .admin-header-actions button svg{width:16px;height:16px;flex:none}
+ .admin-welcome{gap:10px;padding-top:24px}
+ .admin-welcome h1{font-size:clamp(24px,8vw,32px);line-height:1.1}
+ .admin-welcome p{font-size:13px;line-height:1.55}
+ .admin-secure-label{align-self:flex-start;font-size:10px;padding:7px 9px}
+ .admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .admin-metrics article{padding:13px}
+ .admin-metrics article>span{font-size:10px;line-height:1.35}
+ .admin-metrics article>span svg{width:14px;height:14px;flex:none}
+ .admin-metrics article strong{font-size:23px;overflow-wrap:anywhere}
+ .admin-row-date{display:none}
+ .admin-panel{padding:14px}
+ .admin-panel-heading{align-items:flex-start}
+ .admin-panel-heading h2{font-size:16px}
+ .admin-list-row{gap:8px}
+ .admin-list-row .admin-list-icon{width:31px;height:31px;flex:none}
+ .admin-footer{align-items:flex-start;flex-direction:column}
+ .admin-staff-invite{grid-template-columns:minmax(0,1fr)}
+ .admin-dev-token-row{align-items:flex-start;flex-wrap:wrap}
+ .admin-dev-token-row select{flex:1 1 100%;max-width:none}
+ .admin-dev-token-row button{min-height:40px}
+ .admin-recovery-codes{grid-template-columns:minmax(0,1fr)}
+ .admin-auth-page{padding:12px}
+ .admin-auth-card{padding:22px 18px;border-radius:18px}
+ .admin-auth-card h1{font-size:24px;line-height:1.14}
+ .admin-auth-form input{font-size:16px}
+}
+@media(max-width:360px){
+ .admin-page{padding-inline:9px}
+ .admin-header{gap:6px}
+ .admin-brand{font-size:13px;gap:5px}
+ .admin-brand>svg{width:27px;height:27px}
+ .admin-header-actions button{width:36px;min-width:36px;min-height:36px}
+ .admin-metrics{grid-template-columns:minmax(0,1fr)}
+ .admin-panel{padding:12px}
+ .admin-gate-card{padding:22px 16px}
+}
