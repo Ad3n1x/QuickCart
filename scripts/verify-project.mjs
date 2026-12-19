@@ -180,12 +180,20 @@ check("Guest cart quantities merge with the signed-in customer cart instead of o
 
 check("Storefront order tracking opens on demand in an accessible modal while preserving order actions",
   /className="customer-tracking-modal"/.test(app) &&
-  /trackingVisible&&<CustomerOrderStatus orders=\{trackingOrders\}/.test(app) &&
-  /onClose=\{\(\)=>setTrackingVisible\(false\)\}/.test(app) &&
+  /trackingVisible&&<CustomerOrderStatus orders=\{displayedTrackingOrders\}/.test(app) &&
+  /onClose=\{closeTracking\}/.test(app) &&
   /onModifyOrder=\{modifyCustomerOrder\}/.test(app) &&
   /onPaymentReceiptUploaded=\{markPaymentReceiptUploaded\}/.test(app) &&
   /aria-haspopup="dialog" aria-expanded=\{trackingVisible\}/.test(app) &&
   /trackingOrders=customerOrders\.filter/.test(app));
+
+check("Marketplace order tracking selects one order through SPA navigation and can return to multi-order tracking",
+  /trackingOrderId:new URLSearchParams\(window\.location\.search\)/.test(app) &&
+  /displayedTrackingOrders=trackingOrderId\?trackingOrders\.filter/.test(app) &&
+  /trackingHref=storeSlug&&orderId/.test(marketplace) &&
+  /event\.preventDefault\(\);go\("\/store\/"/.test(marketplace) &&
+  /trackingOrderId=/.test(marketplace) &&
+  /go\("\/store\/"\+encodeURIComponent\(slug\),true\)/.test(app));
 
 check("Every in-stock product card has accessible plus and minus quantity controls without remove-one wording",
   !app.includes("Remove one") &&
@@ -255,8 +263,9 @@ check("Order-edit controls validate successful server responses, show action-spe
   /if\(!result\?\.order\?\.id\)throw new Error/.test(app) &&
   /busyAction==="update"\?"Updating…":busyAction==="sent"\?"Saving…":"Confirming…"/.test(app) &&
   /customer-cancel-order/.test(app));
-check("Storefront order tracking is closed by default and opens on demand; product cards do not contain order-edit rows",
-  /\[trackingVisible,setTrackingVisible\]=useState\(false\)/.test(app) &&
+check("Storefront order tracking is closed by default unless a selected order is linked; product cards do not contain order-edit rows",
+  /\[trackingVisible,setTrackingVisible\]=useState\(\(\)=>Boolean\(trackingOrderId\)\)/.test(app) &&
+  /useEffect\(\(\)=>\{setTrackingVisible\(Boolean\(trackingOrderId\)\)\},\[trackingOrderId\]\)/.test(app) &&
   /trackingVisible\?"Close order tracking":"Track my orders"/.test(app) &&
   /trackingVisible&&<CustomerOrderStatus/.test(app) &&
   /aria-haspopup="dialog"/.test(app) &&

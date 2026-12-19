@@ -4,6 +4,7 @@ import "../../styles/storefront-polish.css";
 import "../../styles/storefront-effects.css";
 import { BarChart3,Check,ChevronDown,ChevronLeft,Copy,Crown,Download,Edit3,ExternalLink,Eye,EyeOff,FileText,LogIn,LogOut,LoaderCircle,Menu,MessageCircle,Package,PackageCheck,Plus,RefreshCw,Save,Search,Settings,Share2,ShieldCheck,ShoppingBag,Store,Tag,Trash2,TrendingUp,Truck,Upload,UserRound,Users,X,Image as ImageIcon } from "lucide-react";
 import { api } from "../../lib/api.js";
+import { go } from "../../lib/navigation.js";
 import { body } from "../../lib/json.js";
 import { fmt } from "../../lib/format.js";
 import { emailOf } from "../../lib/identity.js";
@@ -125,8 +126,8 @@ function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onWhatsAppS
   </section>
  </Modal>;
 }
-function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
- const[q,setQ]=useState(""),[activeCategory,setActiveCategory]=useState("All"),[sortBy,setSortBy]=useState("featured"),[cart,setCart]=useState({}),[cartOwner,setCartOwner]=useState(""),[customerForm,setCustomerForm]=useState({name:customer?.name||"",email:customer?.email||"",phone:"",address:""}),[ful,setFul]=useState("pickup"),[pay,setPay]=useState("pay_on_delivery"),[code,setCode]=useState(""),[disc,setDisc]=useState(null),[receiptData,setReceiptData]=useState({merchant:"",date:"",total:"",tax:"",receiptNo:""}),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[orderEditBusy,setOrderEditBusy]=useState(""),[customerOrders,setCustomerOrders]=useState([]),[customerOrdersHydrated,setCustomerOrdersHydrated]=useState(false),[focusCartAfterAdd,setFocusCartAfterAdd]=useState(false),[trackingVisible,setTrackingVisible]=useState(false),[expandedProductImage,setExpandedProductImage]=useState(null),[whatsAppFallback,setWhatsAppFallback]=useState(null),[orderQuote,setOrderQuote]=useState(null),[quoteLoading,setQuoteLoading]=useState(false),[quoteError,setQuoteError]=useState(""),[quoteRefresh,setQuoteRefresh]=useState(0),[guestRecoveryEmail,setGuestRecoveryEmail]=useState(customer?.email||""),[guestRecoveryPhone,setGuestRecoveryPhone]=useState(""),[guestRecoveryBusy,setGuestRecoveryBusy]=useState(false),[guestRecoveryMessage,setGuestRecoveryMessage]=useState("");
+function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onStoreRefresh,onSignOut}){
+ const[q,setQ]=useState(""),[activeCategory,setActiveCategory]=useState("All"),[sortBy,setSortBy]=useState("featured"),[cart,setCart]=useState({}),[cartOwner,setCartOwner]=useState(""),[customerForm,setCustomerForm]=useState({name:customer?.name||"",email:customer?.email||"",phone:"",address:""}),[ful,setFul]=useState("pickup"),[pay,setPay]=useState("pay_on_delivery"),[code,setCode]=useState(""),[disc,setDisc]=useState(null),[receiptData,setReceiptData]=useState({merchant:"",date:"",total:"",tax:"",receiptNo:""}),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[orderEditBusy,setOrderEditBusy]=useState(""),[customerOrders,setCustomerOrders]=useState([]),[customerOrdersHydrated,setCustomerOrdersHydrated]=useState(false),[focusCartAfterAdd,setFocusCartAfterAdd]=useState(false),[trackingVisible,setTrackingVisible]=useState(()=>Boolean(trackingOrderId)),[expandedProductImage,setExpandedProductImage]=useState(null),[whatsAppFallback,setWhatsAppFallback]=useState(null),[orderQuote,setOrderQuote]=useState(null),[quoteLoading,setQuoteLoading]=useState(false),[quoteError,setQuoteError]=useState(""),[quoteRefresh,setQuoteRefresh]=useState(0),[guestRecoveryEmail,setGuestRecoveryEmail]=useState(customer?.email||""),[guestRecoveryPhone,setGuestRecoveryPhone]=useState(""),[guestRecoveryBusy,setGuestRecoveryBusy]=useState(false),[guestRecoveryMessage,setGuestRecoveryMessage]=useState("");
  const[paymentReceipt,setPaymentReceipt]=useState(null),[receiptPreparing,setReceiptPreparing]=useState(false),[receiptUploadFailedOrderId,setReceiptUploadFailedOrderId]=useState(""),[checkoutReceiptError,setCheckoutReceiptError]=useState("");
  const publicNavRef=useRef(null);
  useLayoutEffect(()=>{
@@ -143,6 +144,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
   return()=>{observer.disconnect();page.style.removeProperty("--public-store-sticky-nav-height")};
  },[]);
  useEffect(()=>{if(!msg)return;const timer=window.setTimeout(()=>setMsg(""),120000);return()=>window.clearTimeout(timer)},[msg]);
+ useEffect(()=>{setTrackingVisible(Boolean(trackingOrderId))},[trackingOrderId]);
 
  useEffect(()=>{if(customer?.name||customer?.email)setCustomerForm(v=>({...v,name:customer?.name||v.name,email:customer?.email||v.email}));},[customer?.id,customer?.name,customer?.email]);
  // Keep the WhatsApp fallback only in component state. It contains customer contact and order details.
@@ -288,6 +290,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
  let dismissedTrackingIds=[];
  try{const saved=JSON.parse(localStorage.getItem(dismissedTrackingKey)||"[]");if(Array.isArray(saved))dismissedTrackingIds=saved.map(String)}catch{}
  const trackingOrders=customerOrders.filter(order=>order&&order.id!=null&&String(order.storeId)===String(s?.id)&&order.status!=="cancelled"&&!(order.fulfillment==="pickup"&&order.status==="picked_up")&&!dismissedTrackingIds.includes(String(order.id)));
+ const displayedTrackingOrders=trackingOrderId?trackingOrders.filter(order=>String(order.id)===String(trackingOrderId)):trackingOrders;
  const activeTrackingCount=trackingOrders.filter(order=>!["delivered","picked_up","cancelled"].includes(order.status)).length;
  const categoryOf=product=>String(product.category||product.categoryName||product.type||"General").trim()||"General";
  const categories=["All",...Array.from(new Set(p.map(categoryOf))).sort((a,b)=>a.localeCompare(b))];
@@ -541,6 +544,11 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
    setCustomerOrders(current=>current.filter(item=>String(item.id)!==String(order.id)));
    if(trackingOrders.length<=1)setTrackingVisible(false);
  };
+ const closeTracking=()=>{
+   setTrackingVisible(false);
+   const slug=storeSlug||s?.slug;
+   if(trackingOrderId&&slug)go("/store/"+encodeURIComponent(slug),true);
+ };
  const markPaymentReceiptUploaded=(id,result)=>{
    setCustomerOrders(current=>dedupeCustomerOrders(current.map(order=>String(order.id)===String(id)?{...order,paymentReceiptRequired:true,paymentReceipt:result.paymentReceipt||null,paymentStatus:result.paymentStatus||order.paymentStatus,checkoutReceiptError:""}:order)));
    if(String(receiptUploadFailedOrderId)===String(id)){setReceiptUploadFailedOrderId("");setCheckoutReceiptError("");setPaymentReceipt(null)}
@@ -632,7 +640,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
     </>
    </section>)}
    {whatsAppFallback&&<section className="panel public-checkout" aria-live="polite"><div className="checkout-heading"><span className="eyebrow">WHATSAPP CHECKOUT</span><h2>Having trouble opening WhatsApp?</h2><p className="muted">Your order is already saved. You can still send it manually using the shared QuickCart number and the ready-made message below.</p></div><div className="form-note"><strong>QuickCart WhatsApp number</strong><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:8}}><code>{whatsAppFallback.phone}</code><button className="ghost-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.phone);setMsg("Store WhatsApp number copied.")}catch{setMsg("Copy is unavailable in this browser. Select the number and copy it manually.")}}}><Copy size={15}/> Copy number</button></div></div><div className="form-note"><strong>Order message</strong><textarea readOnly rows={9} value={whatsAppFallback.text} style={{width:"100%",marginTop:8}}/><button className="primary-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.text);setMsg("Order message copied. Paste it into the store WhatsApp chat.")}catch{setMsg("Copy is unavailable in this browser. Select the message and copy it manually.")}}}><Copy size={15}/> Copy order message</button></div><div className="checkout-actions"><a className="primary-button" href={whatsAppFallback.url} target="_blank" rel="noreferrer">Open WhatsApp again <MessageCircle size={16}/></a><p className="muted">If the app does not open: open WhatsApp yourself, start a chat with the QuickCart number above, paste the copied message, and send it. Copying does not mark the order as sent.</p></div></section>}
-   {trackingVisible&&<CustomerOrderStatus orders={trackingOrders} loading={!customerOrdersHydrated} onClose={()=>setTrackingVisible(false)} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onWhatsAppSent={markOrderWhatsAppSent} onDismissOrder={dismissTrackedOrder} onPaymentReceiptUploaded={markPaymentReceiptUploaded} pendingReceiptOrderId={receiptUploadFailedOrderId} pendingReceipt={paymentReceipt} checkoutReceiptError={checkoutReceiptError}/>}
+   {trackingVisible&&<CustomerOrderStatus orders={displayedTrackingOrders} loading={!customerOrdersHydrated} onClose={closeTracking} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onWhatsAppSent={markOrderWhatsAppSent} onDismissOrder={dismissTrackedOrder} onPaymentReceiptUploaded={markPaymentReceiptUploaded} pendingReceiptOrderId={receiptUploadFailedOrderId} pendingReceipt={paymentReceipt} checkoutReceiptError={checkoutReceiptError}/>}
    </div>}
  </div>
  <section className="panel guest-recovery-panel"><details><summary>Already placed a guest order? Recover your tracking</summary><p className="muted">Use the email and phone number from checkout. If an order matches, QuickCart emails a one-time link that restores tracking on this browser.</p><form className="stack" onSubmit={requestGuestRecovery}><Field label="Email used at checkout" type="email" value={guestRecoveryEmail} onChange={event=>setGuestRecoveryEmail(event.target.value)} autoComplete="email" required/><PhoneField label="Phone used at checkout" value={guestRecoveryPhone} onChange={setGuestRecoveryPhone} required/><button type="submit" className="primary-button" disabled={guestRecoveryBusy}>{guestRecoveryBusy?"Sending recovery link…":"Email me a recovery link"}</button></form>{guestRecoveryMessage&&<div className="form-note" role="status">{guestRecoveryMessage}</div>}</details></section>
