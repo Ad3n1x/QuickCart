@@ -12,9 +12,10 @@ test("landing navigation expands accessibly without narrow-screen overflow", asy
 
   await menu.click();
   const closeMenu = page.getByRole("button", { name: "Close navigation menu" });
+  const primaryNavigation = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(closeMenu).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("link", { name: "Features", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Marketplace", exact: true })).toBeVisible();
+  await expect(primaryNavigation.getByRole("link", { name: "Features", exact: true })).toBeVisible();
+  await expect(primaryNavigation.getByRole("link", { name: "Marketplace", exact: true })).toBeVisible();
 
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
