@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from "react";
 import { createPortal } from "react-dom";
 import "../../styles/storefront-polish.css";
 import "../../styles/storefront-effects.css";
-import { BarChart3,Check,ChevronDown,ChevronLeft,Copy,Crown,Download,Edit3,ExternalLink,Eye,EyeOff,FileText,LogIn,LogOut,Menu,MessageCircle,Package,Plus,Save,Search,Settings,Share2,ShoppingBag,Store,Tag,Trash2,TrendingUp,Truck,Upload,UserRound,Users,X,Image as ImageIcon } from "lucide-react";
+import { BarChart3,Check,ChevronDown,ChevronLeft,Copy,Crown,Download,Edit3,ExternalLink,Eye,EyeOff,FileText,LogIn,LogOut,LoaderCircle,Menu,MessageCircle,Package,PackageCheck,Plus,RefreshCw,Save,Search,Settings,Share2,ShieldCheck,ShoppingBag,Store,Tag,Trash2,TrendingUp,Truck,Upload,UserRound,Users,X,Image as ImageIcon } from "lucide-react";
 import { api } from "../../lib/api.js";
 import { body } from "../../lib/json.js";
 import { fmt } from "../../lib/format.js";
@@ -74,20 +74,27 @@ function CustomerReceiptCard({order}){
  const print=()=>printReceiptDocument(order,{storeName:order?.storeName,tagline:"Customer receipt"});
  if(!order)return null;
  return <details open className="customer-receipt-card"><summary><FileText size={15}/> Receipt <span>#{String(order.id).slice(0,10)}</span></summary><div className="customer-receipt-paper"><div className="receipt-brand"><Logo size={30}/><div><strong>{order.storeName||"QuickCart Store"}</strong><small>Customer receipt</small></div></div><div className="receipt-meta"><span>Order #{String(order.id).slice(0,12)}</span><span>{order.createdAt?new Date(order.createdAt).toLocaleString():"—"}</span></div>{order.items?.map((x,i)=><div className="receipt-line" key={i}><span>{x.quantity||1}× {x.name}</span><strong>{fmt(Number(x.price||0)*Number(x.quantity||1))}</strong></div>)}<div className="receipt-total"><span>Total</span><strong>{fmt(orderDisplayTotal(order))}</strong></div>{order.receiptData&&(order.receiptData.merchant||order.receiptData.total||order.receiptData.receiptNo)&&<div className="receipt-foot">Payment receipt: {order.receiptData.merchant||"Uploaded"}{order.receiptData.total?" · "+order.receiptData.total:""}{order.receiptData.receiptNo?" · Ref "+order.receiptData.receiptNo:""}</div>}<div className="receipt-actions"><button className="primary-button" type="button" onClick={print}><Download size={15}/> Save PDF / Print</button><button className="ghost-button" type="button" onClick={()=>saveReceiptImage(order)}><ImageIcon size={15}/> Save image</button></div></div></details>}
-function CustomerOrderStatus({orders,onRefresh,onWhatsAppSent,onModifyOrder,onDismissOrder,onPaymentReceiptUploaded,pendingReceiptOrderId,pendingReceipt,checkoutReceiptError=""}){
+function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onWhatsAppSent,onModifyOrder,onDismissOrder,onPaymentReceiptUploaded,pendingReceiptOrderId,pendingReceipt,checkoutReceiptError=""}){
  const[busy,setBusy]=useState(""),[busyAction,setBusyAction]=useState(""),[msg,setMsg]=useState(""),[refreshing,setRefreshing]=useState(false),[lastChecked,setLastChecked]=useState(null),[receiptUploading,setReceiptUploading]=useState(""),[receiptStage,setReceiptStage]=useState(""),[receiptError,setReceiptError]=useState("");
  useEffect(()=>{if(!msg)return;const timer=window.setTimeout(()=>setMsg(""),120000);return()=>window.clearTimeout(timer)},[msg]);
  const confirm=async order=>{setBusy(order.id);setBusyAction("confirm");setMsg("");try{const token=localStorage.getItem("qc_order_token:"+order.id);if(!token)throw new Error("This device no longer has the secure order token. Please use the same browser used to place the order.");const d=await api("/api/orders/"+order.id+"/customer-confirm",{method:"POST",body:body({confirmationToken:token})});setMsg(d.status==="picked_up"?"Pickup confirmed successfully.":"Delivery confirmed successfully.");setLastChecked(new Date());onRefresh?.()}catch(e){setMsg(e.message||"Could not confirm the order.")}finally{setBusy("");setBusyAction("")}};
   const markWhatsAppSent=async order=>{if(busy===order.id)return;setBusy(order.id);setBusyAction("sent");setMsg("");try{const token=localStorage.getItem("qc_order_token:"+order.id);if(!token)throw new Error("The secure order token is missing. Open the order on the device and browser used to place it.");const d=await api("/api/orders/"+encodeURIComponent(order.id)+"/customer-whatsapp-sent",{method:"POST",body:body({confirmationToken:token})});if(d.whatsappSent!==true)throw new Error("The server did not save the WhatsApp confirmation. Please try again.");onWhatsAppSent?.(order.id,d);setMsg("WhatsApp confirmation saved. Your order tracking is updated.");setLastChecked(new Date());}catch(e){setMsg(e.message||"Could not save the WhatsApp confirmation. Please try again.");}finally{setBusy("");setBusyAction("")}};
  const modify=async(order,change)=>{if(busy===order.id)return;setBusy(order.id);setBusyAction("update");setMsg("");try{const result=await onModifyOrder?.(order,change);if(!result?.order?.id)throw new Error("The server did not confirm this order update. Refresh tracking and try again.");setMsg(result.cancelled?"Order cancelled. Stock has been restored and tracking has been removed.":"Order updated. Product stock and tracking have been updated.");setLastChecked(new Date());}catch(e){setMsg(e.message||"Could not update this order. Please try again.");}finally{setBusy("");setBusyAction("")}};
  const uploadPaymentReceipt=async(order,file)=>{if(receiptUploading===order.id||!file)return;const alreadyPrepared=Boolean(file.imageDataUrl&&file.fileName);setReceiptUploading(order.id);setReceiptStage(alreadyPrepared?"uploading":"checking");setMsg("");setReceiptError("");try{const token=localStorage.getItem("qc_order_token:"+order.id),customerToken=localStorage.getItem("quickcart_customer_token");const preparedReceipt=alreadyPrepared?file:await preparePaymentReceiptFile(file,{onProgress:()=>setReceiptStage("checking")});setReceiptStage("uploading");const result=await submitOrderPaymentReceipt(order.id,preparedReceipt,{confirmationToken:token||"",customerToken:customerToken||""});onPaymentReceiptUploaded?.(order.id,result);setMsg("Payment receipt submitted. The seller must review and verify it before the order can proceed.");setLastChecked(new Date());}catch(error){setReceiptError(error.message||"Could not upload the payment receipt.")}finally{setReceiptUploading("");setReceiptStage("")}};
- const refresh=async()=>{if(!onRefresh)return;setRefreshing(true);setMsg("");try{await onRefresh();setLastChecked(new Date());setMsg("Order status updated.")}catch{setMsg("Could not update the order status. Check your connection and try again.")}finally{setRefreshing(false)}};
- const activeTrackingOrders=orders.filter(o=>o.status!=="cancelled"&&!(o.fulfillment==="pickup"&&o.status==="picked_up"));
- if(!activeTrackingOrders.length)return null;
- return <section id="customer-order-tracking" className="panel customer-order-status customer-tracking-auto">
-  <div className="panel-head customer-order-status-head"><div><div className="customer-status-title-row"><span className="eyebrow">ORDER TRACKING</span><span className="customer-live-indicator"><i/>LIVE</span></div><h2>My Orders & Updates</h2><p className="muted">Your order history, cancellation status and delivery updates stay together here. This page refreshes automatically.</p></div><div className="customer-status-head-actions"><span className="customer-last-checked">{lastChecked?"Updated "+lastChecked.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"Auto-updating"}</span><button className="ghost-button customer-status-refresh" type="button" onClick={refresh} disabled={refreshing}>{refreshing?"Checking…":"Refresh"} <span aria-hidden="true">↻</span></button></div></div>
-  {orders.some(o=>o?.guestCheckout)&&<div className="form-note guest-tracking-notice">You’re tracking as a guest. Your recovery email can restore order tracking on another device using a single-use link. Keep access to that inbox; this browser also stores a local copy.</div>}
-  <div className="customer-order-list">
+ const refresh=async()=>{if(!onRefresh||loading||refreshing)return;setRefreshing(true);setMsg("");try{await onRefresh();setLastChecked(new Date());setMsg("Order status updated.")}catch{setMsg("Could not update the order status. Check your connection and try again.")}finally{setRefreshing(false)}};
+ const activeTrackingOrders=orders.filter(order=>order.status!=="cancelled"&&!(order.fulfillment==="pickup"&&order.status==="picked_up"));
+ const inProgressCount=activeTrackingOrders.filter(order=>!["delivered","picked_up","cancelled"].includes(String(order.status||""))).length;
+ const reviewCount=activeTrackingOrders.filter(order=>Boolean(order.paymentReceipt?.uploadedAt)&&order.paymentStatus!=="paid").length;
+ return <Modal title="My orders & updates" eyebrow="ORDER MONITORING" subtitle="Seller progress, payment review and delivery updates in one live view." icon={PackageCheck} closeLabel="Close order monitoring" onClose={onClose} wide className="customer-tracking-modal">
+  <section id="customer-order-tracking" className="customer-order-status customer-order-status-popup">
+   <div className="customer-tracking-summary" role="group" aria-label="Order summary">
+    <div className="customer-tracking-summary-card is-activity"><span className="customer-tracking-summary-symbol"><Package size={17}/></span><small>IN PROGRESS</small><strong>{inProgressCount}</strong><span>{inProgressCount===1?"order moving forward":"orders moving forward"}</span></div>
+    <div className="customer-tracking-summary-card is-payment"><span className="customer-tracking-summary-symbol"><ShieldCheck size={17}/></span><small>PAYMENT REVIEW</small><strong>{reviewCount}</strong><span>{reviewCount===1?"needs seller review":"need seller review"}</span></div>
+    <div className="customer-tracking-summary-card is-live"><span className="customer-tracking-summary-symbol"><RefreshCw size={17}/></span><small>TRACKING</small><strong>Live</strong><span>Automatically refreshed</span></div>
+   </div>
+   <div className="customer-order-status-toolbar"><div><span className="customer-live-indicator"><i/>LIVE UPDATES</span><span className="customer-last-checked">{lastChecked?"Last checked "+lastChecked.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"Syncing automatically"}</span></div><button className="order-monitor-refresh-button" type="button" onClick={refresh} disabled={loading||refreshing}><RefreshCw size={15} className={refreshing?"is-spinning":""}/>{refreshing?"Refreshing…":"Refresh status"}</button></div>
+   {orders.some(order=>order?.guestCheckout)&&<div className="form-note guest-tracking-notice">You’re tracking as a guest. Keep access to your recovery email; this browser also stores a local copy for this device.</div>}
+   {loading?<div className="order-monitor-loading" role="status"><LoaderCircle size={24}/><span>Loading your secure order history…</span></div>:activeTrackingOrders.length?<div className="customer-order-list">
    {activeTrackingOrders.map(o=>{
     const sent=o.whatsappSent===true,isPickup=o.fulfillment==="pickup",cancelled=o.status==="cancelled",ready=isPickup&&o.status==="ready",done=["picked_up","delivered"].includes(o.status),preparing=isPickup&&["new","confirmed","processing"].includes(o.status),paymentReceiptRequired=o.paymentReceiptRequired===true,paymentUnverified=paymentReceiptRequired&&o.paymentStatus!=="paid",receiptUploaded=Boolean(o.paymentReceipt?.uploadedAt),cashAtHandoff=o.paymentMethod==="pay_on_delivery",paymentBlocksCompletion=paymentUnverified&&sent&&(ready||(!isPickup&&o.status==="shipped"));
     const stage=done?3:(ready?2:(sent?1:0));
@@ -111,10 +118,12 @@ function CustomerOrderStatus({orders,onRefresh,onWhatsAppSent,onModifyOrder,onDi
       </div>
     </article>
    })}
-  </div>
-  {receiptError&&<div className="form-error customer-status-message" role="alert">{receiptError}</div>}
-  {msg&&<div className="form-success customer-status-message" role="status">{msg}</div>}
- </section>
+   </div>:<div className="customer-tracking-empty"><span><PackageCheck size={22}/></span><strong>No active orders to show</strong><p>When a seller updates your order, it will appear here automatically.</p></div>}
+   <div className="customer-tracking-trust-note"><ShieldCheck size={16}/><span>Receipts are screened on this device. Only the seller can verify that funds arrived.</span></div>
+   {receiptError&&<div className="form-error customer-status-message" role="alert">{receiptError}</div>}
+   {msg&&<div className="form-success customer-status-message" role="status">{msg}</div>}
+  </section>
+ </Modal>;
 }
 function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
  const[q,setQ]=useState(""),[activeCategory,setActiveCategory]=useState("All"),[sortBy,setSortBy]=useState("featured"),[cart,setCart]=useState({}),[cartOwner,setCartOwner]=useState(""),[customerForm,setCustomerForm]=useState({name:customer?.name||"",email:customer?.email||"",phone:"",address:""}),[ful,setFul]=useState("pickup"),[pay,setPay]=useState("pay_on_delivery"),[code,setCode]=useState(""),[disc,setDisc]=useState(null),[receiptData,setReceiptData]=useState({merchant:"",date:"",total:"",tax:"",receiptNo:""}),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[orderEditBusy,setOrderEditBusy]=useState(""),[customerOrders,setCustomerOrders]=useState([]),[customerOrdersHydrated,setCustomerOrdersHydrated]=useState(false),[focusCartAfterAdd,setFocusCartAfterAdd]=useState(false),[trackingVisible,setTrackingVisible]=useState(false),[expandedProductImage,setExpandedProductImage]=useState(null),[whatsAppFallback,setWhatsAppFallback]=useState(null),[orderQuote,setOrderQuote]=useState(null),[quoteLoading,setQuoteLoading]=useState(false),[quoteError,setQuoteError]=useState(""),[quoteRefresh,setQuoteRefresh]=useState(0),[guestRecoveryEmail,setGuestRecoveryEmail]=useState(customer?.email||""),[guestRecoveryPhone,setGuestRecoveryPhone]=useState(""),[guestRecoveryBusy,setGuestRecoveryBusy]=useState(false),[guestRecoveryMessage,setGuestRecoveryMessage]=useState("");
@@ -131,9 +140,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
    setFul(prev=>prev||"pickup");
  },[data?.store?.id,data?.store?.deliveryEnabled]);
 
- // Restore the customer order hub after reload/login, not only immediately after checkout.
- useEffect(()=>{if(customerOrdersHydrated&&customerOrders.length)setTrackingVisible(true)},[customerOrdersHydrated,customerOrders.length]);
-
+ // Order tracking opens on demand, and immediately after checkout; it stays closed on later visits.
  useEffect(()=>{
    const storeId=data?.store?.id,email=emailOf(customer?.email);
    if(!storeId||!email||!customerOrdersHydrated)return;
@@ -263,6 +270,10 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
  },[data?.store?.id,customer?.email,customerOrdersHydrated,customerOrders]);
 
  const s=data?.store||null,p=Array.isArray(data?.products)?data.products:[],deliveryEnabled=s?s.deliveryEnabled!==false:false;
+ const dismissedTrackingKey="qc_dismissed_tracking:"+String(s?.id||"")+":"+emailOf(customer?.email);
+ let dismissedTrackingIds=[];
+ try{const saved=JSON.parse(localStorage.getItem(dismissedTrackingKey)||"[]");if(Array.isArray(saved))dismissedTrackingIds=saved.map(String)}catch{}
+ const trackingOrders=customerOrders.filter(order=>order&&order.id!=null&&String(order.storeId)===String(s?.id)&&order.status!=="cancelled"&&!(order.fulfillment==="pickup"&&order.status==="picked_up")&&!dismissedTrackingIds.includes(String(order.id)));
  const categoryOf=product=>String(product.category||product.categoryName||product.type||"General").trim()||"General";
  const categories=["All",...Array.from(new Set(p.map(categoryOf))).sort((a,b)=>a.localeCompare(b))];
  const visible=p.filter(x=>(activeCategory==="All"||categoryOf(x)===activeCategory)&&(!q||String(x.name||"").toLowerCase().includes(q.trim().toLowerCase()))).sort((a,b)=>sortBy==="price-low"?Number(a.price||0)-Number(b.price||0):sortBy==="price-high"?Number(b.price||0)-Number(a.price||0):sortBy==="name"?String(a.name||"").localeCompare(String(b.name||"")):0);
@@ -450,7 +461,6 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
      if(whatsappWindow&&!whatsappWindow.closed)whatsappWindow.location.replace(whatsappUrl);else window.location.assign(whatsappUrl);
      clearCheckoutRequestId(clientOrderKey);
      setCart({});setDisc(null);setCode("");setReceiptData({merchant:"",date:"",total:"",tax:"",receiptNo:""});
-     requestAnimationFrame(()=>document.getElementById("customer-order-tracking")?.scrollIntoView({behavior:"smooth",block:"start"}));
    }catch(error){
      if(whatsappWindow&&!whatsappWindow.closed)whatsappWindow.close();
      setMsg(error.message||"Could not create the order.");
@@ -507,6 +517,19 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
      return update?mergeCustomerOrderStatus(order,update):order;
    })));
  };
+ const markOrderWhatsAppSent=(id,result)=>{
+   try{localStorage.setItem("qc_whatsapp_sent:"+String(id),"1")}catch{}
+   setCustomerOrders(current=>dedupeCustomerOrders(current.map(order=>String(order.id)===String(id)?{...order,whatsappSent:result?.whatsappSent===true,whatsappSentAt:result?.whatsappSentAt||order.whatsappSentAt,updatedAt:result?.updatedAt||order.updatedAt}:order)));
+ };
+ const dismissTrackedOrder=order=>{
+   try{const ids=JSON.parse(localStorage.getItem(dismissedTrackingKey)||"[]");localStorage.setItem(dismissedTrackingKey,JSON.stringify([...new Set([...(Array.isArray(ids)?ids.map(String):[]),String(order.id)])]))}catch{}
+   setCustomerOrders(current=>current.filter(item=>String(item.id)!==String(order.id)));
+   if(trackingOrders.length<=1)setTrackingVisible(false);
+ };
+ const markPaymentReceiptUploaded=(id,result)=>{
+   setCustomerOrders(current=>dedupeCustomerOrders(current.map(order=>String(order.id)===String(id)?{...order,paymentReceiptRequired:true,paymentReceipt:result.paymentReceipt||null,paymentStatus:result.paymentStatus||order.paymentStatus,checkoutReceiptError:""}:order)));
+   if(String(receiptUploadFailedOrderId)===String(id)){setReceiptUploadFailedOrderId("");setCheckoutReceiptError("");setPaymentReceipt(null)}
+ };
  return <>
  <main className="public-store-page">
   <div className="public-store-announcement">Welcome to {s.storeName} <span>·</span> Shop directly from this store</div>
@@ -520,7 +543,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
       <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search products…" aria-label="Search products"/>
       {q&&<button type="button" onClick={()=>setQ("")} aria-label="Clear search">×</button>}
     </div>
-    <div className="public-nav-actions">{customer?<><span className="public-customer-name"><UserRound size={14}/> {customer.name}</span><button className="public-nav-link" type="button" onClick={()=>{setTrackingVisible(true);requestAnimationFrame(()=>document.getElementById("customer-order-tracking")?.scrollIntoView({behavior:"smooth",block:"start"}))}}>My Orders {customerOrders.length>0?<b className="customer-orders-count">{customerOrders.filter(o=>!["cancelled","delivered","picked_up"].includes(o.status)).length}</b>:null}</button><button className="public-nav-link" type="button" onClick={onSignOut}>Sign out</button></>:<button className="public-nav-link public-signin-link" type="button" onClick={()=>onLogin?.("login")}>Sign in</button>}<button className="public-cart-button" type="button" disabled={!cartCount} onClick={()=>document.getElementById("public-checkout")?.scrollIntoView({behavior:"smooth",block:"start"})}><ShoppingBag size={17}/><span>Cart</span><b>{cartCount}</b></button></div>
+    <div className="public-nav-actions">{customer?<><span className="public-customer-name"><UserRound size={14}/> {customer.name}</span><button className="public-nav-link" type="button" aria-haspopup="dialog" aria-expanded={trackingVisible} onClick={()=>setTrackingVisible(true)}>My Orders {trackingOrders.length>0?<b className="customer-orders-count">{trackingOrders.filter(order=>!["delivered","picked_up","cancelled"].includes(order.status)).length}</b>:null}</button><button className="public-nav-link" type="button" onClick={onSignOut}>Sign out</button></>:<button className="public-nav-link public-signin-link" type="button" onClick={()=>onLogin?.("login")}>Sign in</button>}<button className="public-cart-button" type="button" disabled={!cartCount} onClick={()=>document.getElementById("public-checkout")?.scrollIntoView({behavior:"smooth",block:"start"})}><ShoppingBag size={17}/><span>Cart</span><b>{cartCount}</b></button></div>
   </header>
   <section className="public-store-hero">
     <div className="public-store-hero-copy">
@@ -547,7 +570,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
       <div><span className="eyebrow">THE COLLECTION</span><h2>{activeCategory==="All"?"Shop all products":activeCategory}</h2><p>{visible.length} {visible.length===1?"product":"products"} to explore{q?" · matching “"+q+"”":""}.</p></div>
       <div className="public-catalog-tools">
        <label className="public-sort-control"><span>Sort</span><select value={sortBy} onChange={e=>setSortBy(e.target.value)} aria-label="Sort products"><option value="featured">Featured</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option><option value="name">Name</option></select></label>
-       {customerOrdersHydrated&&customerOrders.some(o=>o&&o.id!=null&&o.storeId!=null&&String(o.storeId)===String(s?.id)&&o.status!=="cancelled"&&!(o.fulfillment==="pickup"&&o.status==="picked_up")&&!(()=>{try{return JSON.parse(localStorage.getItem("qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email))||"[]").map(String).includes(String(o.id))}catch{return false}})())&&<button type="button" className="ghost-button customer-tracking-toggle" aria-expanded={trackingVisible} aria-controls="customer-order-tracking" onClick={()=>setTrackingVisible(v=>!v)}>{trackingVisible?"Hide order tracking":"Track my orders"} <span aria-hidden="true">{trackingVisible?"−":"+"}</span></button>}
+       {customerOrdersHydrated&&trackingOrders.length>0&&<button type="button" className="ghost-button customer-tracking-toggle" aria-haspopup="dialog" aria-expanded={trackingVisible} onClick={()=>setTrackingVisible(value=>!value)}>{trackingVisible?"Close order tracking":"Track my orders"} <span aria-hidden="true">{trackingVisible?"−":"+"}</span></button>}
       </div>
     </div>
     {visible.length?<div className="public-product-grid">{visible.map(x=>{
@@ -571,7 +594,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
       </article>
     })}</div>:<Empty title="No products found" text={q?"Nothing matched “"+q+"”. Try a different search.":"This store has no products available yet."}/>}
    </section>
-   {(hasCheckoutItems||(customerOrdersHydrated&&customerOrders.some(o=>o&&o.id!=null&&o.storeId!=null&&String(o.storeId)===String(s?.id))))&&<div className="public-cart-tracking-stack">
+   {(hasCheckoutItems||trackingVisible)&&<div className="public-cart-tracking-stack">
    {hasCheckoutItems&&(<section id="public-checkout" className="panel public-checkout">
     <div className="checkout-heading"><span className="eyebrow">ORDER SUMMARY</span><h2>{customer?"Complete your order":"Checkout as guest"}</h2><p className="muted">{customer?"One checkout, then continue to WhatsApp.":"No account required. Enter your details and send your order directly to the seller."}</p></div>
     {!customer&&<div className="form-note">Guest checkout is available. Refreshing this page will not remove your order tracking. Your tracking is saved only in this browser on this device; clearing site data, using private browsing, or switching devices/browsers may make it unavailable. Sign in to keep orders linked to your customer account.</div>}
@@ -594,7 +617,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
     </>
    </section>)}
    {whatsAppFallback&&<section className="panel public-checkout" aria-live="polite"><div className="checkout-heading"><span className="eyebrow">WHATSAPP CHECKOUT</span><h2>Having trouble opening WhatsApp?</h2><p className="muted">Your order is already saved. You can still send it manually using the shared QuickCart number and the ready-made message below.</p></div><div className="form-note"><strong>QuickCart WhatsApp number</strong><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:8}}><code>{whatsAppFallback.phone}</code><button className="ghost-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.phone);setMsg("Store WhatsApp number copied.")}catch{setMsg("Copy is unavailable in this browser. Select the number and copy it manually.")}}}><Copy size={15}/> Copy number</button></div></div><div className="form-note"><strong>Order message</strong><textarea readOnly rows={9} value={whatsAppFallback.text} style={{width:"100%",marginTop:8}}/><button className="primary-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.text);setMsg("Order message copied. Paste it into the store WhatsApp chat.")}catch{setMsg("Copy is unavailable in this browser. Select the message and copy it manually.")}}}><Copy size={15}/> Copy order message</button></div><div className="checkout-actions"><a className="primary-button" href={whatsAppFallback.url} target="_blank" rel="noreferrer">Open WhatsApp again <MessageCircle size={16}/></a><p className="muted">If the app does not open: open WhatsApp yourself, start a chat with the QuickCart number above, paste the copied message, and send it. Copying does not mark the order as sent.</p></div></section>}
-   {trackingVisible&&customerOrdersHydrated&&customerOrders.some(o=>o&&o.id!=null&&o.storeId!=null&&String(o.storeId)===String(s?.id)&&(()=>{try{return !JSON.parse(localStorage.getItem("qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email))||"[]").map(String).includes(String(o.id))}catch{return true}})())&&<CustomerOrderStatus orders={customerOrders.filter(o=>o&&o.id!=null&&o.storeId!=null&&String(o.storeId)===String(s?.id)&&(()=>{try{return !JSON.parse(localStorage.getItem("qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email))||"[]").map(String).includes(String(o.id))}catch{return true}})())} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onWhatsAppSent={(id,result)=>{try{localStorage.setItem("qc_whatsapp_sent:"+String(id),"1")}catch{}setCustomerOrders(xs=>dedupeCustomerOrders(xs.map(o=>String(o.id)===String(id)?{...o,whatsappSent:result?.whatsappSent===true,whatsappSentAt:result?.whatsappSentAt||o.whatsappSentAt,updatedAt:result?.updatedAt||o.updatedAt}:o)))}} onDismissOrder={o=>{const key="qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email);try{const ids=JSON.parse(localStorage.getItem(key)||"[]");localStorage.setItem(key,JSON.stringify([...new Set([...ids.map(String),String(o.id)])]))}catch{}setCustomerOrders(xs=>xs.filter(x=>String(x.id)!==String(o.id)))}} onPaymentReceiptUploaded={(id,result)=>{setCustomerOrders(xs=>dedupeCustomerOrders(xs.map(order=>String(order.id)===String(id)?{...order,paymentReceiptRequired:true,paymentReceipt:result.paymentReceipt||null,paymentStatus:result.paymentStatus||order.paymentStatus,checkoutReceiptError:""}:order)));if(String(receiptUploadFailedOrderId)===String(id)){setReceiptUploadFailedOrderId("");setCheckoutReceiptError("");setPaymentReceipt(null)}}} pendingReceiptOrderId={receiptUploadFailedOrderId} pendingReceipt={paymentReceipt} checkoutReceiptError={checkoutReceiptError} />}
+   {trackingVisible&&<CustomerOrderStatus orders={trackingOrders} loading={!customerOrdersHydrated} onClose={()=>setTrackingVisible(false)} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onWhatsAppSent={markOrderWhatsAppSent} onDismissOrder={dismissTrackedOrder} onPaymentReceiptUploaded={markPaymentReceiptUploaded} pendingReceiptOrderId={receiptUploadFailedOrderId} pendingReceipt={paymentReceipt} checkoutReceiptError={checkoutReceiptError}/>}
    </div>}
  </div>
  <section className="panel guest-recovery-panel"><details><summary>Already placed a guest order? Recover your tracking</summary><p className="muted">Use the email and phone number from checkout. If an order matches, QuickCart emails a one-time link that restores tracking on this browser.</p><form className="stack" onSubmit={requestGuestRecovery}><Field label="Email used at checkout" type="email" value={guestRecoveryEmail} onChange={event=>setGuestRecoveryEmail(event.target.value)} autoComplete="email" required/><PhoneField label="Phone used at checkout" value={guestRecoveryPhone} onChange={setGuestRecoveryPhone} required/><button type="submit" className="primary-button" disabled={guestRecoveryBusy}>{guestRecoveryBusy?"Sending recovery link…":"Email me a recovery link"}</button></form>{guestRecoveryMessage&&<div className="form-note" role="status">{guestRecoveryMessage}</div>}</details></section>

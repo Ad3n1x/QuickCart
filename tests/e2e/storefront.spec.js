@@ -65,6 +65,38 @@ test("storefront renders products and makes sold-out inventory clear", async ({ 
   await expect(page.getByText("Sold out").first()).toBeVisible();
 });
 
+test("storefront order tracking opens in an accessible popup and Escape restores focus", async ({ page }) => {
+  const order = {
+    id: "qa-store-order-001", guestCheckout: true, storeName: "QuickCart QA Store", storeId: "qa-store-001",
+    fulfillment: "pickup", total: 2500, currency: "NGN", status: "processing", paymentMethod: "seller_direct",
+    paymentStatus: "pending", paymentReceiptRequired: true, paymentReceipt: null,
+    createdAt: "2026-12-18T00:00:00.000Z", items: [{ id: "qa-shirt", name: "Classic Test Shirt", price: 2500, quantity: 1 }]
+  };
+  await page.addInitScript(savedOrder => {
+    localStorage.setItem("qc_order_token:" + savedOrder.id, "c".repeat(64));
+    localStorage.setItem("qc_guest_orders:" + savedOrder.storeId, JSON.stringify([savedOrder]));
+  }, order);
+  await openStore(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const trigger = page.getByRole("button", { name: "Track my orders" });
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "My orders & updates" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  await expect(dialog.getByText("#qa-store", { exact: true })).toBeVisible();
+  await expect(dialog.locator(".customer-order-message")).toContainText("WhatsApp checkout pending");
+  await expect(dialog.locator(".customer-payment-proof")).toContainText("Payment receipt required");
+  const closeButton = dialog.getByRole("button", { name: "Close order monitoring" });
+  await expect(closeButton).toBeFocused();
+  await dialog.getByRole("button", { name: "Save image" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(closeButton).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
 test("storefront View image opens the product gallery and its close button works", async ({ page }) => {
   await openStore(page);
   await page.getByRole("button", { name: "View product photos of Classic Test Shirt" }).click();
@@ -214,13 +246,34 @@ test("Marketplace monitors a guest order and lets the buyer upload its receipt f
     }) });
   });
   await openMarketplace(page);
-  const orderCard = page.locator(".market-order-monitor-card").filter({ hasText: "Marketplace QA Seller One" });
-  await expect(page.getByRole("heading", { name: "My orders & tracking" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const trigger = page.getByRole("button", { name: /My orders/ });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "My orders & tracking" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  const orderCard = dialog.locator(".market-order-monitor-card").filter({ hasText: "Marketplace QA Seller One" });
   await expect(orderCard.getByText("Processing")).toBeVisible();
   const receiptInput = orderCard.locator(".payment-receipt-upload input[type=file]");
   await receiptInput.setInputFiles({ name: "transfer-proof.png", mimeType: "image/png", buffer: Buffer.from("receipt-proof") });
   await expect(orderCard.getByText("Receipt received — seller review pending")).toBeVisible();
   await expect(orderCard.getByText("Payment verified", { exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
+test("Marketplace opens an empty order monitor as a focus-managed popup", async ({ page }) => {
+  await openMarketplace(page);
+  const trigger = page.getByRole("button", { name: /My orders/ });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "My orders & tracking" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "No orders to monitor yet" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 });
 
 test("guest cart is persisted per store and restored after a page reload", async ({ page }) => {

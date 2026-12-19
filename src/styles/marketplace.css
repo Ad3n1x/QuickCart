@@ -431,3 +431,10 @@
 .market-cart-receipt-picker .payment-receipt-upload{margin:4px 0 14px}
 @media(max-width:760px){.market-order-monitor-details{grid-template-columns:repeat(2,minmax(0,1fr))}.market-order-monitor-refresh{align-items:flex-start;flex-direction:column}.market-order-monitor-actions{align-items:flex-start;flex-direction:column}}
 @media(max-width:420px){.market-orders-button{gap:5px;padding:8px}.market-orders-button span{display:none}.market-order-monitor-top{flex-direction:column;align-items:flex-start}.market-order-monitor-details{gap:8px;padding:10px}.market-order-monitor-card{padding:13px}}
+
+.order-monitor-modal.marketplace-order-monitor-modal .market-order-monitor-list{margin-top:14px}
+.order-monitor-modal.marketplace-order-monitor-modal .market-order-monitor-card{border-color:#e5ece4;border-radius:16px;background:linear-gradient(180deg,#fff,#fbfcfa);box-shadow:0 8px 22px rgba(23,48,31,.045)}
+.order-monitor-modal.marketplace-order-monitor-modal .market-order-status-pill{min-height:30px}
+.order-monitor-modal.marketplace-order-monitor-modal .market-order-monitor-details{margin:14px 0;background:#f6f9f5}
+.order-monitor-modal.marketplace-order-monitor-modal .market-order-monitor-proof{border-color:#e8eee7}
+.order-monitor-modal.marketplace-order-monitor-modal .market-order-monitor-actions{margin-top:13px}
