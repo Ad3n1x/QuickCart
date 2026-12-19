@@ -438,3 +438,12 @@
 .order-monitor-modal.marketplace-order-monitor-modal .market-order-monitor-details{margin:14px 0;background:#f6f9f5}
 .order-monitor-modal.marketplace-order-monitor-modal .market-order-monitor-proof{border-color:#e8eee7}
 .order-monitor-modal.marketplace-order-monitor-modal .market-order-monitor-actions{margin-top:13px}
+
+/* Saved products, explicit filter labels, and demo-only sign-in feedback. */
+.market-saved-toggle{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:9px 13px;border:1px solid #dfe6df;border-radius:12px;background:#fff;color:#526157;font-size:12px;font-weight:750;white-space:nowrap;cursor:pointer}
+.market-saved-toggle.active{background:#f8edf0;border-color:#e2b8c2;color:#9a344c}
+.market-saved-toggle b{min-width:19px;padding:2px 6px;border-radius:20px;background:#f3f5f2;color:#435347;text-align:center;font-size:10px}
+.market-sort>span{font-weight:700;white-space:nowrap}
+.market-empty .ghost-button{margin-top:12px}
+.market-demo-notice{position:relative;z-index:2;padding:9px 18px;background:#edf5ed;color:#285537;text-align:center;font-size:12px;font-weight:700}
+@media(max-width:760px){.market-saved-toggle{align-self:flex-start}}

@@ -52,4 +52,19 @@ test("marketplace catalogue remains within a 320px viewport", async ({ page }) =
     content: document.documentElement.scrollWidth
   }));
   expect(dimensions.content).toBeLessThanOrEqual(dimensions.viewport + 1);
+
+  await page.getByRole("button", { name: "Add to cart" }).click();
+  await page.getByRole("button", { name: /Open shopping cart/ }).click();
+  const cart = page.getByRole("dialog", { name: /Shopping cart/ });
+  await expect(cart).toBeVisible();
+  const cartDimensions = await cart.evaluate(element => ({
+    viewport: document.documentElement.clientWidth,
+    panel: Math.ceil(element.getBoundingClientRect().width),
+    content: element.scrollWidth,
+    client: element.clientWidth
+  }));
+  expect(cartDimensions.panel).toBeLessThanOrEqual(cartDimensions.viewport + 1);
+  expect(cartDimensions.content).toBeLessThanOrEqual(cartDimensions.client + 1);
+  await page.keyboard.press("Escape");
+  await expect(cart).toHaveCount(0);
 });
