@@ -46,6 +46,10 @@ test("marketplace catalogue remains within a 320px viewport", async ({ page }) =
   }));
   await page.goto("/marketplace");
 
+  await expect(page.getByRole("button", { name: "Back to QuickCart homepage" })).toHaveCount(0);
+  const marketplaceBrand = page.locator(".market-nav .market-brand");
+  await expect(marketplaceBrand).toBeVisible();
+  expect((await marketplaceBrand.getAttribute("href"))?.endsWith("/")).toBe(true);
   await expect(page.getByRole("heading", { name: "Responsive test item" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add to cart" })).toBeVisible();
   const dimensions = await page.evaluate(() => ({
