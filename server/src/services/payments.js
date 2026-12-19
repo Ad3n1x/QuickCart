@@ -20,9 +20,11 @@ export function createPaymentServices({secretKey,businessId,baseUrl="https://api
  }
 
  // Never trust callback status fields: fetch the transaction directly from ALATPay.
- async function verifyAlatPayTransaction(transactionId) {
+ async function verifyAlatPayTransaction(transactionId, expectedBusinessId=alatPayBusinessId) {
   if (!alatPaySecretKey || !alatPayBusinessId) throw new Error('ALATPay credentials are not configured.');
   if (!transactionId) throw new Error('ALATPay transaction ID is required.');
+  const expected=String(expectedBusinessId||'').trim();
+  if (!expected || expected!==String(alatPayBusinessId).trim()) throw new Error('ALATPay expected business identity is missing or misconfigured.');
   const response = await fetch(`${alatPayBaseUrl}/api/v1/bankTransfer/transactions/${encodeURIComponent(transactionId)}`, {
    method: 'GET',
    headers: { 'Content-Type': 'application/json', 'Ocp-Apim-Subscription-Key': alatPaySecretKey },
@@ -33,7 +35,8 @@ export function createPaymentServices({secretKey,businessId,baseUrl="https://api
   const transaction = payload.data;
   const returnedTransactionId = String(transaction.transactionId || transaction.id || transaction.nipTransaction?.transactionId || '').trim();
   if (returnedTransactionId !== transactionId) throw new Error('ALATPay returned a different transaction ID.');
-  if (String(transaction.businessId || transaction.virtualAccount?.businessId || '') !== String(alatPayBusinessId)) throw new Error('ALATPay transaction belongs to a different business.');
+  const returnedBusinessId=String(transaction.businessId || transaction.virtualAccount?.businessId || '').trim();
+  if (!returnedBusinessId || returnedBusinessId !== expected) throw new Error('ALATPay transaction belongs to a different business.');
   return transaction;
  }
  return { makePaymentReference, uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction };

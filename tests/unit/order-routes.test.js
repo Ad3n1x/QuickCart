@@ -1,55 +1,52 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { registerOrderRoutes } from "../../server/src/routes/orders.js";
+import { createMemoryDatabase } from "../helpers/memory-mongo.js";
 
-function createHarness({stock=5,sellerWhatsApp=false,sendWhatsAppTemplate}={}) {
- const state={
+function createHarness({stock=5,sellerWhatsApp=false,sendWhatsAppTemplate,sendGuestOrderRecoveryEmail}={}) {
+ const {state,collection}=createMemoryDatabase({
   products:[{id:"p-1",storeId:"store-1",name:"Classic Tee",price:2500,stock,active:true}],
-  stores:[{id:"store-1",deliveryEnabled:true,deliveryFee:300,vendorPhone:sellerWhatsApp?"2347033455023":"",whatsappOrderNotificationsEnabled:sellerWhatsApp,storeName:"Test Store"}],discounts:[],orders:[],customers:[],events:[]
- };
- const products={
-  find(filter){return {toArray:async()=>state.products.filter(p=>p.storeId===filter.storeId&&p.active===true)}},
-  async updateOne(filter,update){
-   const p=state.products.find(x=>x.id===filter.id&&x.storeId===filter.storeId&&x.active===true&&
-    (filter.stock?.$gte===undefined||x.stock>=filter.stock.$gte));
-   if(!p)return {modifiedCount:0};
-   p.stock+=Number(update.$inc?.stock||0);
-   return {modifiedCount:1};
-  }
- };
- const orders={
-  async insertOne(order){state.orders.push(structuredClone(order));return {insertedId:order.id}},
-  async findOne(filter){return state.orders.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v))||null},
-  async updateOne(filter,update){const row=state.orders.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v));if(!row)return {modifiedCount:0};Object.assign(row,update.$set||{});return {modifiedCount:1}}
- };
- const customers={async updateOne(filter,update){state.customers.push({filter,update});return {matchedCount:1,modifiedCount:1}}};
- const stores={async findOne(filter){return state.stores.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v))||null}};
- const events={async findOne(filter){return state.events.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v))||null},async insertOne(event){if(state.events.some(x=>x.eventKey===event.eventKey))throw Object.assign(new Error("duplicate"),{code:11000});state.events.push(structuredClone(event));return {insertedId:event.eventKey}},async updateOne(filter,update){const row=state.events.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v));if(!row)return {matchedCount:0,modifiedCount:0};Object.assign(row,update.$set||{});return {matchedCount:1,modifiedCount:1}}};
- const discounts={async findOne(filter){return state.discounts.find(x=>Object.entries(filter).every(([k,v])=>x[k]===v))||null}};
- const database={collection(name){return ({products,orders,customers,stores,discounts,whatsapp_webhook_events:events})[name]}};
+  stores:[{id:"store-1",deliveryEnabled:true,deliveryFee:300,vendorPhone:sellerWhatsApp?"2347033455023":"",whatsappOrderNotificationsEnabled:sellerWhatsApp,storeName:"Test Store",slug:"test-store"}],
+  discounts:[],orders:[],customers:[],customer_users:[],checkout_attempts:[],inventory_reservations:[],inventory_adjustments:[],notification_outbox:[],order_recovery_tokens:[],whatsapp_webhook_events:[]
+ });
+ state.events=state.whatsapp_webhook_events;
+ const database={collection};
  const app=express();app.use(express.json());
  registerOrderRoutes(app,{
   db:async()=>database,
   auth:(req,_res,next)=>{req.user={sub:"seller-1"};next()},
   customerAuth:(_req,_res,next)=>next(),
   customerTokenFor:()=>"",now:()=>new Date().toISOString(),
-  randomUUID,randomBytes:()=>Buffer.from("test-confirmation-token"),
+  randomUUID,randomBytes,
   hashToken:value=>"hash:"+value,getUserStore:async()=>({id:"store-1",deliveryEnabled:true,deliveryFee:300}),
   jwt:{verify:()=>({role:"customer",sub:"customer-1",email:"customer@example.com"})},
-  jwtSecret:"test-secret",emailPattern:/^[^@\s]+@[^@\s]+\.[^@\s]+$/,sendWhatsAppTemplate
+  jwtSecret:"test-secret",emailPattern:/^[^@\s]+@[^@\s]+\.[^@\s]+$/,
+  sendWhatsAppTemplate,sendGuestOrderRecoveryEmail,sendOrderUpdateEmail:async()=>{}
  });
  const server=app.listen(0);
  const url=new Promise(resolve=>server.once("listening",()=>resolve("http://127.0.0.1:"+server.address().port)));
  return {state,server,url};
 }
 
+let checkoutSequence=0;
+function testClientOrderId(){return `00000000-0000-4000-8000-${String(++checkoutSequence).padStart(12,"0")}`}
+async function postCheckout(h,request,{authorization=""}={}) {
+ const payload={...request,clientOrderId:request.clientOrderId||testClientOrderId()};
+ if(!authorization&&!payload.customerEmail)payload.customerEmail="guest@example.com";
+ const headers={"content-type":"application/json",...(authorization?{authorization}:{})};
+ const quoteResponse=await fetch((await h.url)+"/api/orders/quote",{method:"POST",headers,body:JSON.stringify(payload)});
+ const quote=await quoteResponse.json();
+ assert.equal(quoteResponse.status,200,"checkout fixture must first obtain a current server quote: "+JSON.stringify(quote));
+ return fetch((await h.url)+"/api/orders",{method:"POST",headers,body:JSON.stringify({...payload,quoteVersion:quote.quoteVersion})});
+}
+
 test("manual catalogue order reserves stock and records the catalogue product",async()=>{
  const h=createHarness({stock:5});
  try{
   const response=await fetch((await h.url)+"/api/orders/manual",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
-   customerName:"Ada",customerPhone:"08012345678",items:[{name:"Classic Tee",price:2500,quantity:2}]
+   clientOrderId:randomUUID(),customerName:"Ada",customerPhone:"08012345678",items:[{name:"Classic Tee",price:2500,quantity:2}]
   })});
   const data=await response.json();
   assert.equal(response.status,201);
@@ -64,7 +61,7 @@ test("manual order refuses insufficient catalogue stock without creating an orde
  const h=createHarness({stock:1});
  try{
   const response=await fetch((await h.url)+"/api/orders/manual",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
-   customerName:"Ada",customerPhone:"08012345678",items:[{name:"Classic Tee",price:2500,quantity:2}]
+   clientOrderId:randomUUID(),customerName:"Ada",customerPhone:"08012345678",items:[{name:"Classic Tee",price:2500,quantity:2}]
   })});
   assert.equal(response.status,409);
   assert.equal(h.state.products[0].stock,1);
@@ -76,7 +73,7 @@ test("custom one-off manual lines do not mutate catalogue inventory",async()=>{
  const h=createHarness({stock:5});
  try{
   const response=await fetch((await h.url)+"/api/orders/manual",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
-   customerName:"Ada",customerPhone:"08012345678",items:[{name:"Custom service",price:900,quantity:3}]
+   clientOrderId:randomUUID(),customerName:"Ada",customerPhone:"08012345678",items:[{name:"Custom service",price:900,quantity:3}]
   })});
   const data=await response.json();
   assert.equal(response.status,201);
@@ -89,9 +86,9 @@ test("custom one-off manual lines do not mutate catalogue inventory",async()=>{
 test("guest checkout creates an order without a customer account and reserves catalogue stock",async()=>{
  const h=createHarness({stock:5});
  try{
-  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+  const response=await postCheckout(h,{
    storeId:"store-1",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",paymentMethod:"pay_on_delivery",items:[{id:"p-1",quantity:2}]
-  })});
+  });
   const data=await response.json();
   assert.equal(response.status,201);
   assert.equal(data.guestCheckout,true);
@@ -99,23 +96,86 @@ test("guest checkout creates an order without a customer account and reserves ca
   assert.equal(h.state.products[0].stock,3);
   assert.equal(h.state.orders.length,1);
   assert.equal(h.state.orders[0].guestCheckout,true);
-  assert.equal(h.state.orders[0].customerEmail,"");
+  assert.equal(h.state.orders[0].customerEmail,"guest@example.com");
  }finally{h.server.close()}
 });
 
 
+test("guest recovery emails a one-time link that restores order tracking and cannot be claimed twice",async()=>{
+ const sent=[];
+ const h=createHarness({sendGuestOrderRecoveryEmail:async(email,name,token)=>sent.push({email,name,token})});
+ try{
+  const checkoutResponse=await postCheckout(h,{storeId:"store-1",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]});
+  assert.equal(checkoutResponse.status,201);
+  const order=await checkoutResponse.json();
+  assert.equal(sent[0].email,"guest@example.com");
+  const requestResponse=await fetch((await h.url)+"/api/orders/guest-recovery/request",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:"guest@example.com",phone:"08012345678"})});
+  const requestData=await requestResponse.json();
+  assert.equal(requestResponse.status,202);
+  assert.match(requestData.message,/If matching guest orders were found/);
+  assert.equal(sent.length,2);
+  const token=sent.at(-1).token;
+  const claim=await fetch((await h.url)+"/api/orders/guest-recovery/claim",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token})});
+  const claimData=await claim.json();
+  assert.equal(claim.status,200);
+  assert.equal(claimData.orders.length,1);
+  assert.equal(claimData.orders[0].orderId,order.orderId);
+  assert.equal(claimData.orders[0].storeSlug,"test-store");
+  assert.match(claimData.orders[0].confirmationToken,/^[a-f0-9]{64}$/i);
+  const status=await fetch((await h.url)+"/api/orders/"+order.orderId+"/customer-status",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmationToken:claimData.orders[0].confirmationToken})});
+  assert.equal(status.status,200);
+  const replay=await fetch((await h.url)+"/api/orders/guest-recovery/claim",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token})});
+  assert.equal(replay.status,404);
+ }finally{h.server.close()}
+});
+
+test("checkout requires a UUID client id and a reviewed current quote before reserving inventory",async()=>{
+ const h=createHarness();
+ const payload={storeId:"store-1",customerEmail:"guest@example.com",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]};
+ try{
+  const missingId=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+  const missingIdData=await missingId.json();
+  assert.equal(missingId.status,400);
+  assert.equal(missingIdData.code,"INVALID_IDEMPOTENCY_KEY");
+  const missingQuote=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...payload,clientOrderId:"00000000-0000-4000-8000-000000000094"})});
+  const missingQuoteData=await missingQuote.json();
+  assert.equal(missingQuote.status,428);
+  assert.equal(missingQuoteData.code,"ORDER_QUOTE_REQUIRED");
+  assert.equal(h.state.products[0].stock,5);
+  assert.equal(h.state.orders.length,0);
+ }finally{h.server.close()}
+});
+
+test("checkout returns a refreshed server quote when catalogue pricing changed after review",async()=>{
+ const h=createHarness();
+ const payload={storeId:"store-1",customerEmail:"guest@example.com",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]};
+ try{
+  const quoteResponse=await fetch((await h.url)+"/api/orders/quote",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+  const quote=await quoteResponse.json();
+  assert.equal(quoteResponse.status,200);
+  h.state.products[0].price=3000;
+  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...payload,clientOrderId:"00000000-0000-4000-8000-000000000095",quoteVersion:quote.quoteVersion})});
+  const data=await response.json();
+  assert.equal(response.status,409);
+  assert.equal(data.code,"ORDER_QUOTE_CHANGED");
+  assert.equal(data.quote.total,3000);
+  assert.equal(h.state.products[0].stock,5);
+  assert.equal(h.state.checkout_attempts.length,0);
+ }finally{h.server.close()}
+});
+
 test("guest order replay cannot disclose an existing confirmation token",async()=>{
  const h=createHarness();
  h.state.orders.push({
-  id:"existing-order",storeId:"store-1",clientOrderId:"client-key-1",customerEmail:"guest@example.com",
+  id:"existing-order",storeId:"store-1",clientOrderId:"00000000-0000-4000-8000-000000000091",customerEmail:"guest@example.com",
   customerId:null,subtotal:2500,deliveryFee:0,discount:0,total:2500,
   customerConfirmationTokenHash:"hash:original-secret",status:"new"
  });
  try{
-  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
-   storeId:"store-1",clientOrderId:"client-key-1",customerEmail:"guest@example.com",
+  const response=await postCheckout(h,{
+   storeId:"store-1",clientOrderId:"00000000-0000-4000-8000-000000000091",customerEmail:"guest@example.com",
    customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]
-  })});
+  });
   const data=await response.json();
   assert.equal(response.status,409);
   assert.equal(data.code,"ORDER_ALREADY_EXISTS");
@@ -127,10 +187,11 @@ test("guest order replay cannot disclose an existing confirmation token",async()
 test("guest order confirmation tokens are random and not derived from client order identifiers",async()=>{
  const h=createHarness();
  try{
-  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
-   storeId:"store-1",clientOrderId:"predictable-client-key",customerName:"Ada",
+  const clientOrderId="00000000-0000-4000-8000-000000000092";
+  const response=await postCheckout(h,{
+   storeId:"store-1",clientOrderId,customerEmail:"guest@example.com",customerName:"Ada",
    customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]
-  })});
+  });
   const data=await response.json();
   assert.equal(response.status,201);
   assert.ok(data.confirmationToken);
@@ -192,9 +253,9 @@ test("marketplace checkout sends an approved WhatsApp order template to an opted
  const sent=[];
  const h=createHarness({sellerWhatsApp:true,sendWhatsAppTemplate:async payload=>{sent.push(payload);return {messageId:"wamid.seller-order",recipient:payload.to}}});
  try{
-  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
-   storeId:"store-1",clientOrderId:"seller-alert-1",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",paymentMethod:"seller_direct",items:[{id:"p-1",quantity:2}]
-  })});
+  const response=await postCheckout(h,{
+   storeId:"store-1",clientOrderId:"00000000-0000-4000-8000-000000000093",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",paymentMethod:"seller_direct",items:[{id:"p-1",quantity:2}]
+  });
   const data=await response.json();
   assert.equal(response.status,201);
   assert.equal(sent.length,1);
@@ -212,9 +273,9 @@ test("marketplace checkout never sends a seller WhatsApp alert without seller op
  let calls=0;
  const h=createHarness({sellerWhatsApp:false,sendWhatsAppTemplate:async()=>{calls++;return {messageId:"wamid.unexpected"}}});
  try{
-  const response=await fetch((await h.url)+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+  const response=await postCheckout(h,{
    storeId:"store-1",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]
-  })});
+  });
   assert.equal(response.status,201);
   assert.equal(calls,0);
   assert.equal(h.state.events.length,0);

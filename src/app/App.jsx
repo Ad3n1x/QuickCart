@@ -1,31 +1,49 @@
 
-import React,{useEffect,useState} from "react";
+import React,{lazy,Suspense,useEffect,useState} from "react";
 import { api } from "../lib/api.js";
 import { body } from "../lib/json.js";
 import { emailOf } from "../lib/identity.js";
 import { BASE,go } from "../lib/navigation.js";
-import Landing from "../features/marketing/Landing.jsx";
-import { Auth,CustomerAuth } from "../features/auth/AuthViews.jsx";
-import PasswordRecovery from "../features/auth/PasswordRecovery.jsx";
-import PublicStore from "../features/storefront/PublicStore.jsx";
-import ReceiptScanner from "../features/receipts/ReceiptScanner.jsx";
-import OrderReceiptModal from "../features/receipts/OrderReceiptModal.jsx";
-import { DashboardShell, Account, StoreSetup, ProductModal, FeaturePromo, Overview, Products, Orders, Customers, Analytics, SettingsPage, Discounts, Premium, ShareModal } from "../features/dashboard/DashboardViews.jsx";
-import BusinessOS from "../features/dashboard/BusinessOS.jsx";
-import WhatsAppInbox from "../features/dashboard/WhatsAppInbox.jsx";
-import Marketplace from "../features/marketplace/Marketplace.jsx";
-import {DemoHub,SellerDemo} from "../features/demo/DualDemo.jsx";
-import StoryExperience from "../features/demo/StoryExperience.jsx";
-import StoryFeaturePage from "../features/demo/StoryFeaturePage.jsx";
-import AdminDashboard from "../features/admin/AdminDashboard.jsx";
-import AdminAuth from "../features/admin/AdminAuth.jsx";
-import AdminPasswordRecovery from "../features/admin/AdminPasswordRecovery.jsx";
-import AdminAcceptInvitation from "../features/admin/AdminAcceptInvitation.jsx";
-import AdminPasskeySetup from "../features/admin/AdminPasskeySetup.jsx";
 import { validateRegistration } from "../lib/registration-validation.js";
-
 import { Logo,Field,Password,Loading,Empty,Notice,Modal } from "../components/common/SharedUI.jsx";
 import {BarChart3,Check,ChevronDown,ChevronLeft,Copy,Crown,Download,Edit3,ExternalLink,Eye,EyeOff,FileText,LogIn,LogOut,Menu,MessageCircle,Package,Plus,Save,Search,Settings,Share2,ShoppingBag,Store,Tag,Trash2,TrendingUp,Truck,Upload,UserRound,Users,X,Image as ImageIcon} from "lucide-react";
+
+const lazyNamed=(loader,name)=>lazy(()=>loader().then(module=>({default:module[name]})));
+const authViews=()=>import("../features/auth/AuthViews.jsx");
+const dashboardViews=()=>import("../features/dashboard/DashboardViews.jsx");
+const dualDemoViews=()=>import("../features/demo/DualDemo.jsx");
+const Landing=lazy(()=>import("../features/marketing/Landing.jsx"));
+const Auth=lazyNamed(authViews,"Auth");
+const CustomerAuth=lazyNamed(authViews,"CustomerAuth");
+const PasswordRecovery=lazy(()=>import("../features/auth/PasswordRecovery.jsx"));
+const PublicStore=lazy(()=>import("../features/storefront/PublicStore.jsx"));
+const ReceiptScanner=lazy(()=>import("../features/receipts/ReceiptScanner.jsx"));
+const OrderReceiptModal=lazy(()=>import("../features/receipts/OrderReceiptModal.jsx"));
+const DashboardShell=lazyNamed(dashboardViews,"DashboardShell");
+const StoreSetup=lazyNamed(dashboardViews,"StoreSetup");
+const ProductModal=lazyNamed(dashboardViews,"ProductModal");
+const FeaturePromo=lazyNamed(dashboardViews,"FeaturePromo");
+const Overview=lazyNamed(dashboardViews,"Overview");
+const Products=lazyNamed(dashboardViews,"Products");
+const Orders=lazyNamed(dashboardViews,"Orders");
+const Customers=lazyNamed(dashboardViews,"Customers");
+const Analytics=lazyNamed(dashboardViews,"Analytics");
+const SettingsPage=lazyNamed(dashboardViews,"SettingsPage");
+const Discounts=lazyNamed(dashboardViews,"Discounts");
+const Premium=lazyNamed(dashboardViews,"Premium");
+const ShareModal=lazyNamed(dashboardViews,"ShareModal");
+const BusinessOS=lazy(()=>import("../features/dashboard/BusinessOS.jsx"));
+const WhatsAppInbox=lazy(()=>import("../features/dashboard/WhatsAppInbox.jsx"));
+const Marketplace=lazy(()=>import("../features/marketplace/Marketplace.jsx"));
+const DemoHub=lazyNamed(dualDemoViews,"DemoHub");
+const SellerDemo=lazyNamed(dualDemoViews,"SellerDemo");
+const StoryExperience=lazy(()=>import("../features/demo/StoryExperience.jsx"));
+const StoryFeaturePage=lazy(()=>import("../features/demo/StoryFeaturePage.jsx"));
+const AdminDashboard=lazy(()=>import("../features/admin/AdminDashboard.jsx"));
+const AdminAuth=lazy(()=>import("../features/admin/AdminAuth.jsx"));
+const AdminPasswordRecovery=lazy(()=>import("../features/admin/AdminPasswordRecovery.jsx"));
+const AdminAcceptInvitation=lazy(()=>import("../features/admin/AdminAcceptInvitation.jsx"));
+const AdminPasskeySetup=lazy(()=>import("../features/admin/AdminPasskeySetup.jsx"));
 
 // Production API URL is injected at build time; the fallback supports local and GitHub Pages builds.
 const routes={overview:"dashboard",dashboard:"dashboard",products:"products",orders:"orders",whatsapp:"whatsapp",customers:"customers",business:"business",analytics:"analytics",discounts:"discounts",receipts:"receipts",settings:"settings",premium:"premium"};
@@ -57,7 +75,7 @@ function getRoute(){const path=cleanPath();if(/^\/app(?:\/|$)/.test(path)&&hasCu
 function useRoute(){const[r,setR]=useState(getRoute());useEffect(()=>{const f=()=>setR(getRoute());window.addEventListener("popstate",f);return()=>window.removeEventListener("popstate",f)},[]);return r}
 function UnsignedHomeLink({onClick}){return <button type="button" onClick={onClick} aria-label="Back to QuickCart homepage" style={{position:"fixed",top:"16px",left:"16px",zIndex:1000,display:"inline-flex",alignItems:"center",gap:"8px",padding:"10px 14px",border:"1px solid rgba(20,35,28,.14)",borderRadius:"999px",background:"rgba(255,255,255,.94)",color:"#17382c",fontSize:"13px",fontWeight:600,boxShadow:"0 4px 18px rgba(0,0,0,.08)",cursor:"pointer",backdropFilter:"blur(8px)"}}>← Homepage</button>}
 
-export default function App(){
+function AppContent(){
  const route=useRoute();
  const goHome=()=>{try{sessionStorage.removeItem("qc_landing_y")}catch{};go("/",true)};
  useEffect(()=>{try{localStorage.setItem("qc_order_reset_v1","done")}catch{}},[]);const[boot,setBoot]=useState(true),[user,setUser]=useState(null),[stores,setStores]=useState([]),[store,setStore]=useState(null),[products,setProducts]=useState([]),[orders,setOrders]=useState([]),[plan,setPlan]=useState({plan:"Free"}),[discounts,setDiscounts]=useState([]),[notice,setNotice]=useState(null),[busy,setBusy]=useState(false),[setup,setSetup]=useState(false),[productModal,setProductModal]=useState(null),[share,setShare]=useState(false),[otpOpen,setOtpOpen]=useState(false),[otp,setOtp]=useState(""),[otpEmail,setOtpEmail]=useState(""),[otpError,setOtpError]=useState(""),[otpMessage,setOtpMessage]=useState(""),[otpLoading,setOtpLoading]=useState(false),[otpCooldown,setOtpCooldown]=useState(0),[receiptOrder,setReceiptOrder]=useState(null),[auth,setAuth]=useState({name:"",email:"",phone:"",password:"",confirmPassword:""}),[authError,setAuthError]=useState(""),[authLoading,setAuthLoading]=useState(false),[payment,setPayment]=useState(null),[paymentError,setPaymentError]=useState(""),[paymentLoading,setPaymentLoading]=useState(false),[discountForm,setDiscountForm]=useState({code:"",type:"percent",value:10,expiresAt:""}),[install,setInstall]=useState(null),[customerSession,setCustomerSession]=useState(()=>{try{return JSON.parse(localStorage.getItem("quickcart_customer")||"null")}catch{return null}});
@@ -175,10 +193,10 @@ export default function App(){
  const saveProduct=async p=>{setBusy(true);try{const d=productModal?.id?await api("/api/products/"+productModal.id,{method:"PUT",body:body(p)}):await api("/api/products",{method:"POST",body:body(p)});setProducts(xs=>productModal?.id?xs.map(x=>x.id===productModal.id?d.product:x):[d.product,...xs]);setProductModal(null);setNotice({title:"Product saved",message:"Your catalog has been updated."})}catch(e){throw e}finally{setBusy(false)}};
  const delProduct=async id=>{if(!confirm("Delete this product?"))return;try{await api("/api/products/"+id,{method:"DELETE"});setProducts(xs=>xs.filter(x=>x.id!==id))}catch(e){error(e)}};
  const setOrder=async(id,status)=>{try{const d=await api("/api/orders/"+id+"/status",{method:"PUT",body:body({status})});setOrders(xs=>xs.map(x=>x.id===id?{...x,status:d.status}:x))}catch(e){error(e)}};
- const createManualOrder=async payload=>{const d=await api("/api/orders/manual",{method:"POST",body:body(payload)});setOrders(xs=>[d.order,...xs]);setNotice({title:"Manual order created",message:"The order has been added to your order queue."});return d.order;};
- const deleteOrder=async id=>{const order=orders.find(x=>x.id===id);if(!order)return;if(!window.confirm("Delete this order permanently? This cannot be undone."))return;setBusy(true);try{await api("/api/orders/"+id,{method:"DELETE"});setOrders(xs=>xs.filter(x=>x.id!==id));setReceiptOrder(x=>x?.id===id?null:x);setNotice({title:"Order deleted",message:"The order was permanently removed from your store."})}catch(e){error(e)}finally{setBusy(false)}};
+ const createManualOrder=async payload=>{const d=await api("/api/orders/manual",{method:"POST",body:body(payload)});setOrders(xs=>[d.order,...xs.filter(order=>String(order.id)!==String(d.order.id))]);setNotice({title:"Manual order created",message:"The order has been added to your order queue."});return d.order;};
+ const deleteOrder=async id=>{const order=orders.find(x=>x.id===id);if(!order)return;if(!window.confirm("Archive this completed or cancelled order? It will leave the active queue, but its order history will be retained."))return;setBusy(true);try{const result=await api("/api/orders/"+id,{method:"DELETE"});if(result.archived)setOrders(xs=>xs.filter(x=>String(x.id)!==String(id)));setReceiptOrder(x=>x?.id===id?null:x);setNotice({title:"Order archived",message:"The order was removed from the active queue. Its history is retained."})}catch(e){error(e)}finally{setBusy(false)}};
  const saveStore=async patch=>{try{const d=await api("/api/store",{method:"PUT",body:body(patch)});setStore(d.store);setStores(xs=>xs.map(x=>x.id===d.store.id?d.store:x));setNotice({title:"Settings saved",message:"Your store changes are live."})}catch(e){error(e)}};
- const deleteStore=async()=>{if(!store)return;const name=store.storeName||"this store";if(!window.confirm('Delete "'+name+'"? This permanently removes the store, its products, orders and discounts.'))return;setBusy(true);try{await api("/api/store",{method:"DELETE",body:body({storeId:store.id})});const remaining=stores.filter(x=>x.id!==store.id);setStores(remaining);setProducts([]);setOrders([]);setDiscounts([]);if(remaining.length){localStorage.setItem("quickcart_store_id",remaining[0].id);await load(false);go("/app/overview",true)}else{localStorage.removeItem("quickcart_store_id");setStore(null);go("/app/overview",true)}setNotice({title:"Store deleted",message:'"'+name+'" has been deleted.'})}catch(e){error(e)}finally{setBusy(false)}};
+ const deleteStore=async()=>{if(!store)return;const name=store.storeName||"this store";if(!window.confirm('Delete "'+name+'"? This permanently removes the store, its products and discounts. Order history is retained, so stores with orders cannot be deleted.'))return;setBusy(true);try{const result=await api("/api/store",{method:"DELETE",body:body({storeId:store.id})});const remaining=stores.filter(x=>x.id!==store.id);setStores(remaining);setProducts([]);setOrders([]);setDiscounts([]);if(remaining.length){localStorage.setItem("quickcart_store_id",remaining[0].id);await load(false);go("/app/overview",true)}else{localStorage.removeItem("quickcart_store_id");setStore(null);go("/app/overview",true)}setNotice({title:"Store deleted",message:result.cleanupPending?'"'+name+'" was deleted, but cleanup of related records is still pending.':'"'+name+'" has been deleted.'})}catch(e){error(e)}finally{setBusy(false)}};
  const selectStore=async id=>{localStorage.setItem("quickcart_store_id",id);setBusy(true);try{await load(false)}finally{setBusy(false)}};
  const startPlan=async p=>{setPaymentLoading(true);setPaymentError("");try{setPayment(await api("/api/payments/alatpay/plan",{method:"POST",body:body({plan:p})}))}catch(e){setPaymentError(e.message||"Unable to start payment.")}finally{setPaymentLoading(false)}};
  const refreshPlan=async()=>{try{setPlan(await api("/api/plan"))}catch(e){error(e)}};
@@ -209,6 +227,10 @@ export default function App(){
  if(route.type==="auth")return <><Auth mode={authMode} onHome={goHome} onMode={m=>{setAuthError("");go("/auth/"+m)}} onForgotPassword={()=>go("/auth/forgot-password")} onBuyerAuth={m=>go("/marketplace/auth/"+m)} onSubmit={submit} form={auth} setForm={setAuth} error={authError} loading={authLoading}/>{otpOpen&&<Modal title="Verify your email" subtitle={"Enter the 6-digit code sent to "+emailOf(otpEmail)} onClose={()=>setOtpOpen(false)}><form className="stack" onSubmit={verify}><Field label="Verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,"").slice(0,6))}/>{otpMessage&&<div className="form-success">{otpMessage}</div>}{otpError&&<div className="form-error">{otpError}</div>}<button className="primary-button big" disabled={otpLoading||otp.length!==6}>{otpLoading?"Verifying…":"Verify email"} <Check size={16}/></button><button type="button" className="ghost-button" disabled={otpLoading||otpCooldown>0} onClick={resend}>{otpCooldown?"Resend in "+otpCooldown+"s":"Resend code"}</button></form></Modal>}{/* AUTH */}</>;
  if(!user)return <Landing onAuth={m=>go("/auth/"+m)} onMarketplace={()=>go("/marketplace")} canInstall={Boolean(install)} onInstall={async()=>{try{await install?.prompt();await install?.userChoice}catch{}setInstall(null)}}/>;
  if(!store)return <><div className="empty-app"><Logo size={50}/><h1>Create your first store.</h1><p>Set up your storefront before adding products and orders.</p><button className="primary-button big" onClick={()=>setSetup(true)}><Store size={17}/> Create store</button></div>{setup&&<StoreSetup loading={busy} onCreate={createStore} onClose={()=>setSetup(false)}/>}</>;
- const page=route.view==="products"?<Products products={products} onAdd={()=>setProductModal({})} onEdit={x=>setProductModal(x)} onDelete={delProduct}/>:route.view==="orders"?<Orders orders={orders} onStatus={setOrder} onReceipt={setReceiptOrder} onDelete={deleteOrder} onCreateManual={createManualOrder} storeName={store?.storeName}/>:route.view==="whatsapp"?<WhatsAppInbox/>:route.view==="receipts"?<ReceiptScanner/> :route.view==="customers"?<Customers orders={orders}/>:route.view==="business"?<BusinessOS/>:route.view==="analytics"?<Analytics orders={orders} products={products} plan={plan.plan}/>:route.view==="discounts"?<Discounts plan={plan.plan} discounts={discounts} form={discountForm} setForm={setDiscountForm} onCreate={createDiscount} onDelete={deleteDiscount}/>:route.view==="settings"?<SettingsPage store={store} onSave={saveStore} onDelete={deleteStore}/>:route.view==="premium"?<Premium plan={plan.plan} payment={payment} paymentError={paymentError} paymentLoading={paymentLoading} start={startPlan} refresh={refreshPlan} cancel={cancelPlan}/>:<Overview user={user} store={store} products={products} orders={orders} onAdd={()=>setProductModal({})} onShare={()=>setShare(true)} onStore={()=>go("/store/"+encodeURIComponent(store.slug))} onAnalytics={()=>go("/app/analytics")}/>;
+ const page=route.view==="products"?<Products products={products} onAdd={()=>setProductModal({})} onEdit={x=>setProductModal(x)} onDelete={delProduct}/>:route.view==="orders"?<Orders orders={orders} onStatus={setOrder} onReceipt={setReceiptOrder} onDelete={deleteOrder} onCreateManual={createManualOrder} storeName={store?.storeName} storeId={store?.id}/>:route.view==="whatsapp"?<WhatsAppInbox/>:route.view==="receipts"?<ReceiptScanner/> :route.view==="customers"?<Customers orders={orders}/>:route.view==="business"?<BusinessOS/>:route.view==="analytics"?<Analytics orders={orders} products={products} plan={plan.plan}/>:route.view==="discounts"?<Discounts plan={plan.plan} discounts={discounts} form={discountForm} setForm={setDiscountForm} onCreate={createDiscount} onDelete={deleteDiscount}/>:route.view==="settings"?<SettingsPage store={store} onSave={saveStore} onDelete={deleteStore}/>:route.view==="premium"?<Premium plan={plan.plan} payment={payment} paymentError={paymentError} paymentLoading={paymentLoading} start={startPlan} refresh={refreshPlan} cancel={cancelPlan}/>:<Overview user={user} store={store} products={products} orders={orders} onAdd={()=>setProductModal({})} onShare={()=>setShare(true)} onStore={()=>go("/store/"+encodeURIComponent(store.slug))} onAnalytics={()=>go("/app/analytics")}/>;
  return <><DashboardShell user={user} store={store} stores={stores} view={route.view} plan={plan.plan} onSignOut={signout} onSelectStore={selectStore} onNewStore={()=>setSetup(true)} onAvatarChange={avatarDataUrl=>setUser(current=>current?{...current,avatarDataUrl}:current)}>{busy&&<div className="top-loading-line"/>}{page}</DashboardShell>{receiptOrder&&<OrderReceiptModal order={receiptOrder} store={store} onClose={()=>setReceiptOrder(null)}/>} {setup&&<StoreSetup loading={busy} onCreate={createStore} onClose={()=>setSetup(false)}/>} {productModal&&<ProductModal product={productModal.id?productModal:null} onClose={()=>setProductModal(null)} onSave={saveProduct} busy={busy}/>} {share&&<ShareModal url={shareUrl} onClose={()=>setShare(false)}/>}<Notice value={notice} onClose={()=>setNotice(null)}/></>;
+}
+
+export default function App(){
+ return <Suspense fallback={<Loading/>}><AppContent/></Suspense>;
 }

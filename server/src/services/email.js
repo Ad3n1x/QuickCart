@@ -1,3 +1,5 @@
+import { isValidEmail } from "../utils/email.js";
+
 export function createVerificationEmailSender({apiKey,fromEmail,fromName="QuickCart"}) {
  const brevoApiKey=apiKey,brevoFromEmail=fromEmail,brevoFromName=fromName;
  async function sendVerificationEmail(email,name,otp){
@@ -11,6 +13,28 @@ export function createVerificationEmailSender({apiKey,fromEmail,fromName="QuickC
 
 
 const escapeEmailHtml=value=>String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+
+export function createGuestOrderRecoveryEmailSender({apiKey,fromEmail,fromName="QuickCart",frontendUrl="https://quick-cart-ad3n1x.vercel.app"}) {
+ return async function sendGuestOrderRecoveryEmail(email,name,token) {
+  if(!apiKey||!fromEmail)throw Object.assign(new Error("Brevo email settings are not configured."),{code:"EMAIL_NOT_CONFIGURED"});
+  const recipient=String(email||"").trim().toLowerCase();
+  if(!isValidEmail(recipient))throw Object.assign(new Error("A valid recovery email is required."),{code:"INVALID_RECOVERY_EMAIL"});
+  const secret=String(token||"").trim();
+  if(!/^[a-f0-9]{64}$/i.test(secret))throw Object.assign(new Error("A valid single-use recovery token is required."),{code:"INVALID_RECOVERY_TOKEN"});
+  const base=String(frontendUrl||"").replace(/\/+$/g,"");
+  const recoveryUrl=base+"/marketplace#recover="+encodeURIComponent(secret);
+  const safeUrl=escapeEmailHtml(recoveryUrl),safeName=escapeEmailHtml(name||"there");
+  const textContent=`Hi ${name||"there"}, use this one-time link to recover guest orders associated with this email address. It expires in 30 minutes and can be used once:\n\n${recoveryUrl}\n\nIf you did not request this, ignore this email.`;
+  const htmlContent=`<!doctype html><html><body style="margin:0;background:#f4f7f5;padding:32px 16px;font-family:Arial,sans-serif;color:#17231d"><main style="max-width:540px;margin:auto;background:#fff;border:1px solid #e5ece7;border-radius:18px;padding:30px"><p style="color:#587064;font-size:12px;letter-spacing:1.5px;font-weight:700">QUICKCART ORDER ACCESS</p><h1 style="font-size:24px;margin:8px 0 12px">Recover your guest orders</h1><p style="color:#53645b;line-height:1.65">Hi ${safeName}, use the button below to securely recover guest orders associated with this email address.</p><p style="margin:26px 0"><a href="${safeUrl}" style="display:inline-block;background:#245b3e;color:#fff;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:10px">Recover my orders</a></p><p style="color:#63736a;font-size:13px;line-height:1.6">This one-time link expires in <strong>30 minutes</strong>. Never forward it. If you did not request this, you can safely ignore this email.</p><p style="color:#87938c;font-size:11px;margin-top:28px">QuickCart by AD3N1X</p></main></body></html>`;
+  let response;
+  try{
+   response=await fetch("https://api.brevo.com/v3/smtp/email",{method:"POST",headers:{accept:"application/json","api-key":apiKey,"content-type":"application/json"},body:JSON.stringify({sender:{name:fromName,email:fromEmail},to:[{email:recipient,name:name||recipient}],subject:"Recover your QuickCart guest orders",textContent,htmlContent}),signal:AbortSignal.timeout(15000)});
+  }catch(error){const deliveryError=new Error("Could not reach the email service.");deliveryError.code=error?.name==="TimeoutError"||error?.name==="AbortError"?"EMAIL_TIMEOUT":"EMAIL_NETWORK_ERROR";throw deliveryError;}
+  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{data={}}
+  if(!response.ok||!data.messageId){const deliveryError=new Error("The email service did not confirm delivery acceptance.");deliveryError.statusCode=response.status;deliveryError.code=String(data.code||"EMAIL_NOT_ACCEPTED").slice(0,80);throw deliveryError;}
+  return {messageId:data.messageId};
+ };
+}
 
 export function createOrderUpdateEmailSender({apiKey,fromEmail,fromName="QuickCart"}) {
  return async function sendOrderUpdateEmail(order,storeName="QuickCart Store") {

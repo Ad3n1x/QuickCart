@@ -13,7 +13,7 @@ async function api(path,options={}){
     const storeId=isAdminRequest||isPublicStorefront?null:localStorage.getItem("quickcart_store_id");
     const r=await fetch(API+path,{...options,signal:controller.signal,headers:{Accept:"application/json","Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(storeId?{"X-Store-Id":storeId}:{}),...(options.headers||{})}});
     const raw=await r.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{}
-    if(!r.ok){const e=new Error(data.error||"Request failed.");e.status=r.status;e.code=data.code;e.retryAfterSeconds=data.retryAfterSeconds;throw e}
+    if(!r.ok){const e=new Error(data.error||"Request failed.");e.status=r.status;e.code=data.code;e.retryAfterSeconds=data.retryAfterSeconds;e.details=data.details;e.quote=data.quote;throw e}
     return data
   }catch(e){
     if(!e?.status&&method==="GET"&&path.startsWith("/api/storefront/")){try{const c=JSON.parse(localStorage.getItem("qc_public_"+path)||"null");if(c?.data)return c.data}catch{}}

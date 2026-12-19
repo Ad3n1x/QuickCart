@@ -12,6 +12,7 @@ import { printReceiptDocument } from "../../lib/receipt.js";
 import { Logo,Field,Loading,Empty,Notice,Modal } from "../../components/common/SharedUI.jsx";
 import PhoneField from "../../components/forms/PhoneField.jsx";
 import { isValidInternationalPhone,normalizePhone } from "../../lib/phone.js";
+import { clearCheckoutRequestId,getCheckoutRequestId } from "../../lib/checkout-id.js";
 
 function CustomerReceiptScanner({value,onChange}){
  const[open,setOpen]=useState(false),[preview,setPreview]=useState(""),[text,setText]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -80,7 +81,7 @@ function CustomerOrderStatus({orders,onRefresh,onWhatsAppSent,onModifyOrder,onDi
  if(!activeTrackingOrders.length)return null;
  return <section id="customer-order-tracking" className="panel customer-order-status customer-tracking-auto">
   <div className="panel-head customer-order-status-head"><div><div className="customer-status-title-row"><span className="eyebrow">ORDER TRACKING</span><span className="customer-live-indicator"><i/>LIVE</span></div><h2>My Orders & Updates</h2><p className="muted">Your order history, cancellation status and delivery updates stay together here. This page refreshes automatically.</p></div><div className="customer-status-head-actions"><span className="customer-last-checked">{lastChecked?"Updated "+lastChecked.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"Auto-updating"}</span><button className="ghost-button customer-status-refresh" type="button" onClick={refresh} disabled={refreshing}>{refreshing?"Checking…":"Refresh"} <span aria-hidden="true">↻</span></button></div></div>
-  {orders.some(o=>o?.guestCheckout)&&<div className="form-note guest-tracking-notice">You’re tracking as a guest. Refreshing this page will not remove your tracking. Your order details are saved in this browser on this device; clearing site data, using private browsing, or switching devices/browsers may make them unavailable. Sign in before ordering if you want orders linked to your customer account.</div>}
+  {orders.some(o=>o?.guestCheckout)&&<div className="form-note guest-tracking-notice">You’re tracking as a guest. Your recovery email can restore order tracking on another device using a single-use link. Keep access to that inbox; this browser also stores a local copy.</div>}
   <div className="customer-order-list">
    {activeTrackingOrders.map(o=>{
     const sent=o.whatsappSent===true,isPickup=o.fulfillment==="pickup",cancelled=o.status==="cancelled",ready=isPickup&&o.status==="ready",done=["picked_up","delivered"].includes(o.status),preparing=isPickup&&["new","confirmed","processing"].includes(o.status);
@@ -109,10 +110,10 @@ function CustomerOrderStatus({orders,onRefresh,onWhatsAppSent,onModifyOrder,onDi
  </section>
 }
 function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
- const[q,setQ]=useState(""),[activeCategory,setActiveCategory]=useState("All"),[sortBy,setSortBy]=useState("featured"),[cart,setCart]=useState({}),[cartOwner,setCartOwner]=useState(""),[customerForm,setCustomerForm]=useState({name:customer?.name||"",phone:"",address:""}),[ful,setFul]=useState("pickup"),[pay,setPay]=useState("pay_on_delivery"),[code,setCode]=useState(""),[disc,setDisc]=useState(null),[receiptData,setReceiptData]=useState({merchant:"",date:"",total:"",tax:"",receiptNo:""}),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[orderEditBusy,setOrderEditBusy]=useState(""),[customerOrders,setCustomerOrders]=useState([]),[customerOrdersHydrated,setCustomerOrdersHydrated]=useState(false),[focusCartAfterAdd,setFocusCartAfterAdd]=useState(false),[trackingVisible,setTrackingVisible]=useState(false),[expandedProductImage,setExpandedProductImage]=useState(null),[whatsAppFallback,setWhatsAppFallback]=useState(null);
+ const[q,setQ]=useState(""),[activeCategory,setActiveCategory]=useState("All"),[sortBy,setSortBy]=useState("featured"),[cart,setCart]=useState({}),[cartOwner,setCartOwner]=useState(""),[customerForm,setCustomerForm]=useState({name:customer?.name||"",email:customer?.email||"",phone:"",address:""}),[ful,setFul]=useState("pickup"),[pay,setPay]=useState("pay_on_delivery"),[code,setCode]=useState(""),[disc,setDisc]=useState(null),[receiptData,setReceiptData]=useState({merchant:"",date:"",total:"",tax:"",receiptNo:""}),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[orderEditBusy,setOrderEditBusy]=useState(""),[customerOrders,setCustomerOrders]=useState([]),[customerOrdersHydrated,setCustomerOrdersHydrated]=useState(false),[focusCartAfterAdd,setFocusCartAfterAdd]=useState(false),[trackingVisible,setTrackingVisible]=useState(false),[expandedProductImage,setExpandedProductImage]=useState(null),[whatsAppFallback,setWhatsAppFallback]=useState(null),[orderQuote,setOrderQuote]=useState(null),[quoteLoading,setQuoteLoading]=useState(false),[quoteError,setQuoteError]=useState(""),[quoteRefresh,setQuoteRefresh]=useState(0),[guestRecoveryEmail,setGuestRecoveryEmail]=useState(customer?.email||""),[guestRecoveryPhone,setGuestRecoveryPhone]=useState(""),[guestRecoveryBusy,setGuestRecoveryBusy]=useState(false),[guestRecoveryMessage,setGuestRecoveryMessage]=useState("");
  useEffect(()=>{if(!msg)return;const timer=window.setTimeout(()=>setMsg(""),120000);return()=>window.clearTimeout(timer)},[msg]);
 
- useEffect(()=>{if(customer?.name)setCustomerForm(v=>({...v,name:customer.name}));},[customer?.id,customer?.name]);
+ useEffect(()=>{if(customer?.name||customer?.email)setCustomerForm(v=>({...v,name:customer?.name||v.name,email:customer?.email||v.email}));},[customer?.id,customer?.name,customer?.email]);
  // Keep the WhatsApp fallback only in component state. It contains customer contact and order details.
  useEffect(()=>{const storeId=data?.store?.id,email=emailOf(customer?.email);if(!storeId){setCart({});setCartOwner("");return}const owner=storeId+":"+(email||"guest");try{const saved=JSON.parse(localStorage.getItem("qc_cart:"+owner)||"{}");const guest=email?JSON.parse(localStorage.getItem("qc_cart:"+storeId+":guest")||"{}"):{};const safeSaved=saved&&typeof saved==="object"&&!Array.isArray(saved)?saved:{};const safeGuest=guest&&typeof guest==="object"&&!Array.isArray(guest)?guest:{};const merged={...safeSaved};if(email)for(const [id,qty] of Object.entries(safeGuest))merged[id]=(Math.max(0,Number(merged[id])||0)+Math.max(0,Number(qty)||0));setCart(email?merged:safeSaved);setCartOwner(owner)}catch{setCart({});setCartOwner(owner)}},[data?.store?.id,customer?.email]);
  useEffect(()=>{const storeId=data?.store?.id,email=emailOf(customer?.email),owner=storeId+":"+(email||"guest");if(!storeId||cartOwner!==owner)return;try{localStorage.setItem("qc_cart:"+owner,JSON.stringify(cart));if(email)localStorage.removeItem("qc_cart:"+storeId+":guest")}catch{}},[data?.store?.id,customer?.email,cart,cartOwner]);
@@ -259,7 +260,31 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
  const hasCheckoutItems=items.length>0;
  const cartCount=items.reduce((sum,item)=>sum+item.quantity,0);
  const ready=Boolean(hasCheckoutItems&&ful&&customerForm.name.trim()&&customerForm.phone.trim()&&(ful==="pickup"||customerForm.address.trim()) );
+ const checkoutEmail=String(customer?.email||customerForm.email||"").trim().toLowerCase();
+ const checkoutPhone=normalizePhone(customerForm.phone);
+ const quotePayload={storeId:s?.id,customerName:customerForm.name.trim(),customerPhone:checkoutPhone,customerEmail:checkoutEmail,address:ful==="delivery"?customerForm.address.trim():"Pickup from store",fulfillment:ful,paymentMethod:pay,discountCode:disc?.code||code.trim(),items:items.map(item=>({id:item.id,quantity:item.quantity}))};
+ const quoteRequestFingerprint=JSON.stringify(quotePayload);
+ const quoteEmailValid=/^[^\s@]{1,128}@[^\s@]{1,190}\.[^\s@]{2,63}$/.test(checkoutEmail);
+ const quoteEligible=Boolean(ready&&quoteEmailValid&&isValidInternationalPhone(customerForm.phone));
+ const quoteMatches=Boolean(orderQuote?.quoteVersion&&orderQuote.requestFingerprint===quoteRequestFingerprint);
 
+ useEffect(()=>{
+  if(!quoteEligible){setOrderQuote(null);setQuoteLoading(false);setQuoteError("");return}
+  let cancelled=false;
+  const token=(()=>{try{return localStorage.getItem("quickcart_customer_token")||""}catch{return ""}})();
+  setOrderQuote(null);setQuoteError("");setQuoteLoading(true);
+  const timer=setTimeout(async()=>{
+   try{
+    const quote=await api("/api/orders/quote",{method:"POST",headers:{Authorization:token?"Bearer "+token:""},body:body(quotePayload)});
+    if(!cancelled)setOrderQuote({...quote,requestFingerprint:quoteRequestFingerprint});
+   }catch(error){
+    if(!cancelled){if(error.code==="ORDER_QUOTE_CHANGED"&&error.quote)setOrderQuote({...error.quote,requestFingerprint:quoteRequestFingerprint});setQuoteError(error.message||"Could not load current catalogue pricing.")}
+   }finally{if(!cancelled)setQuoteLoading(false)}
+  },350);
+  return()=>{cancelled=true;clearTimeout(timer)};
+ },[quoteRequestFingerprint,quoteEligible,s?.id,customer?.email,quoteRefresh]);
+
+ useEffect(()=>{if(customer?.email)setGuestRecoveryEmail(customer.email);if(customer?.phone)setGuestRecoveryPhone(customer.phone)},[customer?.email,customer?.phone]);
  useEffect(()=>{
    // Do not prune a restored cart while storefront products are still loading.
    // An undefined products payload is a loading state, not an empty catalog.
@@ -326,108 +351,99 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
      setDisc(result);
    }catch(e){setMsg(e.message||"Invalid discount.")}
  };
+ const requestGuestRecovery=async event=>{
+   event.preventDefault();setGuestRecoveryMessage("");
+   const email=String(guestRecoveryEmail||customerForm.email||customer?.email||"").trim().toLowerCase();
+   const phone=String(guestRecoveryPhone||customerForm.phone||"");
+   if(!/^[^\s@]{1,128}@[^\s@]{1,190}\.[^\s@]{2,63}$/.test(email)){setGuestRecoveryMessage("Enter the email address used at checkout.");return}
+   if(!isValidInternationalPhone(phone)){setGuestRecoveryMessage("Enter the phone number with its country code that you used for checkout.");return}
+   setGuestRecoveryBusy(true);
+   try{const result=await api("/api/orders/guest-recovery/request",{method:"POST",headers:{Authorization:""},body:body({email,phone:normalizePhone(phone)})});setGuestRecoveryMessage(result.message||"If matching guest orders were found, a one-time recovery link was sent.")}
+   catch(error){setGuestRecoveryMessage(error.message||"Could not request guest order recovery. Try again later.")}
+   finally{setGuestRecoveryBusy(false)}
+ };
 
- const checkout=async()=>{if(busy)return;
-   if(!ready||busy)return;if(!isValidInternationalPhone(customerForm.phone)){setMsg("Enter a valid phone number with its country code.");return;}const checkoutLockKey="quickcart_checkout_lock:"+String(s.id);if(sessionStorage.getItem(checkoutLockKey)==="1")return;sessionStorage.setItem(checkoutLockKey,"1");
+ const checkout=async()=>{
+   if(busy)return;
+   if(!ready){setMsg("Enter your name, phone number and any required delivery address before checkout.");return}
+   if(!isValidInternationalPhone(customerForm.phone)){setMsg("Enter a valid phone number with its country code.");return}
+   if(!quoteEmailValid){setMsg("Enter a valid email address so you can recover guest orders if this device is unavailable.");return}
+   if(!quoteMatches){setMsg(quoteLoading?"Checking the current catalogue price. Review the updated summary before confirming.":"Wait for and review the server-priced order summary before checkout.");return}
+   const checkoutLockKey="quickcart_checkout_lock:"+String(s.id);
+   try{if(sessionStorage.getItem(checkoutLockKey)==="1")return;sessionStorage.setItem(checkoutLockKey,"1")}catch{}
    setBusy(true);setMsg("");
-   let whatsappWindow=null;
+   let whatsappWindow=null,clientOrderKey="";
    try{
      // Open synchronously from the button click so mobile browsers do not block WhatsApp later.
      whatsappWindow=window.open("about:blank","_blank");
      if(whatsappWindow)whatsappWindow.opener=null;
-     // Every store uses the same QuickCart-owned WhatsApp Business number.
      const whatsappConfig=await api("/api/whatsapp/public-config");
-     let phoneDigits=String(whatsappConfig.phoneNumber||"").replace(/\D/g,"");
-     if(phoneDigits.length<8||phoneDigits.length>15){
-       throw new Error("QuickCart WhatsApp is temporarily unavailable. Please try again shortly.");
-     }
-     const clientOrderKey="quickcart_checkout_client_id:"+String(s.id);const checkoutFingerprint=JSON.stringify({storeId:s.id,customerEmail:emailOf(customer?.email),customerName:customerForm.name.trim(),customerPhone:normalizePhone(customerForm.phone),address:ful==="delivery"?customerForm.address.trim():"Pickup from store",fulfillment:ful,paymentMethod:pay,discountCode:disc?.code||code.trim(),receiptData,items:items.map(x=>({id:x.id,quantity:x.quantity})).sort((a,b)=>String(a.id).localeCompare(String(b.id)))});let savedCheckout=null;try{savedCheckout=JSON.parse(localStorage.getItem(clientOrderKey)||"null")}catch{}let clientOrderId=savedCheckout&&typeof savedCheckout==="object"&&savedCheckout.fingerprint===checkoutFingerprint?savedCheckout.id:"";if(!clientOrderId){clientOrderId=globalThis.crypto?.randomUUID?globalThis.crypto.randomUUID():"qc-"+Date.now()+"-"+Math.random().toString(36).slice(2);}localStorage.setItem(clientOrderKey,JSON.stringify({id:clientOrderId,fingerprint:checkoutFingerprint}));
-     const order=await api("/api/orders",{
+     const phoneDigits=String(whatsappConfig.phoneNumber||"").replace(/\D/g,"");
+     if(phoneDigits.length<8||phoneDigits.length>15)throw new Error("QuickCart WhatsApp is temporarily unavailable. Please try again shortly.");
+     clientOrderKey="quickcart_checkout_client_id:"+String(s.id);
+     const checkoutFingerprint=JSON.stringify({storeId:s.id,customerEmail:checkoutEmail,customerName:customerForm.name.trim(),customerPhone:checkoutPhone,address:ful==="delivery"?customerForm.address.trim():"Pickup from store",fulfillment:ful,paymentMethod:pay,discountCode:disc?.code||code.trim(),receiptData,items:items.map(item=>({id:item.id,quantity:item.quantity})).sort((a,b)=>String(a.id).localeCompare(String(b.id)))});
+     const clientOrderId=getCheckoutRequestId(clientOrderKey,checkoutFingerprint);
+     const customerToken=(()=>{try{return localStorage.getItem("quickcart_customer_token")||""}catch{return ""}})();
+     let order;
+     try{
+      order=await api("/api/orders",{
        method:"POST",
-       headers:{Authorization:localStorage.getItem("quickcart_customer_token")?"Bearer "+localStorage.getItem("quickcart_customer_token"):""},
-       body:body({
-         storeId:s.id,
-         clientOrderId,
-         customerName:customerForm.name.trim(),
-         customerPhone:customerForm.phone.trim(),
-         customerEmail:customer?.email||"",
-         address:ful==="delivery"?customerForm.address.trim():"Pickup from store",
-         fulfillment:ful,
-         paymentMethod:pay,
-         discountCode:disc?.code||code.trim(),
-         receiptData,
-         items:items.map(x=>({id:x.id,quantity:x.quantity}))
-       })
-     });
-     localStorage.setItem("qc_order_token:"+order.orderId,order.confirmationToken);
-     const savedOrder={
-       id:order.orderId,
-       guestCheckout:!customer,
-       whatsappSent:false,
-       storeName:s.storeName,
-       storeId:s.id,
-       fulfillment:ful,
-       total:Number(order.total??total),
-       status:"new",
-       createdAt:new Date().toISOString(),
-       items:items.map(x=>({id:x.id,name:x.name,price:x.price,quantity:x.quantity}))
-     };
-     setCustomerOrders(xs=>dedupeCustomerOrders([savedOrder,...xs]).slice(0,10));
+       headers:{Authorization:customerToken?"Bearer "+customerToken:""},
+       body:body({storeId:s.id,clientOrderId,quoteVersion:orderQuote.quoteVersion,customerName:customerForm.name.trim(),customerPhone:customerForm.phone.trim(),customerEmail:checkoutEmail,address:ful==="delivery"?customerForm.address.trim():"Pickup from store",fulfillment:ful,paymentMethod:pay,discountCode:disc?.code||code.trim(),receiptData,items:items.map(item=>({id:item.id,quantity:item.quantity}))})
+      });
+     }catch(error){
+      if(error.code==="ORDER_QUOTE_CHANGED"&&error.quote){setOrderQuote({...error.quote,requestFingerprint:quoteRequestFingerprint});setQuoteError("Catalogue pricing changed. Review the updated server quote before confirming again.")}
+      if(["INSUFFICIENT_STOCK","PRODUCT_UNAVAILABLE"].includes(error.code))clearCheckoutRequestId(clientOrderKey);
+      throw error;
+     }
+     if(order.confirmationToken){try{localStorage.setItem("qc_order_token:"+order.orderId,order.confirmationToken)}catch{}}
+     const orderTotal=Number(order.total??orderQuote.total);
+     const savedOrder={id:order.orderId,guestCheckout:!customer,whatsappSent:false,storeName:s.storeName,storeId:s.id,fulfillment:ful,total:orderTotal,currency:order.currency||orderQuote.currency,status:order.status||"new",createdAt:order.createdAt||new Date().toISOString(),items:orderQuote.items.map(item=>({id:item.id,name:item.name,price:item.price,quantity:item.quantity}))};
+     setCustomerOrders(current=>dedupeCustomerOrders([savedOrder,...current]).slice(0,10));
      setTrackingVisible(true);
+     setGuestRecoveryEmail(checkoutEmail);setGuestRecoveryPhone(customerForm.phone);
 
      const receiptLines=(receiptData.merchant||receiptData.total||receiptData.receiptNo)
-       ?["","PAYMENT RECEIPT",
-         receiptData.merchant?"Merchant: "+receiptData.merchant:"",
-         receiptData.date?"Date: "+receiptData.date:"",
-         receiptData.total?"Receipt amount: "+receiptData.total:"",
-         receiptData.tax?"Tax/VAT: "+receiptData.tax:"",
-         receiptData.receiptNo?"Receipt/reference: "+receiptData.receiptNo:""
-       ].filter(Boolean):[];
+       ?["","PAYMENT RECEIPT",receiptData.merchant?"Merchant: "+receiptData.merchant:"",receiptData.date?"Date: "+receiptData.date:"",receiptData.total?"Receipt amount: "+receiptData.total:"",receiptData.tax?"Tax/VAT: "+receiptData.tax:"",receiptData.receiptNo?"Receipt/reference: "+receiptData.receiptNo:""].filter(Boolean):[];
      const text=[
        "🛍️ NEW ORDER — "+s.storeName,
        "Order ID: "+order.orderId,
        "",
        "Customer: "+customerForm.name,
        "Phone: "+customerForm.phone,
-       "Email: "+emailOf(customer?.email),
+       "Email: "+checkoutEmail,
        "Fulfillment: "+(ful==="delivery"?"Delivery":"Pickup"),
        ful==="delivery"?"Address: "+customerForm.address:"Address: Pickup from store",
        "Payment: "+(pay==="bank_transfer"?"Bank transfer":"Pay on delivery"),
        "",
-       ...items.map(x=>x.quantity+"x "+x.name+" — "+fmt(x.price*x.quantity)),
+       ...orderQuote.items.map(item=>item.quantity+"× "+item.name+" — "+fmt(item.price*item.quantity)),
        "",
-       "TOTAL: "+fmt(Number(order.total??total)),
+       "Subtotal: "+fmt(orderQuote.subtotal),
+       ...(Number(orderQuote.deliveryFee)>0?["Delivery: "+fmt(orderQuote.deliveryFee)]:[]),
+       ...(Number(orderQuote.discount)>0?["Discount: −"+fmt(orderQuote.discount)]:[]),
+       "TOTAL: "+fmt(orderTotal),
        ...receiptLines
      ].join("\n");
-     const encodedText=encodeURIComponent(text);
-     // Use the short official wa.me click-to-chat URL for WhatsApp and WhatsApp Business.
-     // The browser/device chooses the available WhatsApp app or web experience.
-     const whatsappUrl="https://wa.me/"+phoneDigits+"?text="+encodedText;
-     const fallback={orderId:order.orderId,phone:"+"+phoneDigits,text,url:whatsappUrl};
-     setWhatsAppFallback(fallback);
-     if(whatsappWindow&&!whatsappWindow.closed){
-       whatsappWindow.location.replace(whatsappUrl);
-     }else{
-       window.location.assign(whatsappUrl);
-     }
-     localStorage.removeItem(clientOrderKey);
-      // Successful checkout continues directly to WhatsApp; do not show a success toast.
-     setCart({});
-     setDisc(null);
-     setCode("");
-     setReceiptData({merchant:"",date:"",total:"",tax:"",receiptNo:""});
+     const whatsappUrl="https://wa.me/"+phoneDigits+"?text="+encodeURIComponent(text);
+     setWhatsAppFallback({orderId:order.orderId,phone:"+"+phoneDigits,text,url:whatsappUrl});
+     if(whatsappWindow&&!whatsappWindow.closed)whatsappWindow.location.replace(whatsappUrl);else window.location.assign(whatsappUrl);
+     clearCheckoutRequestId(clientOrderKey);
+     setCart({});setDisc(null);setCode("");setReceiptData({merchant:"",date:"",total:"",tax:"",receiptNo:""});
      requestAnimationFrame(()=>document.getElementById("customer-order-tracking")?.scrollIntoView({behavior:"smooth",block:"start"}));
-   }catch(e){
+   }catch(error){
      if(whatsappWindow&&!whatsappWindow.closed)whatsappWindow.close();
-     setMsg(e.message||"Could not create the order.");
-   }finally{sessionStorage.removeItem("quickcart_checkout_lock:"+String(s.id));setBusy(false)}
+     setMsg(error.message||"Could not create the order.");
+   }finally{try{sessionStorage.removeItem(checkoutLockKey)}catch{}setBusy(false)}
  };
 
  const modifyCustomerOrder=async(order,change)=>{
     const token=localStorage.getItem("qc_order_token:"+order.id);
     const customerToken=localStorage.getItem("quickcart_customer_token");
     if(!token&&!customerToken)throw new Error("Please sign in to your customer account to change this order.");
-    const result=await api("/api/orders/"+encodeURIComponent(order.id)+"/customer-update",{method:"POST",headers:customerToken?{Authorization:"Bearer "+customerToken}:{},body:body({...(token?{confirmationToken:token}:{}),...change})});
+    const changeKey="quickcart_order_change:"+String(order.id)+":"+String(change.action||"update")+":"+String(change.itemId||"order");
+    const changeId=getCheckoutRequestId(changeKey,JSON.stringify({orderId:String(order.id),action:change.action,itemId:change.itemId||null}));
+    const result=await api("/api/orders/"+encodeURIComponent(order.id)+"/customer-update",{method:"POST",headers:customerToken?{Authorization:"Bearer "+customerToken}:{},body:body({...(token?{confirmationToken:token}:{}),...change,changeId})});
+    clearCheckoutRequestId(changeKey);
     const updated=result.order;
     if(updated)setCustomerOrders(xs=>dedupeCustomerOrders(xs.map(o=>o.id===updated.id?{...o,...updated,storeName:s.storeName}:o)));
     // Surface a refreshed stock count on the product cards immediately after a successful server update.
@@ -529,23 +545,27 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
     <div className="checkout-heading"><span className="eyebrow">ORDER SUMMARY</span><h2>{customer?"Complete your order":"Checkout as guest"}</h2><p className="muted">{customer?"One checkout, then continue to WhatsApp.":"No account required. Enter your details and send your order directly to the seller."}</p></div>
     {!customer&&<div className="form-note">Guest checkout is available. Refreshing this page will not remove your order tracking. Your tracking is saved only in this browser on this device; clearing site data, using private browsing, or switching devices/browsers may make it unavailable. Sign in to keep orders linked to your customer account.</div>}
     <>
-      {items.map(x=><div className="checkout-line" key={x.id}><span><b>{x.quantity}×</b> {x.name}</span><div><button type="button" aria-label={"Decrease "+x.name+" quantity"} onClick={()=>updateCart(x.id,x.quantity-1)}>−</button><strong>{fmt(x.price*x.quantity)}</strong><button type="button" aria-label={"Add one "+x.name} disabled={x.quantity>=Number(x.stock||0)} onClick={()=>updateCart(x.id,x.quantity+1)}>+</button></div></div>)}
+      {(quoteMatches?orderQuote.items:items).map(x=><div className="checkout-line" key={x.id}><span><b>{x.quantity}×</b> {x.name}</span><div><button type="button" aria-label={"Decrease "+x.name+" quantity"} onClick={()=>updateCart(x.id,x.quantity-1)}>−</button><strong>{fmt(x.price*x.quantity)}</strong><button type="button" aria-label={"Add one "+x.name} disabled={x.quantity>=Number(p.find(product=>product.id===x.id)?.stock||0)} onClick={()=>updateCart(x.id,x.quantity+1)}>+</button></div></div>)}
       <div className="choice-block"><b>How would you like to receive your order?</b><div className="choice-grid">{deliveryEnabled&&<button type="button" className={ful==="delivery"?"choice active":"choice"} onClick={()=>setFul("delivery")}><Truck size={15}/> Delivery</button>}<button type="button" className={ful==="pickup"?"choice active":"choice"} onClick={()=>setFul("pickup")}><Store size={15}/> Pickup</button></div>{!deliveryEnabled&&<p className="muted">This seller offers pickup only.</p>}</div>
       <Field label="Your name" value={customerForm.name} onChange={e=>setCustomerForm({...customerForm,name:e.target.value})} placeholder="Full name" autoComplete="name"/>
-      {customer&&<Field label="Account email" type="email" value={customer.email||""} readOnly autoComplete="email"/>}
+      {customer?<Field label="Account email" type="email" value={customer.email||customerForm.email||""} readOnly autoComplete="email"/>:<Field label="Email for guest order recovery" type="email" value={customerForm.email||""} onChange={e=>setCustomerForm({...customerForm,email:e.target.value})} placeholder="you@example.com" autoComplete="email" required/>}
       <PhoneField label="Phone" value={customerForm.phone} onChange={v=>setCustomerForm({...customerForm,phone:v})} required/>
       {ful==="delivery"&&<Field label="Delivery address" value={customerForm.address} onChange={e=>setCustomerForm({...customerForm,address:e.target.value})} placeholder="Full address" autoComplete="street-address"/>}
       <div className="choice-block"><b>Payment</b><div className="choice-grid"><button type="button" className={pay==="pay_on_delivery"?"choice active":"choice"} onClick={()=>setPay("pay_on_delivery")}>Pay on delivery</button><button type="button" className={pay==="bank_transfer"?"choice active":"choice"} onClick={()=>setPay("bank_transfer")}>Bank transfer</button></div>{pay==="bank_transfer"&&<div className="payment-box">{s.paymentQrUrl&&<img src={s.paymentQrUrl} alt="Payment QR"/>}<strong>Transfer details</strong><span>{s.paymentDetails||"Seller has not added transfer instructions yet."}</span></div>}</div>
       <div className="discount-row"><input value={code} onChange={e=>{setCode(e.target.value.toUpperCase());setDisc(null)}} placeholder="Discount code" aria-label="Discount code"/><button type="button" className="ghost-button" disabled={!code.trim()||!items.length} onClick={apply}>Apply</button></div>
+      {quoteLoading&&<p className="form-note" role="status">Checking current catalogue prices and delivery fees…</p>}
+      {quoteError&&<div className="form-error" role="status">{quoteError} <button type="button" className="ghost-button" onClick={()=>setQuoteRefresh(value=>value+1)}>Refresh quote</button></div>}
       {msg&&<div className={msg.startsWith("Order")?"form-success":"form-error"} role="status">{msg}</div>}
       <CustomerReceiptScanner value={receiptData} onChange={setReceiptData}/>
-      <div className="checkout-total"><span>Total</span><strong>{fmt(total)}</strong></div>
-      <button className="primary-button big full" disabled={!ready||busy} onClick={checkout}>{busy?"Creating order…":"Continue on WhatsApp"} <MessageCircle size={18}/></button>
+      <div className="checkout-pricing-summary" aria-live="polite">{quoteMatches?<><div><span>Subtotal</span><strong>{fmt(orderQuote.subtotal)}</strong></div>{Number(orderQuote.deliveryFee)>0&&<div><span>Delivery fee</span><strong>{fmt(orderQuote.deliveryFee)}</strong></div>}{Number(orderQuote.discount)>0&&<div><span>Discount</span><strong>−{fmt(orderQuote.discount)}</strong></div>}<div className="checkout-total"><span>Total</span><strong>{fmt(orderQuote.total)}</strong></div></>:<div className="checkout-total"><span>Current server quote</span><strong>{quoteLoading?"Checking…":"Not available yet"}</strong></div>}</div>{!quoteMatches&&!quoteLoading&&<p className="muted checkout-quote-pending">Enter valid checkout details and wait for a current server-priced order summary before confirming.</p>}
+      <button className="primary-button big full" disabled={!ready||busy||!quoteMatches||quoteLoading} onClick={checkout}>{busy?"Creating order…":quoteLoading?"Checking current quote…":!quoteMatches?"Review order quote":"Continue on WhatsApp"} <MessageCircle size={18}/></button>
     </>
    </section>)}
    {whatsAppFallback&&<section className="panel public-checkout" aria-live="polite"><div className="checkout-heading"><span className="eyebrow">WHATSAPP CHECKOUT</span><h2>Having trouble opening WhatsApp?</h2><p className="muted">Your order is already saved. You can still send it manually using the shared QuickCart number and the ready-made message below.</p></div><div className="form-note"><strong>QuickCart WhatsApp number</strong><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:8}}><code>{whatsAppFallback.phone}</code><button className="ghost-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.phone);setMsg("Store WhatsApp number copied.")}catch{setMsg("Copy is unavailable in this browser. Select the number and copy it manually.")}}}><Copy size={15}/> Copy number</button></div></div><div className="form-note"><strong>Order message</strong><textarea readOnly rows={9} value={whatsAppFallback.text} style={{width:"100%",marginTop:8}}/><button className="primary-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.text);setMsg("Order message copied. Paste it into the store WhatsApp chat.")}catch{setMsg("Copy is unavailable in this browser. Select the message and copy it manually.")}}}><Copy size={15}/> Copy order message</button></div><div className="checkout-actions"><a className="primary-button" href={whatsAppFallback.url} target="_blank" rel="noreferrer">Open WhatsApp again <MessageCircle size={16}/></a><p className="muted">If the app does not open: open WhatsApp yourself, start a chat with the QuickCart number above, paste the copied message, and send it. Copying does not mark the order as sent.</p></div></section>}
    {trackingVisible&&customerOrdersHydrated&&customerOrders.some(o=>o&&o.id!=null&&o.storeId!=null&&String(o.storeId)===String(s?.id)&&(()=>{try{return !JSON.parse(localStorage.getItem("qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email))||"[]").map(String).includes(String(o.id))}catch{return true}})())&&<CustomerOrderStatus orders={customerOrders.filter(o=>o&&o.id!=null&&o.storeId!=null&&String(o.storeId)===String(s?.id)&&(()=>{try{return !JSON.parse(localStorage.getItem("qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email))||"[]").map(String).includes(String(o.id))}catch{return true}})())} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onWhatsAppSent={(id,result)=>{try{localStorage.setItem("qc_whatsapp_sent:"+String(id),"1")}catch{}setCustomerOrders(xs=>dedupeCustomerOrders(xs.map(o=>String(o.id)===String(id)?{...o,whatsappSent:result?.whatsappSent===true,whatsappSentAt:result?.whatsappSentAt||o.whatsappSentAt,updatedAt:result?.updatedAt||o.updatedAt}:o)))}} onDismissOrder={o=>{const key="qc_dismissed_tracking:"+String(s?.id)+":"+emailOf(customer?.email);try{const ids=JSON.parse(localStorage.getItem(key)||"[]");localStorage.setItem(key,JSON.stringify([...new Set([...ids.map(String),String(o.id)])]))}catch{}setCustomerOrders(xs=>xs.filter(x=>String(x.id)!==String(o.id)))}} />}
-   </div>}</div>
+   </div>}
+ </div>
+ <section className="panel guest-recovery-panel"><details><summary>Already placed a guest order? Recover your tracking</summary><p className="muted">Use the email and phone number from checkout. If an order matches, QuickCart emails a one-time link that restores tracking on this browser.</p><form className="stack" onSubmit={requestGuestRecovery}><Field label="Email used at checkout" type="email" value={guestRecoveryEmail} onChange={event=>setGuestRecoveryEmail(event.target.value)} autoComplete="email" required/><PhoneField label="Phone used at checkout" value={guestRecoveryPhone} onChange={setGuestRecoveryPhone} required/><button type="submit" className="primary-button" disabled={guestRecoveryBusy}>{guestRecoveryBusy?"Sending recovery link…":"Email me a recovery link"}</button></form>{guestRecoveryMessage&&<div className="form-note" role="status">{guestRecoveryMessage}</div>}</details></section>
  </main>
  {expandedProductImage&&createPortal(<div className="qc-image-lightbox" role="dialog" aria-modal="true" aria-label={"Product photos: "+expandedProductImage.name} onClick={()=>setExpandedProductImage(null)}>
   <div className="qc-image-lightbox-panel qc-product-gallery-lightbox" onClick={event=>event.stopPropagation()}>

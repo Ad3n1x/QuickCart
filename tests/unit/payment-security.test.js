@@ -12,6 +12,8 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
   let verificationCalls = 0;
   let paymentInitializationCalls = 0;
   const webhookSecret = "unit-test-webhook-secret-with-more-than-32-characters";
+  const alatPayBusinessId = "quickcart-test-business";
+  const verificationArguments = [];
 
   const db = async () => ({
     collection(name) {
@@ -86,8 +88,10 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
       return { transactionId: "tx-created", virtualBankAccountNumber: "0123456789", virtualBankCode: "000", amount: order.total, currency: "NGN" };
     },
     alatPayWebhookSecret: webhookSecret,
-    verifyAlatPayTransaction: async () => {
+    alatPayBusinessId,
+    verifyAlatPayTransaction: async (...args) => {
       verificationCalls += 1;
+      verificationArguments.push(args);
       if (verifyError) throw verifyError;
       return verified;
     },
@@ -110,6 +114,7 @@ function createPaymentHarness({ order: initialOrder, verified, verifyError } = {
     routes, updates, appliedUpdates, paymentEvents,
     get order() { return order; },
     get verificationCalls() { return verificationCalls; },
+    verificationArguments,
     get paymentInitializationCalls() { return paymentInitializationCalls; },
     responseHarness
   };
@@ -127,6 +132,7 @@ const baseOrder = {
 };
 
 const successfulVerification = {
+  businessId: "quickcart-test-business",
   transactionId: "tx-1",
   orderId: "order-1",
   amount: 1250,
@@ -319,6 +325,33 @@ test("payment callback rejects a provider transaction identity mismatch", async 
   assert.equal(harness.order.paymentStatus, "awaiting_transfer");
   assert.equal(harness.updates.length, 0);
   assert.equal(harness.paymentEvents.size, 0);
+});
+
+test("payment callback passes the configured business ID to provider verification", async () => {
+  const harness = createPaymentHarness({ order: baseOrder, verified: successfulVerification });
+  const response = harness.responseHarness();
+  await harness.routes.get("SIGNED POST /api/payments/alatpay/callback")(
+    { body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, response
+  );
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(harness.verificationArguments, [["tx-1", "quickcart-test-business"]]);
+});
+
+test("payment callback refuses a verified transaction with the wrong or missing business identity", async () => {
+  for (const businessFields of [{ businessId: "another-business" }, { businessId: undefined, virtualAccount: undefined }]) {
+    const harness = createPaymentHarness({
+      order: baseOrder,
+      verified: { ...successfulVerification, ...businessFields }
+    });
+    const response = harness.responseHarness();
+    await harness.routes.get("SIGNED POST /api/payments/alatpay/callback")(
+      { body: { data: { transactionId: "tx-1", orderId: "order-1" } } }, response
+    );
+    assert.equal(response.statusCode, 202);
+    assert.equal(response.body.verified, false);
+    assert.equal(harness.order.paymentStatus, "awaiting_transfer");
+    assert.equal(harness.updates.length, 0);
+  }
 });
 
 test("payment callback defers non-terminal provider statuses without recording a settlement event", async () => {

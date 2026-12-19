@@ -13,11 +13,11 @@ const packageJson = JSON.parse(read("package.json"));
 const html = read("index.html");
 const main = read("src/main.jsx");
 const apiClient = read("src/lib/api.js");
-const app = [read("src/App.jsx"), read("src/app/App.jsx"), read("src/lib/order-utils.js"), read("src/lib/identity.js"), read("src/lib/navigation.js"), read("src/features/dashboard/DashboardViews.jsx"), read("src/features/storefront/PublicStore.jsx"), read("src/features/auth/AuthViews.jsx"), read("src/features/auth/PasswordRecovery.jsx"), read("src/features/marketing/Landing.jsx"), read("src/features/receipts/ReceiptScanner.jsx"), read("src/features/receipts/OrderReceiptModal.jsx"), read("src/components/common/SharedUI.jsx"), read("src/components/forms/PhoneField.jsx")].join("\n");
+const app = [read("src/App.jsx"), read("src/app/App.jsx"), read("src/lib/order-utils.js"), read("src/lib/identity.js"), read("src/lib/navigation.js"), read("src/features/dashboard/DashboardViews.jsx"), read("src/features/storefront/PublicStore.jsx"), read("src/lib/checkout-id.js"), read("src/features/auth/AuthViews.jsx"), read("src/features/auth/PasswordRecovery.jsx"), read("src/features/marketing/Landing.jsx"), read("src/features/receipts/ReceiptScanner.jsx"), read("src/features/receipts/OrderReceiptModal.jsx"), read("src/components/common/SharedUI.jsx"), read("src/components/forms/PhoneField.jsx")].join("\n");
 const css = read("src/styles/main.css");
 const serviceWorker = read("public/sw.js");
 const vite = read("vite.config.js");
-const api = [read("api/index.js"), read("server/src/config/database.js"), read("server/src/middleware/auth.js"), read("server/src/services/email.js"), read("server/src/services/payments.js"), read("server/src/services/stores.js"), read("server/src/config/plans.js"), read("server/src/utils/identity.js"), read("server/src/routes/customer-auth.js"), read("server/src/routes/seller-auth.js"), read("server/src/routes/account-password-recovery.js"), read("server/src/routes/store.js"), read("server/src/routes/payments.js"), read("server/src/routes/discounts.js"), read("server/src/routes/orders.js")].join("\n");
+const api = [read("api/index.js"), read("server/src/config/database.js"), read("server/src/middleware/auth.js"), read("server/src/services/email.js"), read("server/src/services/payments.js"), read("server/src/services/stores.js"), read("server/src/config/plans.js"), read("server/src/utils/identity.js"), read("server/src/routes/customer-auth.js"), read("server/src/routes/seller-auth.js"), read("server/src/routes/account-password-recovery.js"), read("server/src/routes/store.js"), read("server/src/routes/payments.js"), read("server/src/routes/discounts.js"), read("server/src/routes/orders.js"), read("server/src/services/order-pricing.js"), read("server/src/services/inventory.js"), read("server/src/services/notification-outbox.js")].join("\n");
 const workflow = read(".github/workflows/deploy-pages.yml");
 
 check("Product modal CSS uses real line breaks and does not contain escaped newline tokens",
@@ -56,21 +56,28 @@ check("Storefront carts persist for guests and customers, stay store-scoped, and
 check("Customer order history requires a customer-authenticated API route",
   /app\.get\('\/api\/customer\/orders',customerAuth/.test(api));
 check("Guest checkout accepts customer details without registration while validating optional customer sessions",
-  /app\.post\('\/api\/orders',async/.test(api) &&
-  /customerPayload\?\.sub\|\|null/.test(api) &&
-  /guestCheckout:!customerPayload/.test(api) &&
-  /customerName\|\|!customerPhone/.test(api) &&
+  /app\.post\('\/api\/orders',checkoutLimit,async/.test(api) &&
+  /resolveOrderCustomer\(req,database/.test(api) &&
+  /guestCheckout:!customer/.test(api) &&
+  /GUEST_EMAIL_REQUIRED/.test(api) &&
   /customerConfirmationTokenHash/.test(api) &&
   /INVALID_CUSTOMER_SESSION/.test(api));
-check("Guest checkout sends no empty bearer token and does not require customer registration",
-  /headers:\{Authorization:localStorage\.getItem\("quickcart_customer_token"\)\?"Bearer "\+localStorage\.getItem\("quickcart_customer_token"\):""\}/.test(app));
+check("Guest checkout sends no empty bearer token and submits a reviewed server quote",
+  /headers:\{Authorization:customerToken\?"Bearer "\+customerToken:""\}/.test(app) &&
+  /quoteVersion:orderQuote\.quoteVersion/.test(app));
 check("Order idempotency has a database uniqueness constraint",
   /createIndex\(\{storeId:1,clientOrderId:1\},\{unique:true/.test(api));
-check("Seller order deletion is store-scoped and only allowed after inventory is reconciled",
+check("Seller order archival is store-scoped, terminal-status-only, and retains order history",
   /app\.delete\('\/api\/orders\/:id',auth/.test(api) &&
   /findOne\(\{id:req\.params\.id,storeId:store\.id\}\)/.test(api) &&
-  /!\['cancelled','delivered','picked_up'\]\.includes\(current\.status\)/.test(api) &&
-  /deleteOne\(\{id:req\.params\.id,storeId:store\.id,status:current\.status\}\)/.test(api));
+  /!\["cancelled","delivered","picked_up"\]\.includes\(current\.status\)/.test(api) &&
+  /archivedAt:\{\$exists:false\}/.test(api) &&
+  /historyRetained:true/.test(api));
+check("Store deletion preserves order history and blocks deletion while inventory is reserved",
+  api.includes("STORE_HAS_ORDER_HISTORY") &&
+  api.includes("STORE_HAS_ACTIVE_RESERVATIONS") &&
+  api.includes('\"inventoryReservations.state\":\"reserved\"') &&
+  !/orders\\.deleteMany\\(\\{storeId:store\\.id\\}\\)/.test(api));
 check("Customer accounts cannot retain seller credentials or enter the seller dashboard",
   /localStorage\.removeItem\("quickcart_token"\);localStorage\.removeItem\("quickcart_store_id"\);localStorage\.removeItem\("quickcart_login_at"\);localStorage\.setItem\("quickcart_customer_token"/.test(app) &&
   /if\(route\.type!=="app"\|\|!\(customerSession\|\|localStorage\.getItem\("quickcart_customer_token"\)\)\)return;localStorage\.removeItem\("quickcart_token"\)/.test(app) &&
@@ -91,15 +98,18 @@ check("Analytics graphs use real order timestamps and totals with selectable rep
   /chart-sales-line/.test(css) && /analytics-bars/.test(css));
 check("Customer checkout defaults to pickup",
   /\[ful,setFul\]=useState\("pickup"\)/.test(app));
-check("Checkout retries reuse an idempotency key only for the same cart and checkout details",
-  /checkoutFingerprint=JSON\.stringify/.test(app) && /savedCheckout\.fingerprint===checkoutFingerprint/.test(app) && /localStorage\.setItem\(clientOrderKey,JSON\.stringify\(\{id:clientOrderId,fingerprint:checkoutFingerprint\}\)\)/.test(app) && /localStorage\.removeItem\(clientOrderKey\)/.test(app));
+check("Checkout retries reuse a UUID idempotency key only for the same cart and checkout details",
+  /checkoutFingerprint=JSON\.stringify/.test(app) && /getCheckoutRequestId\(clientOrderKey,checkoutFingerprint\)/.test(app) &&
+  /getCheckoutRequestId\(storageKey, fingerprint\)/.test(app) && app.includes("saved.fingerprint === fingerprint") &&
+  /clearCheckoutRequestId\(clientOrderKey\)/.test(app));
 check("Customer receipt OCR validates uploads and always releases worker resources",
   /file\.size>10\*1024\*1024/.test(app) &&
   /if\(worker\)try\{await worker\.terminate\(\)\}catch\{\}/.test(app) &&
   /URL\.revokeObjectURL\(preview\)/.test(app));
-check("Checkout idempotency does not reuse un-fingerprinted legacy keys",
-  /savedCheckout&&typeof savedCheckout==="object"&&savedCheckout\.fingerprint===checkoutFingerprint\?savedCheckout\.id:""/.test(app) &&
-  !/typeof savedCheckout==="string"\?savedCheckout/.test(app));
+check("Checkout idempotency rejects malformed and legacy un-fingerprinted keys",
+  app.includes("UUID_V4.test(String(saved.id || \"\"))") &&
+  app.includes("createCheckoutRequestId()") &&
+  !app.includes("typeof saved === \"string\" ? saved"));
 check("Buyer and seller accounts both expose secure forgot-password and reset-password flows",
   app.includes("account-recovery") &&
   app.includes("Forgot password?") &&
@@ -153,15 +163,14 @@ check("Server order history remains authoritative after reload while preserving 
   /whatsappSent:order\.whatsappSent===true\|\|currentById\.get\(String\(order\.id\)\)\?\.whatsappSent===true/.test(app) &&
   /localStorage\.getItem\("qc_whatsapp_sent:"\+String\(order\.id\)\)==="1"/.test(app) &&
   /setCustomerOrders\(dedupeCustomerOrders\(updates\)\)/.test(app));
-check("Customer order quantity changes validate stock, preserve minimum quantities, and restore stock on reductions or cancellations",
+check("Customer order quantity changes use idempotent inventory reservations and preserve minimum quantities",
   /\/api\/orders\/:id\/customer-update/.test(api) &&
   /customerConfirmationTokenHash/.test(api) &&
-  /status:\{\$in:\['new','confirmed'\]\}/.test(api) &&
-  /\$inc:\{stock:Math\.max\(0,Number\(item\.quantity\)\|\|0\)\}/.test(api) &&
-  /\$inc:\{stock:1\}/.test(api) &&
-  /if\(action==='increase'\)/.test(api) &&
-  /stock:\{\$gt:0\}/.test(api) &&
-  /Each item must stay at quantity 1 or more/.test(api));
+  /status:\{\$in:\["new","confirmed"\]\}/.test(api) &&
+  /reserveAdditionalInventory\(database,\{orderId:order\.id,storeId:order\.storeId,productId:itemId,quantity:1,changeId,now:clock\}\)/.test(api) &&
+  /releaseAdditionalInventory\(database,\{orderId:order\.id,storeId:order\.storeId,productId:itemId,quantity:1,changeId,now:clock\}\)/.test(api) &&
+  /if\(action==="increase"\)/.test(api) &&
+  /Each item must stay at quantity one or more/.test(api));
 check("Customer order tracking exposes plus/minus and cancel actions and refreshes storefront data after changes",
   /onModifyOrder/.test(app) &&
   /action:"reduce",itemId:item\.id/.test(app) &&
@@ -172,10 +181,11 @@ check("Customer order tracking exposes plus/minus and cancel actions and refresh
 check("Customer order edits recover through a current, audience-scoped customer session",
   /const customerToken=localStorage\.getItem\("quickcart_customer_token"\)/.test(app) &&
   /headers:customerToken\?\{Authorization:"Bearer "\+customerToken\}:\{\}/.test(app) &&
-  /audience:'quickcart-customer'/.test(api) &&
-  /currentCustomer/.test(api) &&
-  /authVersion/.test(api) &&
-  /String\(currentCustomer\.email\|\|''\)\.trim\(\)\.toLowerCase\(\)===String\(order\.customerEmail\|\|''\)\.trim\(\)\.toLowerCase\(\)/.test(api));
+  /audience:"quickcart-customer"/.test(api) &&
+  /customer_users"\)\.findOne/.test(api) &&
+  /current\.emailVerified!==true/.test(api) &&
+  /Number\(payload\.authVersion\|\|0\)!==Number\(current\.authVersion\|\|0\)/.test(api) &&
+  /normalizeEmail\(order\.customerEmail\)===normalizeEmail\(customer\.email\)/.test(api));
 check("Startup no longer deletes saved customer order confirmation tokens",
   /localStorage\.setItem\("qc_order_reset_v1","done"\)/.test(app) &&
   !/localStorage\.removeItem\(key\)[^\n]*qc_customer_orders|key\.startsWith\("qc_order_token:"\)[^\n]*removeItem/.test(app));
@@ -213,12 +223,12 @@ check("Customer order tracking deduplicates repeated order IDs, idempotency keys
   /seenClientIds\.has\(clientKey\)/.test(app) &&
   /Math\.abs\(created-previous\)<=5000/.test(app) &&
   /setCustomerOrders\(dedupeCustomerOrders\(remote\.map/.test(app) &&
-  /setCustomerOrders\(xs=>dedupeCustomerOrders\(\[savedOrder,\.\.\.xs\]\)\.slice\(0,10\)\)/.test(app));
+  /setCustomerOrders\(current=>dedupeCustomerOrders\(\[savedOrder,\.\.\.current\]\)\.slice\(0,10\)\)/.test(app));
 
-check("Customer order quantities use plus and minus controls and are updated by the backend",
+check("Customer order quantities use plus and minus controls backed by idempotent inventory adjustments",
   /action:"increase"/.test(app) && /action:"reduce"/.test(app) &&
-  /!\['reduce','increase'\]\.includes\(action\)/.test(api) && /action==='increase'/.test(api) && /stock:\{\$gt:0\}/.test(api) &&
-  /Each item must stay at quantity 1 or more/.test(api));
+  /reserveAdditionalInventory/.test(api) && /releaseAdditionalInventory/.test(api) &&
+  /Each item must stay at quantity one or more/.test(api));
 
 check("Service worker refreshes cached shell and fetches JS/CSS assets network-first",
   /const CACHE = 'quickcart-shell-v5'/.test(serviceWorker) &&
@@ -226,8 +236,7 @@ check("Service worker refreshes cached shell and fetches JS/CSS assets network-f
   serviceWorker.includes("fetch(request, { cache: 'no-store' })"));
 
 check("WhatsApp checkout uses the shared QuickCart number with an encoded order-routing reference",
-  /const encodedText=encodeURIComponent\(text\)/.test(app) &&
-  /const whatsappUrl="https:\/\/wa\.me\/"\+phoneDigits\+"\?text="\+encodedText/.test(app) &&
+  /const whatsappUrl="https:\/\/wa\.me\/"\+phoneDigits\+"\?text="\+encodeURIComponent\(text\)/.test(app) &&
   /const whatsappConfig=await api\("\/api\/whatsapp\/public-config"\)/.test(app) &&
   /"Order ID: "\+order\.orderId/.test(app) &&
   /app\.get\('\/api\/whatsapp\/public-config'/.test(api) &&
@@ -237,39 +246,39 @@ check("Checkout opens WhatsApp safely and validates the central number before cr
   app.indexOf('whatsappWindow=window.open("about:blank","_blank")') >= 0 &&
   app.indexOf('whatsappWindow=window.open("about:blank","_blank")') < app.indexOf('const whatsappConfig=await api("/api/whatsapp/public-config")') &&
   app.indexOf('const whatsappConfig=await api("/api/whatsapp/public-config")') < app.indexOf('if(phoneDigits.length<8||phoneDigits.length>15)') &&
-  app.indexOf('if(phoneDigits.length<8||phoneDigits.length>15)') < app.indexOf('const order=await api("/api/orders"'));
+  app.indexOf('if(phoneDigits.length<8||phoneDigits.length>15)') < app.indexOf('order=await api("/api/orders"'));
 check("Checkout has a per-store duplicate-submit lock and stable retry idempotency key",
   /quickcart_checkout_lock:/.test(app) &&
   /sessionStorage\.getItem\(checkoutLockKey\)==="1"/.test(app) &&
   /clientOrderId/.test(app) &&
   /clientOrderKey/.test(app));
 
-check("Order retries replay only the same customer's existing store order",
-  /findOne\(\{storeId,clientOrderId,customerEmail\}\)/.test(api) &&
-  /replayed:true/.test(api) &&
+check("Order retries replay only the same buyer's existing store order under a UUID idempotency key",
+  /findOne\(\{storeId:request\.storeId,clientOrderId\}\)/.test(api) &&
+  /orderFingerprint===fingerprint/.test(api) && /checkoutOwnerKey===ownerKey/.test(api) &&
   /orders_store_clientOrder_unique/.test(api));
 check("Customer order edits use compare-and-set status and item snapshots to reject stale concurrent updates",
-  /const eligible=\{id:order\.id,status:\{\$in:\['new','confirmed'\]\},items:order\.items\}/.test(api) &&
+  /status:\{\$in:\["new","confirmed"\]\},items:order\.items/.test(api) &&
   /order changed elsewhere\. Refresh tracking and try again\./.test(api) &&
   /if\(!result\.modifiedCount\)/.test(api));
-check("Stock reservations are restored when order creation fails partway through",
-  /const changed=\[\]/.test(api) &&
-  /changed\.push\(item\)/.test(api) &&
-  /for\(const item of changed\)/.test(api) &&
-  /\$inc:\{stock:item\.quantity\}/.test(api));
-check("Order cancellation restores stock only after a successful conditional status change",
-  /orders\.updateOne\(eligible,\{\$set:\{status:'cancelled',updatedAt\}\}\)/.test(api) &&
+check("Order creation reserves stock with an idempotent ledger and reconciles partial failures safely",
+  /reserveOrderInventory\(database/.test(api) &&
+  /releaseOrderInventory\(database/.test(api) &&
+  /inventory_reservations/.test(api) &&
+  /INVENTORY_RECONCILIATION_REQUIRED/.test(api));
+check("Order cancellation restores reserved stock only after a conditional status change",
+  /orders\.updateOne\(\{id:current\.id,storeId:store\.id,status:current\.status,fulfillment:current\.fulfillment\}/.test(api) &&
   /if\(!result\.modifiedCount\)return res\.status\(409\)/.test(api) &&
-  /for\(const item of order\.items\|\|\[\]\)await database\.collection\('products'\)\.updateOne/.test(api));
+  /await releaseOrderInventory\(database,current\.id,store\.id/.test(api));
 
-check("Seller order status cannot reopen cancelled orders or cancel already dispatched/completed orders",
-  /if\(current\.status==='cancelled'\)return res\.status\(409\)\.json\(\{error:'Cancelled orders cannot be reopened/.test(api) &&
-  /if\(status==='cancelled'&&\['shipped','delivered','picked_up'\]\.includes\(current\.status\)\)return res\.status\(409\)/.test(api) &&
-  /if\(status==='cancelled'&&!\['cancelled','delivered','picked_up'\]\.includes\(current\.status\)\)/.test(api));
+check("Seller order status cannot reopen cancelled orders or cancel paid orders after dispatch",
+  /if\(current\.status==="cancelled"\)return res\.status\(409\)\.json\(\{error:"Cancelled orders cannot be reopened/.test(api) &&
+  /if\(status==="cancelled"&&\["paid","awaiting_transfer"\]\.includes\(String\(current\.paymentStatus\|\|""\)\)\)/.test(api) &&
+  /shipped:\["delivered"\],delivered:\[\],picked_up:\[\],cancelled:\[\]/.test(api));
 
 
 check("Seller order status changes follow fulfillment-specific transitions and tracking includes picked-up orders",
-  /const nextStatuses=\{new:\[\x27confirmed\x27,\x27cancelled\x27\],confirmed:\[\x27processing\x27,\x27cancelled\x27\],processing:current\.fulfillment===\x27delivery\x27\?\[\x27shipped\x27,\x27cancelled\x27\]:\[\x27ready\x27,\x27cancelled\x27\],ready:current\.fulfillment===\x27delivery\x27\?\[\x27cancelled\x27\]:\[\x27picked_up\x27,\x27cancelled\x27\],shipped:\[\x27delivered\x27\],delivered:\[\],picked_up:\[\],cancelled:\[\]\}/.test(api) &&
+  /const nextStatuses=\{new:\["confirmed","cancelled"\],confirmed:\["processing","cancelled"\],processing:current\.fulfillment==="delivery"\?\["shipped","cancelled"\]:\["ready","cancelled"\],ready:current\.fulfillment==="delivery"\?\["cancelled"\]:\["picked_up","cancelled"\],shipped:\["delivered"\],delivered:\[\],picked_up:\[\],cancelled:\[\]\}/.test(api) &&
   /if\(!nextStatuses\[current\.status\]\?\.includes\(status\)\)return res\.status\(409\)/.test(api) &&
   /const statuses=\["all","new","confirmed","processing","ready","shipped","delivered","picked_up","cancelled"\]/.test(app) &&
   /o\.fulfillment==="delivery"\?\["shipped","cancelled"\]:\["ready","cancelled"\]/.test(app) &&
@@ -322,13 +331,13 @@ check("API infrastructure and external services are isolated from route registra
   /export function createAuthServices/.test(read("server/src/middleware/auth.js")));
 
 
-check("Manual catalogue orders reserve stock safely and roll back partial reservations",
+check("Manual catalogue orders reserve stock through a durable ledger and compensate partial reservations",
   /inventoryTracked:Boolean\(product\)/.test(api) &&
-  /requestedByProduct\.set\(item\.id/.test(api) &&
-  /stock:\{\$gte:quantity\}/.test(api) &&
-  /reserved\.push\(\{id:productId,quantity\}\)/.test(api) &&
-  /for\(const item of reserved\)await database\.collection\('products'\)\.updateOne/.test(api) &&
-  /inventoryReservation:'reserved'/.test(api));
+  /const quantities=new Map\(\)/.test(api) &&
+  /for\(const \[productId,quantity\] of quantities\)/.test(api) &&
+  /reserveOrderInventory\(database,\{orderId:order\.id,storeId:store\.id,item:\{id:productId,name:product\?\.name,quantity\},now:clock\}\)/.test(api) &&
+  /releaseOrderInventory\(database,order\.id,store\.id/.test(api) &&
+  /inventoryReservations/.test(api) && /state:\s*"reserved"/.test(api));
 
 check("Every route family that handles credentials or tenant data declares an explicit rate-limit guard",
   ["server/src/routes/admin.js","server/src/routes/admin-support.js","server/src/routes/orders.js","server/src/routes/payments.js","server/src/mcp/quickcart-connect.js","server/src/mcp/quickcart-buyer-mcp.js","server/src/mcp/quickcart-developer-mcp.js"]

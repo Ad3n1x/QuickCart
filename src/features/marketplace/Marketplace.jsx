@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useState} from "react";
+import React,{useEffect,useMemo,useRef,useState} from "react";
 import { api } from "../../lib/api.js";
 import { body } from "../../lib/json.js";
 import { fmt } from "../../lib/format.js";
@@ -7,6 +7,7 @@ import { BASE } from "../../lib/navigation.js";
 import { demoCatalog } from "./demoCatalog.js";
 import PhoneField from "../../components/forms/PhoneField.jsx";
 import { isValidInternationalPhone,normalizePhone } from "../../lib/phone.js";
+import { clearCheckoutRequestId,getCheckoutRequestId } from "../../lib/checkout-id.js";
 import QuickCartConnect from "../integrations/QuickCartConnect.jsx";
 import "../../styles/marketplace.css";
 import "../../styles/marketplace-effects.css";
@@ -26,14 +27,17 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
  const [loading,setLoading]=useState(true),[error,setError]=useState("");
  const [query,setQuery]=useState(""),[category,setCategory]=useState("All"),[sort,setSort]=useState("recent");
  const [cart,setCart]=useState({}),[cartOpen,setCartOpen]=useState(false);
- const [buyer,setBuyer]=useState({name:customer?.name||"",phone:customer?.phone||"",address:"",whatsappOptIn:false});
+ const [buyer,setBuyer]=useState({name:customer?.name||"",email:customer?.email||"",phone:customer?.phone||"",address:"",whatsappOptIn:false});
  const [fulfillment,setFulfillment]=useState({});
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[results,setResults]=useState([]);
  const [showStores,setShowStores]=useState(false),[inStockOnly,setInStockOnly]=useState(false),[favorites,setFavorites]=useState([]);
+ const [quotes,setQuotes]=useState({}),[quoteLoading,setQuoteLoading]=useState({}),[quoteRefresh,setQuoteRefresh]=useState(0);
+ const recoveryClaimStarted=useRef(false);
+ const [recoveryEmail,setRecoveryEmail]=useState(customer?.email||""),[recoveryPhone,setRecoveryPhone]=useState(customer?.phone||""),[recoveryBusy,setRecoveryBusy]=useState(false),[recoveryMessage,setRecoveryMessage]=useState(""),[recoveredOrders,setRecoveredOrders]=useState([]),[claimBusy,setClaimBusy]=useState(false);
 
  const load=async()=>{setLoading(true);setError("");try{const data=await api("/api/marketplace");setCatalog({stores:data.stores||[],products:data.products||[]});}catch(e){setError(e.message||"Marketplace could not be loaded.");}finally{setLoading(false)}};
  useEffect(()=>{if(demoMode){setCatalog(demoCatalog);setLoading(false);return}load()},[demoMode]);
- useEffect(()=>{if(customer?.name)setBuyer(x=>({...x,name:x.name||customer.name}))},[customer?.name]);
+ useEffect(()=>{if(customer?.name||customer?.email)setBuyer(x=>({...x,name:x.name||customer?.name||"",email:customer?.email||x.email}))},[customer?.name,customer?.email]);
  const categories=useMemo(()=>["All",...Array.from(new Set(catalog.products.map(p=>p.category||"General"))).sort()], [catalog.products]);
  const filtered=useMemo(()=>catalog.products.filter(p=>(category==="All"||(p.category||"General")===category)&&(!inStockOnly||Number(p.stock)>0)&&(!query||[p.name,p.description,p.store?.storeName,p.category].join(" ").toLowerCase().includes(query.toLowerCase()))).sort((a,b)=>sort==="low"?Number(a.price)-Number(b.price):sort==="high"?Number(b.price)-Number(a.price):new Date(b.createdAt||0)-new Date(a.createdAt||0)),[catalog.products,category,query,sort,inStockOnly]);
  const cartLines=useMemo(()=>Object.entries(cart).map(([id,quantity])=>{const p=catalog.products.find(x=>x.id===id);return p?{...p,quantity:Math.min(Number(quantity)||0,Number(p.stock)||0)}:null}).filter(x=>x&&x.quantity>0),[cart,catalog.products]);
@@ -44,48 +48,132 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
  const toggleFavorite=id=>setFavorites(current=>current.includes(id)?current.filter(value=>value!==id):[...current,id]);
  const total=group=>group.items.reduce((n,x)=>n+Number(x.price||0)*x.quantity,0);
  const setMode=(storeId,value)=>setFulfillment(x=>({...x,[storeId]:value}));
+ const checkoutEmail=String(customer?.email||buyer.email||"").trim().toLowerCase();
+ const checkoutPhone=normalizePhone(buyer.phone);
+ const checkoutEmailValid=/^[^\s@]{1,128}@[^\s@]{1,190}\.[^\s@]{2,63}$/.test(checkoutEmail);
+ const quoteRequestFor=group=>({storeId:group.store.id,customerName:buyer.name.trim(),customerPhone:checkoutPhone,customerEmail:checkoutEmail,whatsappOptIn:buyer.whatsappOptIn===true,address:(fulfillment[group.store.id]||"pickup")==="delivery"?buyer.address.trim():"Pickup from store",fulfillment:fulfillment[group.store.id]||"pickup",paymentMethod:"seller_direct",items:group.items.map(item=>({id:item.id,quantity:item.quantity}))});
+ const quoteMatches=group=>{const quote=quotes[String(group.store.id)];return Boolean(quote?.quoteVersion&&quote.requestFingerprint===JSON.stringify(quoteRequestFor(group)))};
+
+ useEffect(()=>{
+  if(demoMode||!groups.length||!buyer.name.trim()||!isValidInternationalPhone(buyer.phone)||!checkoutEmailValid){setQuotes({});setQuoteLoading({});return}
+  let cancelled=false;
+  const customerToken=(()=>{try{return localStorage.getItem("quickcart_customer_token")||""}catch{return ""}})();
+  setQuotes({});setQuoteLoading(Object.fromEntries(groups.map(group=>[String(group.store.id),true])));
+  const timer=setTimeout(()=>{
+   Promise.all(groups.map(async group=>{
+    const storeId=String(group.store.id),payload=quoteRequestFor(group),requestFingerprint=JSON.stringify(payload);
+    try{
+     const quote=await api("/api/orders/quote",{method:"POST",headers:{Authorization:customerToken?"Bearer "+customerToken:""},body:body(payload)});
+     return [storeId,{...quote,requestFingerprint},null];
+    }catch(error){return [storeId,null,error.message||"Current pricing is unavailable. Try again shortly."]}
+   })).then(results=>{
+    if(cancelled)return;
+    setQuotes(Object.fromEntries(results.filter(([,quote])=>quote).map(([id,quote])=>[id,quote])));
+    setQuoteLoading(Object.fromEntries(results.map(([id])=>[id,false])));
+    const failed=results.find(([,quote,error])=>!quote&&error);
+    if(failed)setMessage(failed[2]);
+   });
+  },350);
+  return()=>{cancelled=true;clearTimeout(timer)};
+ },[demoMode,groups,buyer.name,buyer.phone,checkoutEmail,buyer.address,buyer.whatsappOptIn,checkoutEmailValid,fulfillment,quoteRefresh]);
+
+ useEffect(()=>{if(customer?.email)setRecoveryEmail(customer.email);if(customer?.phone)setRecoveryPhone(customer.phone)},[customer?.email,customer?.phone]);
+ useEffect(()=>{
+  if(demoMode||typeof window==="undefined")return;
+  const hash=window.location.hash;
+  if(!hash.startsWith("#recover=")||recoveryClaimStarted.current)return;
+  const token=new URLSearchParams(hash.slice(1)).get("recover")||"";
+  history.replaceState(history.state,"",window.location.pathname+window.location.search);
+  if(!/^[a-f0-9]{64}$/i.test(token)){setRecoveryMessage("This recovery link is invalid or expired. Request a new link.");return}
+  recoveryClaimStarted.current=true;setClaimBusy(true);setRecoveryMessage("Validating your one-time recovery link…");
+  api("/api/orders/guest-recovery/claim",{method:"POST",headers:{Authorization:""},body:body({token})}).then(result=>{
+   const orders=Array.isArray(result.orders)?result.orders:[];let savedCount=0;
+   for(const order of orders){
+    if(!order?.orderId||!/^[a-f0-9]{64}$/i.test(String(order.confirmationToken||"")))continue;
+    try{
+     localStorage.setItem("qc_order_token:"+String(order.orderId),String(order.confirmationToken));
+     const key="qc_guest_orders:"+String(order.storeId);let previous=[];
+     try{previous=JSON.parse(localStorage.getItem(key)||"[]")}catch{}
+     const summary={id:order.orderId,guestCheckout:true,storeName:order.storeName||"QuickCart Store",storeSlug:order.storeSlug||"",storeId:order.storeId,fulfillment:order.fulfillment,total:Number(order.total||0),currency:order.currency||"NGN",status:order.status||"new",createdAt:order.createdAt,items:Array.isArray(order.items)?order.items.map(({id,name,price,quantity})=>({id,name,price,quantity})):[]};
+     localStorage.setItem(key,JSON.stringify([summary,...(Array.isArray(previous)?previous.filter(item=>String(item?.id)!==String(summary.id)):[])].slice(0,10)));
+     savedCount++;
+    }catch{}
+   }
+   setRecoveredOrders(orders.filter(order=>order?.orderId));
+   setRecoveryMessage(savedCount?`Recovered ${savedCount} guest order${savedCount===1?"":"s"}. Open a seller storefront to view secure tracking.`:orders.length?"Orders were recovered, but this browser could not save the secure tracking tokens. Enable local storage and request a fresh recovery link.":"No eligible guest orders were found for this recovery link.");
+  }).catch(error=>{setRecoveryMessage(error.message||"This recovery link could not be used. Request a new link.")}).finally(()=>setClaimBusy(false));
+ },[demoMode]);
+
+ const requestRecovery=async event=>{
+  event.preventDefault();setRecoveryMessage("");
+  if(!isValidInternationalPhone(recoveryPhone)){setRecoveryMessage("Enter the phone number with its country code that you used for checkout.");return}
+  setRecoveryBusy(true);
+  try{const result=await api("/api/orders/guest-recovery/request",{method:"POST",headers:{Authorization:""},body:body({email:recoveryEmail.trim().toLowerCase(),phone:normalizePhone(recoveryPhone)})});setRecoveryMessage(result.message||"If matching guest orders were found, a recovery link was sent to the checkout email.")}
+  catch(error){setRecoveryMessage(error.message||"Could not request guest order recovery. Try again later.")}
+  finally{setRecoveryBusy(false)}
+ };
 
  const checkout=async targetGroup=>{
   if(demoMode){setMessage("Demo checkout only — no order or payment will be submitted.");return}
   if(busy)return;
-   if(!buyer.name.trim()||!buyer.phone.trim()){setMessage("Enter your name and phone number before checkout.");return}
-   if(!isValidInternationalPhone(buyer.phone)){setMessage("Enter a valid phone number with its country code.");return}
-   const internationalPhone=normalizePhone(buyer.phone);
+  if(!buyer.name.trim()||!buyer.phone.trim()){setMessage("Enter your name and phone number before checkout.");return}
+  if(!isValidInternationalPhone(buyer.phone)){setMessage("Enter a valid phone number with its country code.");return}
+  if(!checkoutEmailValid){setMessage("Enter a valid email address so you can recover guest orders if this device is unavailable.");return}
   const targets=targetGroup?[targetGroup]:groups;
   if(!targets.length)return;
-  for(const group of targets){const mode=fulfillment[group.store.id]||"pickup";if(mode==="delivery"&&!buyer.address.trim()){setMessage("Enter a delivery address before checking out.");return}}
+  for(const group of targets){
+   const mode=fulfillment[group.store.id]||"pickup";
+   if(mode==="delivery"&&!buyer.address.trim()){setMessage("Enter a delivery address before checking out.");return}
+   const quote=quotes[String(group.store.id)],fingerprint=JSON.stringify(quoteRequestFor(group));
+   if(!quote?.quoteVersion||quote.requestFingerprint!==fingerprint){
+    setMessage(quoteLoading[String(group.store.id)]?"Checking current catalogue prices. Review the quote before confirming.":"Fetch and review the latest server-priced order summary before checking out.");
+    return;
+   }
+  }
   setBusy(true);setMessage("");
   let completed=0;
   try{
    for(const group of targets){
     const mode=fulfillment[group.store.id]||"pickup";
-    const fingerprint=JSON.stringify({storeId:group.store.id,customerEmail:customer?.email||"",customerName:buyer.name.trim(),customerPhone:internationalPhone,whatsappOptIn:buyer.whatsappOptIn===true,address:mode==="delivery"?buyer.address.trim():"Pickup from store",fulfillment:mode,items:group.items.map(x=>({id:x.id,quantity:x.quantity})).sort((a,b)=>String(a.id).localeCompare(String(b.id)))});
+    const quote=quotes[String(group.store.id)];
+    const internationalPhone=normalizePhone(buyer.phone);
+    const fingerprint=JSON.stringify({storeId:group.store.id,customerEmail:checkoutEmail,customerName:buyer.name.trim(),customerPhone:internationalPhone,whatsappOptIn:buyer.whatsappOptIn===true,address:mode==="delivery"?buyer.address.trim():"Pickup from store",fulfillment:mode,items:group.items.map(item=>({id:item.id,quantity:item.quantity})).sort((a,b)=>String(a.id).localeCompare(String(b.id)))});
     const idempotencyKey="quickcart_marketplace_checkout:"+group.store.id;
-    let saved=null;try{saved=JSON.parse(localStorage.getItem(idempotencyKey)||"null")}catch{}
-    const clientOrderId=saved&&saved.fingerprint===fingerprint?saved.id:(globalThis.crypto?.randomUUID?.()||("qc-market-"+Date.now()+"-"+Math.random().toString(36).slice(2)));
-    localStorage.setItem(idempotencyKey,JSON.stringify({id:clientOrderId,fingerprint}));
-    const response=await api("/api/orders",{method:"POST",headers:{Authorization:localStorage.getItem("quickcart_customer_token")?"Bearer "+localStorage.getItem("quickcart_customer_token"):""},body:body({storeId:group.store.id,clientOrderId,customerName:buyer.name.trim(),customerPhone:internationalPhone,customerEmail:customer?.email||"",whatsappOptIn:buyer.whatsappOptIn===true,address:mode==="delivery"?buyer.address.trim():"Pickup from store",fulfillment:mode,paymentMethod:"seller_direct",items:group.items.map(x=>({id:x.id,quantity:x.quantity}))})});
-    localStorage.removeItem(idempotencyKey);
-    localStorage.setItem("qc_order_token:"+response.orderId,response.confirmationToken);
-    const orderResult={store:group.store,orderId:response.orderId,total:Number(response.total||total(group)),status:"created",url:""};
+    const clientOrderId=getCheckoutRequestId(idempotencyKey,fingerprint);
+    const customerToken=(()=>{try{return localStorage.getItem("quickcart_customer_token")||""}catch{return ""}})();
+    let response;
+    try{
+     response=await api("/api/orders",{method:"POST",headers:{Authorization:customerToken?"Bearer "+customerToken:""},body:body({storeId:group.store.id,clientOrderId,quoteVersion:quote.quoteVersion,customerName:buyer.name.trim(),customerPhone:internationalPhone,customerEmail:checkoutEmail,whatsappOptIn:buyer.whatsappOptIn===true,address:mode==="delivery"?buyer.address.trim():"Pickup from store",fulfillment:mode,paymentMethod:"seller_direct",items:group.items.map(item=>({id:item.id,quantity:item.quantity}))})});
+    }catch(error){
+     if(error.code==="ORDER_QUOTE_CHANGED"&&error.quote){setQuotes(current=>({...current,[String(group.store.id)]:{...error.quote,requestFingerprint:JSON.stringify(quoteRequestFor(group))}}));setMessage("Catalogue pricing changed. Review the updated seller total and confirm again.");}
+     if(["INSUFFICIENT_STOCK","PRODUCT_UNAVAILABLE"].includes(error.code))clearCheckoutRequestId(idempotencyKey);
+     throw error;
+    }
+    clearCheckoutRequestId(idempotencyKey);
+    if(response.confirmationToken){try{localStorage.setItem("qc_order_token:"+response.orderId,response.confirmationToken)}catch{}}
+
+    const orderResult={store:group.store,orderId:response.orderId,total:Number(response.total??quote.total),status:"created",url:""};
     if(!customer){
-     const guestOrder={id:response.orderId,guestCheckout:true,storeName:group.store.storeName,storeId:group.store.id,fulfillment:mode,total:orderResult.total,status:"new",createdAt:new Date().toISOString(),items:group.items.map(x=>({id:x.id,name:x.name,price:x.price,quantity:x.quantity}))};
+     const guestOrder={id:response.orderId,guestCheckout:true,storeName:group.store.storeName,storeSlug:group.store.slug||"",storeId:group.store.id,fulfillment:mode,total:orderResult.total,currency:response.currency||quote.currency,status:"new",createdAt:response.createdAt||new Date().toISOString(),items:quote.items.map(item=>({id:item.id,name:item.name,price:item.price,quantity:item.quantity}))};
      const guestKey="qc_guest_orders:"+group.store.id;let previous=[];try{previous=JSON.parse(localStorage.getItem(guestKey)||"[]")}catch{}
-     localStorage.setItem(guestKey,JSON.stringify([guestOrder,...(Array.isArray(previous)?previous:[])].slice(0,10)));
+     try{localStorage.setItem(guestKey,JSON.stringify([guestOrder,...(Array.isArray(previous)?previous.filter(item=>String(item?.id)!==String(guestOrder.id)):[])].slice(0,10)))}catch{}
     }
     const phone=phoneForWhatsApp(group.store.vendorPhone);
     if(phone){
-     const lines=group.items.map(x=>x.quantity+" × "+x.name+" — "+money(x.price*x.quantity));
-     const text=["🛍️ QUICKCART ORDER","Store: "+group.store.storeName,"Customer: "+buyer.name,"Phone: "+internationalPhone,"Fulfilment: "+(mode==="delivery"?"Delivery":"Pickup"),mode==="delivery"?"Address: "+buyer.address:"Pickup from store","Payment: Arrange directly with seller","",...lines,"","TOTAL: "+money(orderResult.total),"Order ID: "+response.orderId].join("\n");
+     const lines=quote.items.map(item=>item.quantity+" × "+item.name+" — "+money(item.price*item.quantity));
+     const text=["🛍️ QUICKCART ORDER","Store: "+group.store.storeName,"Customer: "+buyer.name,"Phone: "+internationalPhone,"Fulfilment: "+(mode==="delivery"?"Delivery":"Pickup"),mode==="delivery"?"Address: "+buyer.address:"Pickup from store","Payment: Arrange directly with seller","",...lines,"","Subtotal: "+money(quote.subtotal),...(Number(quote.deliveryFee)>0?["Delivery: "+money(quote.deliveryFee)]:[]),...(Number(quote.discount)>0?["Discount: −"+money(quote.discount)]:[]),"TOTAL: "+money(orderResult.total),"Order ID: "+response.orderId].join("\n");
      orderResult.url="https://wa.me/"+phone+"?text="+encodeURIComponent(text);
     }
-    setResults(prev=>[orderResult,...prev]);
-    setCart(prev=>{const next={...prev};for(const item of group.items)delete next[item.id];return next});
+    setResults(previous=>[orderResult,...previous.filter(item=>String(item.orderId)!==String(orderResult.orderId))]);
+    setCart(previous=>{const next={...previous};for(const item of group.items)delete next[item.id];return next});
     completed++;
    }
    setMessage(targetGroup?"Order created for "+targetGroup.store.storeName+".":"Orders created for "+completed+" sellers. Open each seller's WhatsApp link to complete the handoff.");
-  }catch(e){setMessage((completed?completed+" seller order(s) were created. ":"")+ (e.message||"Checkout could not be completed."));}
-  finally{setBusy(false)}
+  }catch(error){
+   const prefix=completed?completed+" seller order(s) were created. ":"";
+   const text=error.code==="ORDER_QUOTE_CHANGED"?"Catalogue pricing changed. Review the updated quote before retrying.":error.message||"Checkout could not be completed.";
+   setMessage(prefix+text);
+  }finally{setBusy(false)}
  };
 
  return <main className="marketplace-page">
@@ -98,8 +186,9 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
    {showStores&&<div className="market-store-grid">{catalog.stores.map(s=><a className="market-store-card" key={s.id} href={demoMode?"#":BASE + "/store/"+encodeURIComponent(s.slug)} onClick={demoMode?e=>e.preventDefault():undefined}><div className="market-store-avatar">{s.logo?<img src={s.logo} alt=""/>:<Store size={22}/>}</div><div><b>{s.storeName}</b><span>{s.tagline||"Independent seller"}</span><small>{s.productCount||0} products</small></div><ArrowUpRight size={16}/></a>)}</div>}
    {loading?<div className="market-empty">Loading the marketplace…</div>:error?<div className="market-empty"><b>Marketplace unavailable</b><p>{error}</p><button onClick={load}>Try again</button></div>:filtered.length?<div className="market-product-grid">{filtered.map(p=><article className="market-product-card" key={p.id}><button type="button" className={"market-favorite-button"+(favorites.includes(p.id)?" is-saved":"")} aria-label={favorites.includes(p.id)?"Remove "+p.name+" from saved products":"Save "+p.name} aria-pressed={favorites.includes(p.id)} onClick={()=>toggleFavorite(p.id)}><Heart size={17} fill={favorites.includes(p.id)?"currentColor":"none"}/></button><a className="market-product-visual" href={demoMode?"#":BASE + "/store/"+encodeURIComponent(p.store.slug)} onClick={demoMode?e=>e.preventDefault():undefined}>{p.imageUrl?<img src={p.imageUrl} alt={p.name}/>:<span>{p.emoji||"🛍️"}</span>}</a><div className="market-product-info"><a href={demoMode?"#":"/store/"+encodeURIComponent(p.store.slug)} onClick={demoMode?e=>e.preventDefault():undefined} className="market-seller-name">{p.store.storeName}<ArrowUpRight size={12}/></a><h3>{p.name}</h3><p>{p.description||"Available from this seller."}</p><div className="market-product-bottom"><strong>{money(p.price)}</strong><span>{p.stock>0?"In stock":"Out of stock"}</span></div><button className="market-add-button" disabled={!p.stock} onClick={()=>add(p)}><Plus size={16}/> Add to cart</button></div></article>)}</div>:<div className="market-empty"><b>No matching products yet</b><p>Try another search or category.</p></div>}
   </section>
-  <section className="market-content market-faq" aria-labelledby="market-faq-title"><div className="market-section-head"><div><span className="market-kicker">SHOPPING HELP</span><h2 id="market-faq-title">How shopping on QuickCart works</h2><p>Quick answers about browsing stores, orders and seller handoff.</p></div></div><div className="market-faq-list"><details><summary>What is the QuickCart Marketplace?</summary><p>It is a place to discover products from participating independent sellers. Each seller has a public storefront with its own product catalogue.</p></details><details><summary>Can I shop without creating an account?</summary><p>Guest checkout is available. You can enter your name and WhatsApp phone number to create an order without signing in.</p></details><details><summary>How do I complete an order?</summary><p>Add products to your cart, enter the requested contact details, choose an available fulfilment option and create the order. Continue to the seller on WhatsApp when a handoff link is provided.</p></details><details><summary>How do payments work?</summary><p>Payment is arranged directly with the seller. Check the seller’s payment instructions and confirm the amount before paying.</p></details><details><summary>What if my cart contains products from multiple sellers?</summary><p>QuickCart creates a separate order for each seller, because each business manages its own products, payment arrangements and fulfilment.</p></details><details><summary>Who handles delivery?</summary><p>Each seller controls whether pickup or delivery is available. Confirm delivery coverage, fees and estimated timing with the seller.</p></details></div></section>
-  {cartOpen&&<div className="market-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setCartOpen(false)}}><section className="market-cart-panel"><header><div><span className="market-kicker">YOUR BAG</span><h2>Shopping cart <small>({cartCount})</small></h2></div><button className="market-icon-button" onClick={()=>setCartOpen(false)}>×</button></header>{demoMode&&<p className="market-hint">Preview cart only. Checkout will not create a real order or payment.</p>}{cartLines.length===0?(results.length>0?<div className="market-checkout-results"><b>Order created — continue to WhatsApp</b>{results.map(x=><article key={x.orderId}><span>{x.store.storeName} · {money(x.total)}</span>{x.url?<a href={x.url} target="_blank" rel="noreferrer">Open WhatsApp to send order <ArrowUpRight size={13}/></a>:<small>WhatsApp contact unavailable on this store</small>}</article>)}</div>:<div className="market-empty"><ShoppingBag size={30}/><b>Your cart is empty</b><p>Add products from any seller to get started.</p></div>):<><div className="market-buyer-fields"><label>Your name<input value={buyer.name} onChange={e=>setBuyer({...buyer,name:e.target.value})} placeholder="Full name"/></label><PhoneField label="WhatsApp phone" value={buyer.phone} onChange={v=>setBuyer({...buyer,phone:v})} required/><label>Delivery address (if needed)<input value={buyer.address} onChange={e=>setBuyer({...buyer,address:e.target.value})} placeholder="Street, area, city"/></label><label className="market-whatsapp-consent"><input type="checkbox" checked={buyer.whatsappOptIn===true} onChange={e=>setBuyer({...buyer,whatsappOptIn:e.target.checked})}/><span><b>Receive order updates on WhatsApp</b><small>Optional. Each seller included in this checkout may send order and fulfilment updates. Reply STOP to opt out. You can still place your order without selecting this.</small></span></label></div>{groups.length>1&&<button className="market-checkout-all" disabled={busy} onClick={()=>checkout(null)}>{demoMode?"Preview checkout":busy?"Creating seller orders…":"Checkout all sellers"} <ArrowUpRight size={16}/></button>}{groups.map(group=><section className="market-cart-group" key={group.store.id}><header><b>{group.store.storeName}</b><span>{money(total(group))}</span></header>{group.items.map(item=><div className="market-cart-line" key={item.id}><span>{item.name}<small>{money(item.price)} each</small></span><div><button onClick={()=>setQty(item.id,item.quantity-1)} aria-label="Decrease quantity"><Minus size={13}/></button><b>{item.quantity}</b><button onClick={()=>setQty(item.id,item.quantity+1)} disabled={item.quantity>=item.stock} aria-label="Increase quantity"><Plus size={13}/></button><button onClick={()=>setQty(item.id,0)} aria-label="Remove item"><Trash2 size={13}/></button></div></div>)}<label className="market-fulfilment">Fulfilment<select value={fulfillment[group.store.id]||"pickup"} onChange={e=>setMode(group.store.id,e.target.value)}><option value="pickup">Pickup</option>{group.store.deliveryEnabled&&<option value="delivery">Delivery</option>}</select></label><button className="market-checkout-button" disabled={busy} onClick={()=>checkout(group)}>{demoMode?"Preview checkout":busy?"Creating order…":"Checkout this seller"} <ArrowUpRight size={16}/></button></section>)}<p className="market-hint">A combined checkout creates a separate order for each seller. Payments and fulfilment are arranged directly with each business.</p>{message&&<div className="market-message" role="status">{message}</div>}{results.length>0&&<div className="market-checkout-results"><b>Seller order links</b>{results.map(x=><article key={x.orderId}><span>{x.store.storeName} · {money(x.total)}</span>{x.url?<a href={x.url} target="_blank" rel="noreferrer">Open WhatsApp to send order <ArrowUpRight size={13}/></a>:<small>WhatsApp contact unavailable on this store</small>}</article>)}</div>}</>}</section></div>}
+  <section className="market-content market-faq" aria-labelledby="market-faq-title"><div className="market-section-head"><div><span className="market-kicker">SHOPPING HELP</span><h2 id="market-faq-title">How shopping on QuickCart works</h2><p>Quick answers about browsing stores, orders and seller handoff.</p></div></div><div className="market-faq-list"><details><summary>What is the QuickCart Marketplace?</summary><p>It is a place to discover products from participating independent sellers. Each seller has a public storefront with its own product catalogue.</p></details><details><summary>Can I shop without creating an account?</summary><p>Guest checkout is available without an account. Enter your name, recovery email and WhatsApp phone number so a one-time email link can restore order tracking if you change devices.</p></details><details><summary>How do I complete an order?</summary><p>Add products to your cart, enter the requested contact details, choose an available fulfilment option and create the order. Continue to the seller on WhatsApp when a handoff link is provided.</p></details><details><summary>How do payments work?</summary><p>Payment is arranged directly with the seller. Check the seller’s payment instructions and confirm the amount before paying.</p></details><details><summary>What if my cart contains products from multiple sellers?</summary><p>QuickCart creates a separate order for each seller, because each business manages its own products, payment arrangements and fulfilment.</p></details><details><summary>Who handles delivery?</summary><p>Each seller controls whether pickup or delivery is available. Confirm delivery coverage, fees and estimated timing with the seller.</p></details></div></section>
+  {!demoMode&&<section className="market-content market-recovery" aria-labelledby="market-recovery-title"><div className="market-section-head"><div><span className="market-kicker">ORDER ACCESS</span><h2 id="market-recovery-title">Recover guest orders</h2><p>Enter the email and phone number used at checkout. We’ll send a one-time link if matching orders are found.</p></div></div><form className="market-recovery-form" onSubmit={requestRecovery}><label>Email used at checkout<input type="email" value={recoveryEmail} onChange={event=>setRecoveryEmail(event.target.value)} autoComplete="email" required/></label><PhoneField label="Phone used at checkout" value={recoveryPhone} onChange={setRecoveryPhone} required/><button className="market-checkout-button" type="submit" disabled={recoveryBusy||claimBusy}>{recoveryBusy?"Sending recovery link…":"Email me a recovery link"}</button></form>{recoveryMessage&&<p className="market-message" role="status">{recoveryMessage}</p>}{recoveredOrders.length>0&&<div className="market-checkout-results"><b>Recovered orders</b>{recoveredOrders.map(order=><article key={order.orderId}><span>{order.storeName||"QuickCart Store"} · {money(order.total)} · {String(order.status||"new").replaceAll("_"," ")}</span>{order.storeSlug?<a href={BASE+"/store/"+encodeURIComponent(order.storeSlug)}>Open secure order tracking <ArrowUpRight size={13}/></a>:<small>Order tracking restored for this browser.</small>}</article>)}</div>}</section>}
+  {cartOpen&&<div className="market-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setCartOpen(false)}}><section className="market-cart-panel"><header><div><span className="market-kicker">YOUR BAG</span><h2>Shopping cart <small>({cartCount})</small></h2></div><button className="market-icon-button" onClick={()=>setCartOpen(false)}>×</button></header>{demoMode&&<p className="market-hint">Preview cart only. Checkout will not create a real order or payment.</p>}{cartLines.length===0?(results.length>0?<div className="market-checkout-results"><b>Order created — continue to WhatsApp</b>{results.map(x=><article key={x.orderId}><span>{x.store.storeName} · {money(x.total)}</span>{x.url?<a href={x.url} target="_blank" rel="noreferrer">Open WhatsApp to send order <ArrowUpRight size={13}/></a>:<small>WhatsApp contact unavailable on this store</small>}</article>)}</div>:<div className="market-empty"><ShoppingBag size={30}/><b>Your cart is empty</b><p>Add products from any seller to get started.</p></div>):<><div className="market-buyer-fields"><label>Your name<input value={buyer.name} onChange={e=>setBuyer({...buyer,name:e.target.value})} placeholder="Full name" autoComplete="name" required/></label>{customer?<label>Account email<input type="email" value={customer.email||buyer.email||""} readOnly autoComplete="email"/></label>:<label>Email for guest order recovery<input type="email" value={buyer.email||""} onChange={e=>{setBuyer({...buyer,email:e.target.value});setRecoveryEmail(e.target.value)}} placeholder="you@example.com" autoComplete="email" required/></label>}<PhoneField label="WhatsApp phone" value={buyer.phone} onChange={value=>{setBuyer({...buyer,phone:value});setRecoveryPhone(value)}} required/><label>Delivery address (if needed)<input value={buyer.address} onChange={e=>setBuyer({...buyer,address:e.target.value})} placeholder="Street, area, city"/></label><label className="market-whatsapp-consent"><input type="checkbox" checked={buyer.whatsappOptIn===true} onChange={e=>setBuyer({...buyer,whatsappOptIn:e.target.checked})}/><span><b>Receive order updates on WhatsApp</b><small>Optional. Each seller included in this checkout may send order and fulfilment updates. Reply STOP to opt out. You can still place your order without selecting this.</small></span></label></div>{groups.length>1&&<button className="market-checkout-all" disabled={busy||(!demoMode&&groups.some(group=>!quoteMatches(group)||quoteLoading[String(group.store.id)]))} onClick={()=>checkout(null)}>{demoMode?"Preview checkout":busy?"Creating seller orders…":"Checkout all sellers"} <ArrowUpRight size={16}/></button>}{groups.map(group=><section className="market-cart-group" key={group.store.id}><header><b>{group.store.storeName}</b><span>{demoMode?money(total(group)):quoteMatches(group)?money(quotes[String(group.store.id)].total):quoteLoading[String(group.store.id)]?"Checking quote…":"Quote pending"}</span></header>{group.items.map(item=><div className="market-cart-line" key={item.id}><span>{item.name}<small>{money(item.price)} each</small></span><div><button onClick={()=>setQty(item.id,item.quantity-1)} aria-label="Decrease quantity"><Minus size={13}/></button><b>{item.quantity}</b><button onClick={()=>setQty(item.id,item.quantity+1)} disabled={item.quantity>=item.stock} aria-label="Increase quantity"><Plus size={13}/></button><button onClick={()=>setQty(item.id,0)} aria-label="Remove item"><Trash2 size={13}/></button></div></div>)}{quoteLoading[String(group.store.id)]&&<p className="market-hint" role="status">Checking live catalogue prices…</p>}{quoteMatches(group)&&<div className="market-quote-summary" aria-label="Server-priced order summary"><div><span>Subtotal</span><b>{money(quotes[String(group.store.id)].subtotal)}</b></div>{Number(quotes[String(group.store.id)].deliveryFee)>0&&<div><span>Delivery</span><b>{money(quotes[String(group.store.id)].deliveryFee)}</b></div>}{Number(quotes[String(group.store.id)].discount)>0&&<div><span>Discount</span><b>−{money(quotes[String(group.store.id)].discount)}</b></div>}<div className="market-quote-total"><span>Total</span><b>{money(quotes[String(group.store.id)].total)}</b></div></div>}{!demoMode&&!quoteLoading[String(group.store.id)]&&!quoteMatches(group)&&<p className="market-hint" role="status">Current server pricing is not ready yet. Review the quote before placing this order.</p>}{!demoMode&&!quoteLoading[String(group.store.id)]&&!quoteMatches(group)&&buyer.name.trim()&&isValidInternationalPhone(buyer.phone)&&checkoutEmailValid&&<button className="ghost-button" type="button" onClick={()=>setQuoteRefresh(value=>value+1)}>Refresh current price quote</button>}<label className="market-fulfilment">Fulfilment<select value={fulfillment[group.store.id]||"pickup"} onChange={e=>setMode(group.store.id,e.target.value)}><option value="pickup">Pickup</option>{group.store.deliveryEnabled&&<option value="delivery">Delivery</option>}</select></label><button className="market-checkout-button" disabled={busy||(!demoMode&&(!quoteMatches(group)||quoteLoading[String(group.store.id)]))} onClick={()=>checkout(group)}>{demoMode?"Preview checkout":busy?"Creating order…":"Checkout this seller"} <ArrowUpRight size={16}/></button></section>)}<p className="market-hint">A combined checkout creates a separate order for each seller. Payments and fulfilment are arranged directly with each business.</p>{message&&<div className="market-message" role="status">{message}</div>}{results.length>0&&<div className="market-checkout-results"><b>Seller order links</b>{results.map(x=><article key={x.orderId}><span>{x.store.storeName} · {money(x.total)}</span>{x.url?<a href={x.url} target="_blank" rel="noreferrer">Open WhatsApp to send order <ArrowUpRight size={13}/></a>:<small>WhatsApp contact unavailable on this store</small>}</article>)}</div>}</>}</section></div>}
   {results.length>0&&<section className="market-results"><span className="market-kicker">RECENT CHECKOUTS</span><h2>Your seller order links</h2>{results.map(x=><article key={x.orderId}><div><b>{x.store.storeName}</b><span>Order {x.orderId.slice(0,10)} · {money(x.total)}</span></div>{x.url?<a href={x.url} target="_blank" rel="noreferrer">Open WhatsApp to send order <ArrowUpRight size={14}/></a>:<span>Contact seller through their store</span>}</article>)}</section>}
   <footer className="market-footer"><Logo size={27}/><span>QuickCart Marketplace</span><small>{demoMode?"Sample catalogue preview · Not live inventory":"Discover independent sellers. Shop directly."}</small>{demoMode?<a href={BASE+"/marketplace"}>Open live marketplace</a>:<a href="/">For sellers: create your store</a>}</footer>
  </main>;
