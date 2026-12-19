@@ -4,6 +4,7 @@ import { isValidEmail } from "../utils/email.js";
 import { calculateOrderQuote, canonicalOrderRequest, fingerprintOrderRequest, fromMinorUnits, normalizeEmail, normalizePhone, normalizePaymentMethod, toMinorUnits, CheckoutError } from "../services/order-pricing.js";
 import { commitOrderInventory, ensureLegacyOrderInventoryReservations, releaseAdditionalInventory, releaseOrderInventory, reserveAdditionalInventory, reserveOrderInventory } from "../services/inventory.js";
 import { dispatchNotification, skipNotification } from "../services/notification-outbox.js";
+import { CUSTOMER_CANCELABLE_ORDER_STATUSES, CUSTOMER_CANCELLATION_LOCKED_PAYMENT_STATUSES, hasActiveCustomerPaymentInitialization, isCustomerCancellationPaymentLocked, isCustomerOrderCancellationEligible } from "../utils/order-cancellation-policy.js";
 
 const routeGuard=rateLimit({windowMs:60000,limit:1200,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
 const checkoutLimit=rateLimit({windowMs:60000,limit:30,standardHeaders:true,legacyHeaders:false,message:{error:"Too many checkout attempts. Please wait and try again.",code:"CHECKOUT_RATE_LIMITED"}});
@@ -427,6 +428,19 @@ app.post('/api/orders/:id/customer-update',buyerMutationLimit,async(req,res)=>{
   let changeId=String(req.body?.changeId||"").trim();
   if(action==="cancel"&&!validClientRequestId(changeId))changeId=randomUUID();
   if(action!=="cancel"&&!validClientRequestId(changeId))return res.status(400).json({error:"A secure order-change identifier is required. Refresh the order and try again.",code:"INVALID_ORDER_CHANGE_ID"});
+  const settleCancellationInventory=async(current,cancellationChangeId="")=>{
+   let reconciliationRequired=false;
+   if(current?.inventoryReservationStatus==="release_pending"){
+    try{
+     await releaseOrderInventory(database,current.id,current.storeId,{now:clock});
+     await orders.updateOne({id:current.id,storeId:current.storeId,status:"cancelled",inventoryReservationStatus:"release_pending"},{$set:{inventoryReservationStatus:"released",updatedAt:clock()}});
+     if(cancellationChangeId)await orders.updateOne({id:current.id,"changeHistory.changeId":cancellationChangeId},{$set:{"changeHistory.$.inventoryAdjustmentStatus":"completed"}});
+    }catch(error){reconciliationRequired=error?.code==="INVENTORY_RECONCILIATION_REQUIRED";safeLog("Buyer-cancelled order inventory release requires reconciliation:",error)}
+   }else if(current?.inventoryReservationStatus!=="released")reconciliationRequired=true;
+   try{await database.collection("deliveries").deleteMany({storeId:current.storeId,orderId:current.id})}catch(error){safeLog("Cancelled-order delivery cleanup failed:",error)}
+   const fresh=await orders.findOne({id:current.id,storeId:current.storeId});
+   return {order:fresh,inventoryReleasePending:fresh?.inventoryReservationStatus!=="released",inventoryReconciliationRequired:reconciliationRequired};
+  };
   const prior=(order.changeHistory||[]).find(event=>event.changeId===changeId);
   if(prior){
    if(prior.action!==action||String(prior.itemId||"")!==String(req.body?.itemId||""))return res.status(409).json({error:"This order-change identifier is already bound to another change."});
@@ -435,18 +449,23 @@ app.post('/api/orders/:id/customer-update',buyerMutationLimit,async(req,res)=>{
     await orders.updateOne({id:order.id,"changeHistory.changeId":changeId},{$set:{"changeHistory.$.inventoryAdjustmentStatus":"completed"}});
    }
    const fresh=await orders.findOne({id:order.id,storeId:order.storeId});
+   if(prior.action==="cancel"&&fresh?.status==="cancelled"){
+    const settled=await settleCancellationInventory(fresh,changeId);
+    return res.status(settled.inventoryReleasePending?202:200).json({cancelled:true,inventoryReleasePending:settled.inventoryReleasePending,...(settled.inventoryReconciliationRequired?{inventoryReconciliationRequired:true}:{}),order:publicOrderDetails(settled.order),replayed:true});
+   }
    return res.json({cancelled:fresh?.status==="cancelled",order:publicOrderDetails(fresh),replayed:true});
   }
   if(order.status==="cancelled"){
    if(action!=="cancel")return res.status(409).json({error:"Cancelled orders cannot be changed."});
-   try{
-    await releaseOrderInventory(database,order.id,order.storeId,{now:clock});
-    await orders.updateOne({id:order.id,storeId:order.storeId},{$set:{inventoryReservationStatus:"released",updatedAt:clock()}});
-   }catch(error){safeLog("Retry of buyer order inventory release requires reconciliation:",error);return res.status(202).json({cancelled:true,inventoryReleasePending:true,order:publicOrderDetails(order)});}
-   const fresh=await orders.findOne({id:order.id,storeId:order.storeId});
-   return res.json({cancelled:true,order:publicOrderDetails(fresh),replayed:true});
+   const settled=await settleCancellationInventory(order);
+   return res.status(settled.inventoryReleasePending?202:200).json({cancelled:true,inventoryReleasePending:settled.inventoryReleasePending,...(settled.inventoryReconciliationRequired?{inventoryReconciliationRequired:true}:{}),order:publicOrderDetails(settled.order),replayed:true});
   }
-  if(!["new","confirmed"].includes(order.status)||["paid","awaiting_transfer"].includes(String(order.paymentStatus||""))){
+  if(action==="cancel"){
+   if(["delivered","picked_up"].includes(String(order.status||"")))return res.status(409).json({error:"This order is complete and cannot be cancelled.",code:"ORDER_ALREADY_COMPLETED"});
+   if(!CUSTOMER_CANCELABLE_ORDER_STATUSES.includes(String(order.status||"")))return res.status(409).json({error:"Buyer cancellation is only available before seller processing begins. Contact the seller if you need help.",code:"ORDER_CANCELLATION_CLOSED"});
+   if(isCustomerCancellationPaymentLocked(order))return res.status(409).json({error:"This order cannot be cancelled here while payment is verified or being confirmed. Contact the seller to arrange next steps.",code:"ORDER_CANCELLATION_PAYMENT_LOCKED"});
+   if(hasActiveCustomerPaymentInitialization(order,clock()))return res.status(409).json({error:"Payment setup for this order is still in progress. Wait briefly, refresh tracking and try again.",code:"ORDER_PAYMENT_INITIALIZATION_PENDING"});
+  }else if(!isCustomerOrderCancellationEligible(order,clock())){
    return res.status(409).json({error:"This order can no longer be changed because processing has started or payment is being confirmed."});
   }
 
@@ -454,17 +473,11 @@ app.post('/api/orders/:id/customer-update',buyerMutationLimit,async(req,res)=>{
    const legacy=await ensureLegacyOrderInventoryReservations(database,order,{now:clock});
    if(legacy.some(item=>item.missingProduct))return res.status(409).json({error:"Some catalogue inventory needs reconciliation before this order can be cancelled.",code:"INVENTORY_RECONCILIATION_REQUIRED"});
    const changedAt=clock();
-   const result=await orders.updateOne({id:order.id,storeId:order.storeId,status:{$in:["new","confirmed"]},items:order.items,paymentStatus:{$nin:["paid","awaiting_transfer"]}},{$set:{status:"cancelled",inventoryReservationStatus:"release_pending",updatedAt:changedAt},$push:{statusHistory:{status:"cancelled",at:changedAt,actor:{type:order.customerId?"customer":"guest",...(order.customerId?{id:order.customerId}:{})}},changeHistory:{changeId,action:"cancel",at:changedAt,inventoryAdjustmentStatus:"pending"}}});
+   const result=await orders.updateOne({id:order.id,storeId:order.storeId,status:{$in:CUSTOMER_CANCELABLE_ORDER_STATUSES},items:order.items,paymentStatus:{$nin:CUSTOMER_CANCELLATION_LOCKED_PAYMENT_STATUSES},$and:[{$or:[{paymentInitializationLockId:{$exists:false}},{paymentInitializationLockExpiresAt:{$lte:clock()}}]},{$or:[{paymentProvider:{$ne:"alatpay"}},{paymentTransactionId:{$exists:false}},{paymentTransactionId:""},{paymentStatus:{$in:["failed","failure","expired","cancelled","canceled"]}}]}]},{$set:{status:"cancelled",inventoryReservationStatus:"release_pending",updatedAt:changedAt},$push:{statusHistory:{status:"cancelled",at:changedAt,actor:{type:order.customerId?"customer":"guest",...(order.customerId?{id:order.customerId}:{})}},changeHistory:{changeId,action:"cancel",at:changedAt,inventoryAdjustmentStatus:"pending"}}});
    if(!result.modifiedCount)return res.status(409).json({error:"This order changed elsewhere. Refresh tracking and try again."});
-   let inventoryReleasePending=false;
-   try{
-    await releaseOrderInventory(database,order.id,order.storeId,{now:clock});
-    await orders.updateOne({id:order.id,storeId:order.storeId},{$set:{inventoryReservationStatus:"released",updatedAt:clock()}});
-    await database.collection("deliveries").deleteMany({storeId:order.storeId,orderId:order.id});
-   }catch(error){inventoryReleasePending=true;safeLog("Buyer-cancelled order inventory release requires reconciliation:",error)}
-   const updated=await orders.findOne({id:order.id,storeId:order.storeId});
-   try{await notifyOrderUpdate(database,updated)}catch(error){safeLog("Buyer cancellation notification failed:",error)}
-   return res.status(inventoryReleasePending?202:200).json({cancelled:true,inventoryReleasePending,order:publicOrderDetails(updated)});
+   const settled=await settleCancellationInventory({...order,status:"cancelled",inventoryReservationStatus:"release_pending"},changeId);
+   try{await notifyOrderUpdate(database,settled.order)}catch(error){safeLog("Buyer cancellation notification failed:",error)}
+   return res.status(settled.inventoryReleasePending?202:200).json({cancelled:true,inventoryReleasePending:settled.inventoryReleasePending,...(settled.inventoryReconciliationRequired?{inventoryReconciliationRequired:true}:{}),order:publicOrderDetails(settled.order)});
   }
 
   const itemId=String(req.body?.itemId||""),target=(order.items||[]).find(item=>String(item.id)===itemId);
@@ -481,7 +494,7 @@ app.post('/api/orders/:id/customer-update',buyerMutationLimit,async(req,res)=>{
   changedItem.quantity=fromQuantity+(action==="increase"?1:-1);
   const totals=modifiedOrderTotals(order,items),changedAt=clock(),update={$set:{items,...totals,updatedAt:changedAt},$push:{changeHistory:{changeId,action,itemId,fromQuantity,toQuantity:changedItem.quantity,at:changedAt,actor:{type:order.customerId?"customer":"guest",...(order.customerId?{id:order.customerId}:{})},inventoryAdjustmentStatus:action==="reduce"?"pending":"completed"}}};
   if(order.paymentReceipt?.id)update.$unset={paymentReceipt:"",paymentVerifiedAt:"",paymentVerifiedBy:""};
-  const updatedOrder=await orders.updateOne({id:order.id,storeId:order.storeId,status:{$in:["new","confirmed"]},items:order.items,paymentStatus:{$nin:["paid","awaiting_transfer"]}},update);
+  const updatedOrder=await orders.updateOne({id:order.id,storeId:order.storeId,status:{$in:CUSTOMER_CANCELABLE_ORDER_STATUSES},items:order.items,paymentStatus:{$nin:CUSTOMER_CANCELLATION_LOCKED_PAYMENT_STATUSES},$and:[{$or:[{paymentInitializationLockId:{$exists:false}},{paymentInitializationLockExpiresAt:{$lte:clock()}}]},{$or:[{paymentProvider:{$ne:"alatpay"}},{paymentTransactionId:{$exists:false}},{paymentTransactionId:""},{paymentStatus:{$in:["failed","failure","expired","cancelled","canceled"]}}]}]},update);
   if(!updatedOrder.modifiedCount){
    if(action==="increase")try{await releaseAdditionalInventory(database,{orderId:order.id,storeId:order.storeId,productId:itemId,quantity:1,changeId,now:clock})}catch(error){safeLog("Failed to compensate a rejected order increase:",error)}
    return res.status(409).json({error:"This order changed elsewhere. Refresh and try again."});
@@ -748,8 +761,15 @@ app.put('/api/orders/:id/status',auth,async(req,res)=>{
   if(!current)return res.status(404).json({error:"Order not found."});
   if(current.status===status){
    if(status==="cancelled"){
-    try{await releaseOrderInventory(database,current.id,store.id,{now:clock});await orders.updateOne({id:current.id,storeId:store.id},{$set:{inventoryReservationStatus:"released",updatedAt:clock()}})}
-    catch(error){safeLog("Retry of seller order inventory release requires reconciliation:",error);return res.status(202).json({status,inventoryPending:true})}
+    if(current.inventoryReservationStatus==="release_pending"){
+     try{
+      await releaseOrderInventory(database,current.id,store.id,{now:clock});
+      await orders.updateOne({id:current.id,storeId:store.id,status:"cancelled",inventoryReservationStatus:"release_pending"},{$set:{inventoryReservationStatus:"released",updatedAt:clock()}});
+     }catch(error){safeLog("Retry of seller order inventory release requires reconciliation:",error);return res.status(202).json({status,inventoryPending:true})}
+    }else if(current.inventoryReservationStatus!=="released"){
+     return res.status(202).json({status,inventoryPending:true,inventoryReconciliationRequired:true});
+    }
+    await database.collection("deliveries").deleteMany({storeId:store.id,orderId:current.id});
    }else if(["delivered","picked_up"].includes(status)){
     try{await commitOrderInventory(database,current.id,store.id,{now:clock});await orders.updateOne({id:current.id,storeId:store.id},{$set:{inventoryReservationStatus:"committed",updatedAt:clock()}})}
     catch(error){safeLog("Retry of completed seller order inventory commit requires reconciliation:",error);return res.status(202).json({status,inventoryPending:true})}
@@ -758,7 +778,8 @@ app.put('/api/orders/:id/status',auth,async(req,res)=>{
    return res.json({status,replayed:true});
   }
   if(current.status==="cancelled")return res.status(409).json({error:"Cancelled orders cannot be reopened. Create a new order instead."});
-  if(status==="cancelled"&&["paid","awaiting_transfer"].includes(String(current.paymentStatus||"")))return res.status(409).json({error:current.paymentStatus==="paid"?"This order has a provider-confirmed payment. Resolve the refund or fulfilment with the seller before cancellation.":"This order has an active ALATPay transfer. Wait for its verified terminal state before cancelling."});
+  if(status==="cancelled"&&isCustomerCancellationPaymentLocked(current))return res.status(409).json({error:current.paymentStatus==="paid"?"This order has a provider-confirmed payment. Resolve the refund or fulfilment with the seller before cancellation.":"This order has a verified or active provider payment. Wait for its terminal state before cancelling."});
+  if(hasActiveCustomerPaymentInitialization(current,clock()))return res.status(409).json({error:"Payment initialization is in progress. Refresh and try again shortly.",code:"ORDER_PAYMENT_INITIALIZATION_PENDING"});
   const paymentUnverified=current.paymentReceiptRequired===true&&current.paymentStatus!=="paid";
   if(paymentUnverified){
    const cashAtHandoff=current.paymentMethod==="pay_on_delivery";
@@ -777,7 +798,7 @@ app.put('/api/orders/:id/status',auth,async(req,res)=>{
   }
   const changedAt=clock();
   const inventoryReservationStatus=status==="cancelled"?"release_pending":["delivered","picked_up"].includes(status)?"commit_pending":current.inventoryReservationStatus;
-  const result=await orders.updateOne({id:current.id,storeId:store.id,status:current.status,fulfillment:current.fulfillment},{$set:{status,updatedAt:changedAt,...(inventoryReservationStatus?{inventoryReservationStatus}:{})},$push:{statusHistory:{status,at:changedAt,actor:{type:"seller",id:req.user?.sub||"seller"}}}});
+  const result=await orders.updateOne({id:current.id,storeId:store.id,status:current.status,fulfillment:current.fulfillment,paymentStatus:current.paymentStatus,$and:[{$or:[{paymentInitializationLockId:{$exists:false}},{paymentInitializationLockExpiresAt:{$lte:changedAt}}]},...(status==="cancelled"?[{$or:[{paymentProvider:{$ne:"alatpay"}},{paymentTransactionId:{$exists:false}},{paymentTransactionId:""},{paymentStatus:{$in:["failed","failure","expired","cancelled","canceled"]}}]}]:[])]},{$set:{status,updatedAt:changedAt,...(inventoryReservationStatus?{inventoryReservationStatus}:{})},$push:{statusHistory:{status,at:changedAt,actor:{type:"seller",id:req.user?.sub||"seller"}}}});
   if(!result.modifiedCount)return res.status(409).json({error:"This order changed elsewhere. Refresh and try again."});
   let inventoryPending=false;
   if(status==="cancelled"){

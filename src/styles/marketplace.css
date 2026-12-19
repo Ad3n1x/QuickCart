@@ -462,8 +462,25 @@
 .market-order-tracking-total strong{font-size:13px}
 .market-order-tracking-timestamps{display:flex;flex-wrap:wrap;gap:7px;margin-top:-2px;color:#66766a;font-size:10px}
 .market-order-tracking-timestamps span{padding:6px 8px;border:1px solid #e7ede6;border-radius:999px;background:#f5f8f4}
+.market-order-cancellation{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:13px 14px;border:1px solid #f0d8d3;border-radius:13px;background:linear-gradient(135deg,#fffafa,#fff4f1)}
+.market-order-cancellation-copy{display:grid;gap:4px;min-width:0}
+.market-order-cancellation-copy strong{color:#58332f;font-size:12px}
+.market-order-cancellation-copy span,.market-order-cancellation-unavailable{color:#795b57;font-size:10px;line-height:1.5}
+.market-order-cancel-button,.market-order-cancel-confirm{min-height:38px;padding:8px 12px;border:1px solid #c7685c;border-radius:10px;background:linear-gradient(135deg,#a83c32,#c24b3f);box-shadow:0 4px 11px rgba(150,52,43,.12);color:#fff;font:inherit;font-size:11px;font-weight:850;cursor:pointer}
+.market-order-cancel-button:hover,.market-order-cancel-confirm:hover{background:linear-gradient(135deg,#93352d,#ad4036)}
+.market-order-cancel-button:focus-visible,.market-order-cancel-confirm:focus-visible,.market-order-cancel-keep:focus-visible{outline:3px solid rgba(178,67,55,.25);outline-offset:2px}
+.market-order-cancel-button:disabled,.market-order-cancel-confirm:disabled,.market-order-cancel-keep:disabled{opacity:.55;cursor:not-allowed}
+.market-order-cancel-confirmation{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:11px;border-top:1px solid #f0dfdc}
+.market-order-cancel-confirmation>span{flex:1 1 100%;color:#58332f;font-size:11px;font-weight:750}
+.market-order-cancel-keep{min-height:38px;padding:8px 12px;border:1px solid #e1ceca;border-radius:10px;background:#fff;color:#604b48;font:inherit;font-size:11px;font-weight:800;cursor:pointer}
+.market-order-cancellation-unavailable{grid-column:1/-1;display:grid;justify-items:start;gap:7px;margin:0}
+.market-order-cancellation-unavailable a{color:#315f43;font-size:10px;font-weight:850;text-decoration:underline;text-underline-offset:2px}
+.market-order-cancellation-unavailable a:focus-visible{outline:3px solid rgba(69,137,89,.25);outline-offset:2px}
+.market-order-cancellation-message{margin:0;padding:10px 12px;border:1px solid #cde5d0;border-radius:11px;background:#f0f8f0;color:#23543b;font-size:11px;line-height:1.5}
+.market-order-cancellation-message.is-error{border-color:#f0c7c1;background:#fff1ef;color:#84362e}
 @keyframes market-order-tracking-reveal{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:480px){.market-order-tracking-details{gap:11px;padding:10px}.market-order-tracking-current{grid-template-columns:34px minmax(0,1fr) auto;gap:8px;padding:11px}.market-order-tracking-icon{width:34px;height:34px;border-radius:10px}.market-order-tracking-current strong{font-size:15px}.market-order-tracking-live{padding:5px 6px;font-size:9px}.market-order-tracking-progress li{font-size:8px}.market-order-tracking-items{padding:10px}}
+@media(max-width:480px){.market-order-cancellation{grid-template-columns:1fr;gap:10px;padding:11px}.market-order-cancel-button{width:100%}.market-order-cancel-confirmation{align-items:stretch}.market-order-cancel-confirmation>button{flex:1 1 calc(50% - 8px)}}
 @media(prefers-reduced-motion:reduce){.market-order-tracking-panel:not([hidden]){animation:none}.market-order-monitor-actions .market-order-tracking-toggle,.market-order-tracking-toggle svg{transition:none}}
 .market-order-monitor-empty{margin-top:18px;padding:26px;border:1px dashed #d8e2d7;border-radius:14px;background:#fff;color:#6d7b70;text-align:center}
 .market-order-monitor-empty>b{display:block;color:#263b2d;font-size:16px}

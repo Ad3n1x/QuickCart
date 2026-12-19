@@ -2,6 +2,7 @@ import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
 
 const routeGuard=rateLimit({windowMs:60000,limit:1200,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
+const ALATPAY_ORDER_PAYMENT_STATUSES=Object.freeze(["new","confirmed","processing"]);
 
 export function verifyAlatPayWebhookSignature(rawBody, receivedSignature, secret) {
  if (!Buffer.isBuffer(rawBody) || typeof secret !== 'string' || secret.length < 32 ||
@@ -27,6 +28,7 @@ app.post('/api/payments/alatpay',routeGuard,auth,async(req,res)=>{
   if(!ownerStore)return res.status(403).json({error:'You are not allowed to initialize payment for this order.'});
   if(order.paymentStatus==='paid')return res.status(409).json({error:'This order has already been paid.'});
   if(String(order.status||'').toLowerCase()==='cancelled')return res.status(409).json({error:'Cancelled orders cannot be paid.'});
+  if(!ALATPAY_ORDER_PAYMENT_STATUSES.includes(String(order.status||'')))return res.status(409).json({error:'ALATPay payment initialization is available only before order fulfilment begins.'});
 
   const expiry=order.paymentExpiresAt?new Date(order.paymentExpiresAt).getTime():null;
   const existingPaymentIsActive=order.paymentProvider==='alatpay'&&order.paymentStatus==='awaiting_transfer'&&
@@ -43,7 +45,7 @@ app.post('/api/payments/alatpay',routeGuard,auth,async(req,res)=>{
   const initializationLockId=randomUUID();
   const lockExpiry=new Date(Date.now()+120000).toISOString();
   const lock=await orders.updateOne(
-   {id:order.id,storeId:order.storeId,paymentStatus:{$ne:'paid'},$or:[
+   {id:order.id,storeId:order.storeId,status:{$in:ALATPAY_ORDER_PAYMENT_STATUSES},paymentStatus:{$ne:'paid'},$or:[
     {paymentInitializationLockExpiresAt:{$exists:false}},
     {paymentInitializationLockExpiresAt:{$lte:new Date().toISOString()}}
    ]},
@@ -59,11 +61,11 @@ app.post('/api/payments/alatpay',routeGuard,auth,async(req,res)=>{
    throw error;
   }
   const updated=await orders.updateOne(
-   {id:order.id,storeId:order.storeId,paymentInitializationLockId:initializationLockId,paymentStatus:{$ne:'paid'}},
+   {id:order.id,storeId:order.storeId,status:{$in:ALATPAY_ORDER_PAYMENT_STATUSES},paymentInitializationLockId:initializationLockId,paymentStatus:{$ne:'paid'}},
    {$set:{
     paymentProvider:'alatpay',paymentStatus:'awaiting_transfer',
     paymentTransactionId:payment.transactionId||payment.id||'',
-    paymentReference:payment.orderId||order.id,
+    paymentReference:order.id,
     paymentAccountNumber:payment.virtualBankAccountNumber||'',
     paymentBankCode:payment.virtualBankCode||'',
     paymentExpiresAt:payment.expiredAt||null,paymentUpdatedAt:now()

@@ -3,6 +3,8 @@ import { rateLimit } from "express-rate-limit";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import * as z from "zod/v4";
+import { ensureLegacyOrderInventoryReservations, releaseOrderInventory } from "../services/inventory.js";
+import { CUSTOMER_CANCELABLE_ORDER_STATUSES, CUSTOMER_CANCELLATION_LOCKED_PAYMENT_STATUSES, isCustomerOrderCancellationEligible } from "../utils/order-cancellation-policy.js";
 
 const TOKEN_TTL_DAYS=90;
 const MAX_ACTIVE_TOKENS=3;
@@ -146,24 +148,39 @@ export function registerQuickCartBuyerMcp(app,{db,customerAuth,randomUUID,random
   });
   if(allows("quickcart:buyer:orders:write")) server.registerTool("quickcart_cancel_order",{
    title:"Cancel an eligible buyer order",
-   description:"Cancel only the authenticated buyer's own order while its status is new or confirmed and payment is not marked paid. Restores reserved product stock. Requires confirm=true. Orders already being processed, dispatched, completed or paid must be handled with the seller; no refund is initiated.",
+   description:"Cancel only the authenticated buyer's own order while its status is new or confirmed and payment is neither paid nor awaiting transfer confirmation. Restores reserved product stock. Requires confirm=true. Orders already being processed, dispatched, completed, paid or awaiting transfer confirmation must be handled with the seller; no refund is initiated.",
    inputSchema:z.object({orderId:z.string().min(1),confirm:z.literal(true)}),
    annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}
   },async({orderId})=>{
-   const database=await db(),orders=database.collection("orders");
-   const order=await orders.findOne({id:orderId,$or:[{customerId},{customerEmail:email}]});
+   const database=await db(),orders=database.collection("orders"),ownerFilter={$or:[{customerId},{customerEmail:email}]};
+   const settleCancellation=async(current,replayed=true)=>{
+    const deliveries=database.collection("deliveries");
+    try{await deliveries.deleteMany({storeId:current.storeId,orderId:current.id})}catch(error){console.error("Buyer MCP cancelled-order delivery cleanup failed:",error?.code||error?.message||"unknown error")}
+    if(current.inventoryReservationStatus==="released")return result({cancelled:true,orderId:current.id,status:"cancelled",stockRestored:true,inventoryReleasePending:false,refundInitiated:false,replayed:true,message:"The order was cancelled. No refund was initiated."});
+    if(current.inventoryReservationStatus!=="release_pending")return result({cancelled:true,orderId:current.id,status:"cancelled",stockRestored:false,inventoryReleasePending:true,inventoryReconciliationRequired:true,refundInitiated:false,replayed:true,message:"The order is cancelled, but its inventory state cannot be safely inferred. Contact the seller."});
+    try{
+     await releaseOrderInventory(database,current.id,current.storeId);
+     await orders.updateOne({id:current.id,storeId:current.storeId,status:"cancelled",inventoryReservationStatus:"release_pending"},{$set:{inventoryReservationStatus:"released",updatedAt:new Date().toISOString()}});
+    }catch(error){console.error("Buyer MCP cancelled-order inventory release requires reconciliation:",error?.code||error?.message||"unknown error")}
+    const fresh=await orders.findOne({id:current.id,storeId:current.storeId,...ownerFilter});
+    const released=fresh?.inventoryReservationStatus==="released";
+    return result({cancelled:true,orderId:current.id,status:"cancelled",stockRestored:released,inventoryReleasePending:!released,refundInitiated:false,replayed,message:released?"The order was cancelled. No refund was initiated.":"The order is cancelled, but stock restoration is pending reconciliation. Contact the seller."});
+   };
+   let order=await orders.findOne({id:orderId,...ownerFilter});
    if(!order)throw new Error("Order not found on this buyer account.");
-   if(!["new","confirmed"].includes(order.status))throw new Error("This order can no longer be cancelled automatically. Contact the seller.");
-   if(String(order.paymentStatus||"pending").toLowerCase()==="paid")throw new Error("This order is marked as paid. Contact the seller to arrange cancellation and any refund.");
-   const updatedAt=new Date().toISOString();
-   const changed=await orders.updateOne({id:order.id,$or:[{customerId},{customerEmail:email}],status:{$in:["new","confirmed"]},paymentStatus:{$ne:"paid"}},{$set:{status:"cancelled",updatedAt}});
-   if(!changed.modifiedCount)throw new Error("The order changed or can no longer be cancelled. Refresh the order status.");
-   for(const item of order.items||[]){
-    const productId=String(item.id||item.productId||"");
-    if(productId)await database.collection("products").updateOne({id:productId,storeId:order.storeId},{$inc:{stock:Math.max(0,Number(item.quantity)||0)}});
+   if(order.status==="cancelled")return settleCancellation(order);
+   if(!isCustomerOrderCancellationEligible(order))throw new Error("This order can no longer be cancelled automatically. Contact the seller.");
+   const legacy=await ensureLegacyOrderInventoryReservations(database,order);
+   if(legacy.some(item=>item.missingProduct))throw new Error("Some product inventory needs reconciliation before this order can be cancelled. Contact the seller.");
+   const updatedAt=new Date().toISOString(),changeId=randomUUID();
+   const changed=await orders.updateOne({id:order.id,storeId:order.storeId,...ownerFilter,status:{$in:CUSTOMER_CANCELABLE_ORDER_STATUSES},items:order.items,paymentStatus:{$nin:CUSTOMER_CANCELLATION_LOCKED_PAYMENT_STATUSES},$and:[{$or:[{paymentInitializationLockId:{$exists:false}},{paymentInitializationLockExpiresAt:{$lte:updatedAt}}]},{$or:[{paymentProvider:{$ne:"alatpay"}},{paymentTransactionId:{$exists:false}},{paymentTransactionId:""},{paymentStatus:{$in:["failed","failure","expired","cancelled","canceled"]}}]}]},{$set:{status:"cancelled",inventoryReservationStatus:"release_pending",updatedAt},$push:{statusHistory:{status:"cancelled",at:updatedAt,actor:{type:"customer",id:customerId}},changeHistory:{changeId,action:"cancel",at:updatedAt,actor:{type:"customer",id:customerId},inventoryAdjustmentStatus:"pending"}}});
+   if(!changed.modifiedCount){
+    order=await orders.findOne({id:orderId,...ownerFilter});
+    if(order?.status!=="cancelled")throw new Error("The order changed or can no longer be cancelled. Refresh the order status.");
+    return settleCancellation(order,true);
    }
-   await database.collection("deliveries").deleteMany({storeId:order.storeId,orderId:order.id});
-   return result({cancelled:true,orderId:order.id,status:"cancelled",stockRestored:true,refundInitiated:false,message:"The order was cancelled. No refund was initiated."});
+   order={...order,status:"cancelled",inventoryReservationStatus:"release_pending"};
+   return settleCancellation(order,false);
   });
   return server;
  },{responseMode:"json"});
