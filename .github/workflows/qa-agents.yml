@@ -137,11 +137,58 @@ jobs:
           NODE
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+      - name: Fetch the pinned web-agent-testers replay harness
+        run: |
+          mkdir -p "$RUNNER_TEMP/web-agent-testers"
+          curl --fail --silent --show-error --location \
+            https://codeload.github.com/pierridotite/web-agent-testers/tar.gz/af8259752a2d8677729275ee9f6a389a05f626a5 \
+            | tar -xz --strip-components=1 -C "$RUNNER_TEMP/web-agent-testers"
+      - name: Set up the web-agent-testers Playwright replay
+        id: setup
+        env:
+          WAT_TESTS: web-agent-testers/tests
+          WAT_BROWSERS: chromium
+        run: node "$RUNNER_TEMP/web-agent-testers/action/setup.ts" "$WAT_TESTS" "$WAT_BROWSERS"
+      - name: Install Chromium for replay
+        env:
+          PLAYWRIGHT_CLI: ${{ steps.setup.outputs.cli }}
+          ENGINES: ${{ steps.setup.outputs.engines }}
+        run: node "$PLAYWRIGHT_CLI" install --with-deps $ENGINES
       - name: Replay mocked signup against the supplied preview
-        uses: pierridotite/web-agent-testers@af8259752a2d8677729275ee9f6a389a05f626a5 # web-agent-testers main
+        id: replay
+        env:
+          BASE_URL: ${{ inputs.preview_url }}
+          WAT_TESTS: web-agent-testers/tests
+          WAT_BROWSERS: chromium
+          WAT_OUTPUT: ${{ steps.setup.outputs.output }}
+          PLAYWRIGHT_CLI: ${{ steps.setup.outputs.cli }}
+        run: |
+          set +e
+          node "$PLAYWRIGHT_CLI" test --config "$RUNNER_TEMP/web-agent-testers/action/playwright.config.ts"
+          echo "exit-code=$?" >> "$GITHUB_OUTPUT"
+      - name: Upload web-agent-testers report
+        id: upload
+        if: always() && steps.replay.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          base-url: ${{ inputs.preview_url }}
-          tests: web-agent-testers/tests
-          browsers: chromium
-          comment: false
-          artifact-name: quickcart-web-agent-signup-replay
+          name: quickcart-web-agent-signup-replay
+          path: ${{ steps.setup.outputs.output }}
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Summarize web-agent-testers replay
+        id: summary
+        if: always() && steps.replay.outcome == 'success'
+        env:
+          WAT_TESTS: web-agent-testers/tests
+          BASE_URL: ${{ inputs.preview_url }}
+          WAT_OUTPUT: ${{ steps.setup.outputs.output }}
+          WAT_REPORT_URL: ${{ steps.upload.outputs.artifact-url }}
+          WAT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node "$RUNNER_TEMP/web-agent-testers/action/summary.ts" "$WAT_OUTPUT/report.json" "$WAT_OUTPUT/summary.md"
+      - name: Fail if a replay test failed
+        if: always() && steps.replay.outputs.exit-code != '' && steps.replay.outputs.exit-code != '0'
+        env:
+          FAILED: ${{ steps.summary.outputs.failed }}
+        run: |
+          echo "::error title=web-agent-testers::The replay failed (${FAILED:-?} path(s) failed): see the summary"
+          exit 1
