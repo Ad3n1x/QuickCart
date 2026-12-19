@@ -22,6 +22,7 @@ const workflow = read(".github/workflows/deploy-pages.yml");
 const vercel = JSON.parse(read("vercel.json"));
 const vercelCsp = vercel.headers.flatMap(rule => rule.headers || []).find(header => header.key === "Content-Security-Policy")?.value || "";
 const marketplace = read("src/features/marketplace/Marketplace.jsx");
+const sharedUI = read("src/components/common/SharedUI.jsx");
 const paymentReceiptUpload = read("src/components/forms/PaymentReceiptUpload.jsx");
 const paymentReceiptRules = read("src/lib/payment-receipt.js");
 const paymentReceiptOcr = read("src/lib/payment-receipt-ocr.js");
@@ -46,8 +47,9 @@ check("React entrypoint imports the active app and global stylesheet",
   /from ["']\.\/App\.jsx["']/.test(main) && /import ["']\.\/index\.css["']/.test(main));
 check("Production entrypoint includes a render-error boundary",
   /FatalBoundary/.test(main) && /getDerivedStateFromError/.test(main));
-check("Only one Vite configuration is present and GitHub Pages base path is explicit",
-  !existsSync("vite.config.ts") && /VITE_GITHUB_PAGES/.test(vite) && /\/QuickCart\//.test(vite));
+check("Only one Vite configuration is present, deployment base is explicit, and Arena previews are host-allowed",
+  !existsSync("vite.config.ts") && /VITE_GITHUB_PAGES/.test(vite) && /\/QuickCart\//.test(vite) &&
+  /allowedHosts:\s*\[['\"]\.e2b\.app['\"]\]/.test(vite));
 check("Tailwind v4 PostCSS is configured with QuickCart semantic design tokens and utility scanning",
   Boolean(packageJson.devDependencies?.tailwindcss && packageJson.devDependencies?.["@tailwindcss/postcss"] && packageJson.devDependencies?.postcss && packageJson.devDependencies?.autoprefixer) &&
   existsSync("tailwind.config.js") && existsSync("postcss.config.js") &&
@@ -131,15 +133,24 @@ check("Buyer payment receipt images are OCR-screened for receipt text before upl
   /Your payment receipt for/.test(marketplace) &&
   /OCR can catch unrelated pictures/.test(paymentReceiptUpload) &&
   !/PaymentReceiptUpload/.test(sellerDashboard));
-check("Marketplace offers a buyer cart receipt prompt and persistent auto-refreshed order monitoring",
+check("Marketplace offers receipt uploads and auto-refreshed order monitoring in an accessible popup",
   /market-cart-receipt-notice/.test(marketplace) &&
   /market-cart-receipt-shortcuts/.test(marketplace) &&
   /market-cart-receipt-picker/.test(marketplace) &&
-  /id="market-order-monitor"/.test(marketplace) &&
+  /<Modal open=\{orderMonitorOpen\}/.test(marketplace) &&
+  /setOrderMonitorOpen\(true\)/.test(marketplace) &&
   /api\("\/api\/customer\/orders"/.test(marketplace) &&
   /customer-status/.test(marketplace) &&
   /window\.setInterval\(refreshNow,12000\)/.test(marketplace) &&
   /uploadMarketplaceOrderReceipt/.test(marketplace));
+check("Shared modal supports labeled dialogs, focus management, keyboard dismissal, and optional closed state",
+  /export function Modal\(\{open=true/.test(sharedUI) &&
+  /aria-modal="true" aria-labelledby=\{titleId\}/.test(sharedUI) &&
+  /aria-describedby=\{subtitle\?subtitleId:undefined\}/.test(sharedUI) &&
+  /event\.key==="Escape"/.test(sharedUI) &&
+  /event\.key!=="Tab"/.test(sharedUI) &&
+  /previouslyFocused\?\.isConnected/.test(sharedUI) &&
+  /if\(!open\)return null/.test(sharedUI));
 check("Checkout idempotency rejects malformed and legacy un-fingerprinted keys",
   app.includes("UUID_V4.test(String(saved.id || \"\"))") &&
   app.includes("createCheckoutRequestId()") &&
@@ -167,11 +178,14 @@ check("Adding the first product automatically focuses the cart without a cart/tr
 check("Guest cart quantities merge with the signed-in customer cart instead of overwriting matching products",
   /const merged=\{\.\.\.safeSaved\};if\(email\)for\(const \[id,qty\] of Object\.entries\(safeGuest\)\)merged\[id\]=\(Math\.max\(0,Number\(merged\[id\]\)\|\|0\)\+Math\.max\(0,Number\(qty\)\|\|0\)\)/.test(app));
 
-check("Order tracking appears automatically inline for valid orders from the active store, without a separate tracking button or modal",
-  !app.includes("public-track-orders-link") &&
-  !app.includes('className="customer-tracking-modal"') &&
-  app.includes('id="customer-order-tracking" className="panel customer-order-status customer-tracking-auto"') &&
-  /customerOrdersHydrated&&customerOrders\.some\(o=>o&&o\.id!=null&&o\.storeId!=null&&String\(o\.storeId\)===String\(s\?\.id\)\)/.test(app));
+check("Storefront order tracking opens on demand in an accessible modal while preserving order actions",
+  /className="customer-tracking-modal"/.test(app) &&
+  /trackingVisible&&<CustomerOrderStatus orders=\{trackingOrders\}/.test(app) &&
+  /onClose=\{\(\)=>setTrackingVisible\(false\)\}/.test(app) &&
+  /onModifyOrder=\{modifyCustomerOrder\}/.test(app) &&
+  /onPaymentReceiptUploaded=\{markPaymentReceiptUploaded\}/.test(app) &&
+  /aria-haspopup="dialog" aria-expanded=\{trackingVisible\}/.test(app) &&
+  /trackingOrders=customerOrders\.filter/.test(app));
 
 check("Every in-stock product card has accessible plus and minus quantity controls without remove-one wording",
   !app.includes("Remove one") &&
@@ -181,9 +195,11 @@ check("Every in-stock product card has accessible plus and minus quantity contro
   app.includes('disabled={qty<=0}') &&
   app.includes('disabled={qty>=stock}'));
 
-check("Successful checkout scrolls to automatically rendered order tracking",
-  /id="customer-order-tracking" className="panel customer-order-status customer-tracking-auto"/.test(app) &&
-  /requestAnimationFrame\(\(\)=>document\.getElementById\("customer-order-tracking"\)\?\.scrollIntoView/.test(app));
+check("Successful storefront checkout opens the order-monitoring modal",
+  /setTrackingVisible\(true\)/.test(app) &&
+  /trackingVisible&&<CustomerOrderStatus/.test(app) &&
+  /className="customer-tracking-modal"/.test(app) &&
+  /id="customer-order-tracking" className="customer-order-status customer-order-status-popup"/.test(app));
 
 check("First product added focuses the automatically visible cart while quantity adjustments preserve rapid increments",
   /\[focusCartAfterAdd,setFocusCartAfterAdd\]=useState\(false\)/.test(app) &&
@@ -239,10 +255,11 @@ check("Order-edit controls validate successful server responses, show action-spe
   /if\(!result\?\.order\?\.id\)throw new Error/.test(app) &&
   /busyAction==="update"\?"Updating…":busyAction==="sent"\?"Saving…":"Confirming…"/.test(app) &&
   /customer-cancel-order/.test(app));
-check("Customer and guest order tracking is collapsed by default and can be toggled open or hidden; product cards do not contain order-edit rows",
+check("Storefront order tracking is closed by default and opens on demand; product cards do not contain order-edit rows",
   /\[trackingVisible,setTrackingVisible\]=useState\(false\)/.test(app) &&
-  /trackingVisible\?"Hide order tracking":"Track my orders"/.test(app) &&
-  /trackingVisible&&customerOrdersHydrated/.test(app) &&
+  /trackingVisible\?"Close order tracking":"Track my orders"/.test(app) &&
+  /trackingVisible&&<CustomerOrderStatus/.test(app) &&
+  /aria-haspopup="dialog"/.test(app) &&
   !/editableOrderLines\.filter\(item=>String\(item\.id\)===String\(x\.id\)\)/.test(app) &&
   /qc-shop-stepper/.test(app));
 check("Guest checkout is available without a customer account and keeps order tracking on the same device",
@@ -251,12 +268,12 @@ check("Guest checkout is available without a customer account and keeps order tr
   /qc_guest_orders:/.test(app) &&
   /guestCheckout:!customer/.test(app) &&
   !/if\(!customer\)\{onLogin\?\.\("login"\);return;\}/.test(app));
-check("Checkout summary appears only when populated and order tracking is automatic inline for valid active-store orders",
+check("Checkout summary appears only when populated and order tracking is modal-based on demand",
   app.includes("const hasCheckoutItems=items.length>0") &&
   app.includes('hasCheckoutItems&&(<section id="public-checkout" className="panel public-checkout">') &&
-  !app.includes("public-track-orders-link") &&
-  !app.includes('className="customer-tracking-modal"') &&
-  app.includes('id="customer-order-tracking" className="panel customer-order-status customer-tracking-auto"') &&
+  /className="customer-tracking-modal"/.test(app) &&
+  /trackingVisible&&<CustomerOrderStatus/.test(app) &&
+  /\(hasCheckoutItems\|\|trackingVisible\)&&/.test(app) &&
   /saved\.filter\(o=>o&&o\.id!=null&&o\.storeId!=null&&String\(o\.storeId\)===String\(storeId\)\)/.test(app));
 
 check("Customer order tracking deduplicates repeated order IDs, idempotency keys, and immediate duplicate submissions",
@@ -331,17 +348,20 @@ check("Customer order refresh results are deduplicated, store-scoped, and merged
   /const currentById=new Map\(current\.map\(order=>\[String\(order\.id\),order\]\)\)/.test(app) &&
   /mergeCustomerOrderStatus\(currentById\.get\(String\(order\.id\)\)\|\|order,order\)/.test(app));
 
-check("Order tracking renders exactly once with one unique tracking anchor and no nested duplicate wrapper",
+check("Order tracking renders once inside the on-demand popup and reconciles refreshes with current local state",
   (app.match(/id="customer-order-tracking"/g)||[]).length===1 &&
-  !app.includes('className="panel customer-tracking-auto"><div className="customer-tracking-wrap">') &&
-  /className="panel customer-order-status customer-tracking-auto"/.test(app) &&
+  /className="customer-order-status customer-order-status-popup"/.test(app) &&
+  /className="customer-tracking-modal"/.test(app) &&
   !app.includes("trackingExpanded") &&
   /setCustomerOrders\(current=>dedupeCustomerOrders\(current\.map\(order=>\{/.test(app) &&
   /mergeCustomerOrderStatus\(order,update\)/.test(app));
 
-check("Removed obsolete customer tracking modal CSS after switching to automatic inline tracking",
-  !css.includes("customer-tracking-modal") &&
-  css.includes(".customer-tracking-auto") &&
+check("Order monitoring popup styles include responsive summary, toolbar and empty/loading states",
+  css.includes(".qc-modal.order-monitor-modal") &&
+  css.includes(".customer-tracking-summary") &&
+  css.includes(".customer-tracking-empty") &&
+  css.includes(".order-monitor-loading") &&
+  css.includes(".order-monitor-trust") &&
   css.includes(".public-product-actions-stepper"));
 
 check("GitHub Pages route redirects retain the /QuickCart base path even if the build base is accidentally root",

@@ -7,6 +7,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     base: isGitHubPages ? '/QuickCart/' : (env.VITE_BASE_PATH || '/'),
+    server: { allowedHosts: ['.e2b.app'] },
     define: {
       'import.meta.env.VITE_API_URL': JSON.stringify(env.VITE_API_URL || env.API_URL || '')
     },
