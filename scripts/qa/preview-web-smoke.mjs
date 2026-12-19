@@ -212,7 +212,9 @@ for (const persona of personas) {
     if (persona.id === "tom") {
       currentRoute = "/ navigation menu";
       await page.goto(new URL("/", preview.origin).href, { waitUntil: "domcontentloaded", timeout: 45_000 });
+      await page.getByRole("heading", { level: 1 }).first().waitFor({ state: "visible", timeout: 15_000 });
       const menu = page.getByRole("button", { name: "Open navigation menu", exact: true });
+      await menu.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
       if (await menu.isVisible().catch(() => false)) {
         await menu.click();
         const closeMenu = page.getByRole("button", { name: "Close navigation menu", exact: true });
@@ -237,7 +239,9 @@ for (const persona of personas) {
     if (persona.id === "arjun") {
       currentRoute = "/auth/signup CTA";
       await page.goto(new URL("/", preview.origin).href, { waitUntil: "domcontentloaded", timeout: 45_000 });
+      await page.getByRole("heading", { level: 1 }).first().waitFor({ state: "visible", timeout: 15_000 });
       const getStarted = page.getByRole("button", { name: "Get started", exact: true });
+      await getStarted.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
       if (!(await getStarted.isVisible().catch(() => false))) {
         personaResult.issues.push("/: primary Get started action was not visible to the mobile persona");
       } else {
