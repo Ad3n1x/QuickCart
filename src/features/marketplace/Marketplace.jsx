@@ -6,8 +6,11 @@ import { Logo } from "../../components/common/SharedUI.jsx";
 import { BASE } from "../../lib/navigation.js";
 import { demoCatalog } from "./demoCatalog.js";
 import PhoneField from "../../components/forms/PhoneField.jsx";
+import PaymentReceiptUpload from "../../components/forms/PaymentReceiptUpload.jsx";
+import { submitOrderPaymentReceipt } from "../../lib/payment-receipt-upload.js";
 import { isValidInternationalPhone,normalizePhone } from "../../lib/phone.js";
 import { clearCheckoutRequestId,getCheckoutRequestId } from "../../lib/checkout-id.js";
+import { adjustCartItemQuantity,setCartItemQuantity } from "../../lib/cart-quantity.js";
 import QuickCartConnect from "../integrations/QuickCartConnect.jsx";
 import "../../styles/marketplace.css";
 import "../../styles/marketplace-effects.css";
@@ -22,6 +25,88 @@ const phoneForWhatsApp=value=>{
   return digits.length>=10&&digits.length<=15?digits:"";
 };
 
+function MarketplaceReceiptStatus({result,onRetry,busy}){
+ if(result.receiptUploaded)return <small className="market-receipt-upload-success" role="status">Payment receipt sent to {result.store.storeName} for seller review. The seller must verify funds independently.</small>;
+ if(!result.receiptUploadError)return null;
+ return <div className="market-receipt-upload-error" role="alert"><span>Receipt upload did not complete: {result.receiptUploadError}</span><button type="button" className="ghost-button" disabled={busy} onClick={()=>onRetry(result)}>{busy?"Retrying…":"Retry receipt upload"}</button></div>;
+}
+
+const terminalOrderStatuses=new Set(["cancelled","delivered","picked_up"]);
+const statusLabel=value=>String(value||"new").replaceAll("_"," ").replace(/\b\w/g,letter=>letter.toUpperCase());
+const paymentStatusLabel=value=>value==="paid"?"Payment verified":value==="due_on_delivery"?"Due on delivery":value==="pending"?"Not verified":statusLabel(value||"pending");
+
+function mergeMarketplaceOrders(existing=[],incoming=[]){
+ const byId=new Map();
+ for(const order of [...existing,...incoming]){
+  const id=String(order?.id||order?.orderId||"");
+  if(!id)continue;
+  byId.set(id,{...(byId.get(id)||{}),...order,id});
+ }
+ return [...byId.values()].sort((a,b)=>new Date(b.updatedAt||b.createdAt||0)-new Date(a.updatedAt||a.createdAt||0)).slice(0,30);
+}
+
+function readMarketplaceGuestOrders(){
+ if(typeof window==="undefined")return [];
+ const orders=[];
+ try{
+  for(let index=0;index<localStorage.length;index++){
+   const key=localStorage.key(index);
+   if(!key?.startsWith("qc_guest_orders:"))continue;
+   const fallbackStoreId=key.slice("qc_guest_orders:".length);
+   const stored=JSON.parse(localStorage.getItem(key)||"[]");
+   if(!Array.isArray(stored))continue;
+   for(const order of stored){
+    if(order?.id||order?.orderId)orders.push({...order,id:String(order.id||order.orderId),storeId:order.storeId||fallbackStoreId,guestCheckout:true});
+   }
+  }
+ }catch{}
+ return mergeMarketplaceOrders([],orders);
+}
+
+function persistMarketplaceGuestOrder(order){
+ if(typeof window==="undefined"||!order?.guestCheckout||!order?.storeId||!order?.id)return;
+ const key="qc_guest_orders:"+String(order.storeId);
+ try{
+  const current=JSON.parse(localStorage.getItem(key)||"[]");
+  const previous=Array.isArray(current)?current:[];
+  localStorage.setItem(key,JSON.stringify([{...order},...previous.filter(item=>String(item?.id||item?.orderId)!==String(order.id))].slice(0,10)));
+ }catch{}
+}
+
+function MarketplaceOrderMonitorCard({order,store,receipt,preparing,uploading,receiptError,onReceiptChange,onReceiptPreparingChange,onRetryReceipt}){
+ const orderId=String(order.id||order.orderId||"");
+ const storeName=order.storeName||store?.storeName||"QuickCart seller";
+ const storeSlug=order.storeSlug||store?.slug||"";
+ const closed=terminalOrderStatuses.has(String(order.status||""));
+ const receiptUploaded=Boolean(order.paymentReceipt?.uploadedAt);
+ const needsReceipt=order.paymentReceiptRequired===true&&order.paymentStatus!=="paid"&&!closed;
+ const updated=order.updatedAt||order.createdAt;
+ const updatedLabel=updated&&!Number.isNaN(new Date(updated).getTime())?new Date(updated).toLocaleString():"—";
+ return <article className="market-order-monitor-card">
+  <div className="market-order-monitor-top">
+   <div><span className="market-kicker">{storeName}</span><h3>Order #{orderId.slice(0,10)}</h3></div>
+   <span className={"market-order-status-pill "+(closed?"is-complete":"is-active")}>{statusLabel(order.status)}</span>
+  </div>
+  <div className="market-order-monitor-details">
+   <div><small>Fulfilment</small><strong>{statusLabel(order.fulfillment||"pickup")}</strong></div>
+   <div><small>Payment</small><strong>{paymentStatusLabel(order.paymentStatus)}</strong></div>
+   <div><small>Total</small><strong>{money(order.total)}</strong></div>
+   <div><small>Last update</small><strong>{updatedLabel}</strong></div>
+  </div>
+  {needsReceipt&&<div className="market-order-monitor-proof">
+   <strong>{receiptUploaded?"Receipt received — seller review pending":"Paid already? Upload your receipt"}</strong>
+   <p>{receiptUploaded?"The seller still needs to confirm the funds. An upload or OCR result does not verify payment.":"Attach proof to this order from the buyer side. OCR screens for payment text; the seller must still confirm funds."}</p>
+   <PaymentReceiptUpload value={receipt||null} onChange={onReceiptChange} onPreparingChange={onReceiptPreparingChange} disabled={uploading||preparing} title={"Buyer payment receipt for order "+orderId.slice(0,10)} hint="This uploads to this order only. OCR checks the image for payment text; it cannot confirm that funds arrived."/>
+   {receiptError&&<p className="market-order-monitor-error" role="alert">{receiptError}</p>}
+   {receiptError&&receipt&&<button className="ghost-button" type="button" disabled={uploading} onClick={onRetryReceipt}>{uploading?"Retrying…":"Retry receipt upload"}</button>}
+  </div>}
+  <div className="market-order-monitor-actions">
+   {storeSlug?<a href={BASE+"/store/"+encodeURIComponent(storeSlug)}>Open full order tracking <ArrowUpRight size={14}/></a>:<span>Tracking link unavailable for this seller.</span>}
+   <small>Updates automatically while this page is open.</small>
+  </div>
+ </article>;
+}
+
 export default function Marketplace({customer,onLogin,onSignOut,demoMode=false}){
  const [catalog,setCatalog]=useState({stores:[],products:[]});
  const [loading,setLoading]=useState(true),[error,setError]=useState("");
@@ -32,6 +117,10 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[results,setResults]=useState([]);
  const [showStores,setShowStores]=useState(false),[inStockOnly,setInStockOnly]=useState(false),[favorites,setFavorites]=useState([]);
  const [quotes,setQuotes]=useState({}),[quoteLoading,setQuoteLoading]=useState({}),[quoteRefresh,setQuoteRefresh]=useState(0);
+ const [paymentReceipts,setPaymentReceipts]=useState({}),[receiptPreparing,setReceiptPreparing]=useState({}),[receiptUploading,setReceiptUploading]=useState("");
+ const [marketplaceOrders,setMarketplaceOrders]=useState([]),[ordersLoading,setOrdersLoading]=useState(!demoMode),[ordersRefreshing,setOrdersRefreshing]=useState(false),[ordersLastChecked,setOrdersLastChecked]=useState(null),[ordersError,setOrdersError]=useState("");
+ const [orderReceiptSelections,setOrderReceiptSelections]=useState({}),[orderReceiptPreparing,setOrderReceiptPreparing]=useState({}),[orderReceiptUploading,setOrderReceiptUploading]=useState(""),[orderReceiptErrors,setOrderReceiptErrors]=useState({});
+ const orderRefreshRef=useRef(null);
  const recoveryClaimStarted=useRef(false);
  const [recoveryEmail,setRecoveryEmail]=useState(customer?.email||""),[recoveryPhone,setRecoveryPhone]=useState(customer?.phone||""),[recoveryBusy,setRecoveryBusy]=useState(false),[recoveryMessage,setRecoveryMessage]=useState(""),[recoveredOrders,setRecoveredOrders]=useState([]),[claimBusy,setClaimBusy]=useState(false);
 
@@ -43,11 +132,14 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
  const cartLines=useMemo(()=>Object.entries(cart).map(([id,quantity])=>{const p=catalog.products.find(x=>x.id===id);return p?{...p,quantity:Math.min(Number(quantity)||0,Number(p.stock)||0)}:null}).filter(x=>x&&x.quantity>0),[cart,catalog.products]);
  const groups=useMemo(()=>{const map=new Map();for(const item of cartLines){const key=item.store.id;if(!map.has(key))map.set(key,{store:item.store,items:[]});map.get(key).items.push(item)}return Array.from(map.values())},[cartLines]);
  const cartCount=cartLines.reduce((n,x)=>n+x.quantity,0);
- const setQty=(id,qty)=>setCart(prev=>{const next={...prev};const value=Math.max(0,Number(qty)||0);if(value)next[id]=value;else delete next[id];return next});
- const add=(p)=>{setQty(p.id,Math.min(Number(p.stock)||0,Number(cart[p.id]||0)+1));setMessage("")};
+ const setQty=(id,qty)=>{const product=catalog.products.find(item=>item.id===id);setCart(prev=>setCartItemQuantity(prev,id,qty,product?.stock))};
+ const adjustQty=(id,delta)=>{const product=catalog.products.find(item=>item.id===id);setCart(prev=>adjustCartItemQuantity(prev,id,delta,product?.stock))};
+ const add=(product)=>{adjustQty(product.id,1);setMessage("")};
  const toggleFavorite=id=>setFavorites(current=>current.includes(id)?current.filter(value=>value!==id):[...current,id]);
  const total=group=>group.items.reduce((n,x)=>n+Number(x.price||0)*x.quantity,0);
  const setMode=(storeId,value)=>setFulfillment(x=>({...x,[storeId]:value}));
+ const setPaymentReceiptForStore=(storeId,receipt)=>setPaymentReceipts(current=>{const next={...current};if(receipt)next[String(storeId)]=receipt;else delete next[String(storeId)];return next});
+ const setStoreReceiptPreparing=(storeId,value)=>setReceiptPreparing(current=>({...current,[String(storeId)]:value}));
  const checkoutEmail=String(customer?.email||buyer.email||"").trim().toLowerCase();
  const checkoutPhone=normalizePhone(buyer.phone);
  const checkoutEmailValid=/^[^\s@]{1,128}@[^\s@]{1,190}\.[^\s@]{2,63}$/.test(checkoutEmail);
@@ -94,15 +186,72 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
      localStorage.setItem("qc_order_token:"+String(order.orderId),String(order.confirmationToken));
      const key="qc_guest_orders:"+String(order.storeId);let previous=[];
      try{previous=JSON.parse(localStorage.getItem(key)||"[]")}catch{}
-     const summary={id:order.orderId,guestCheckout:true,storeName:order.storeName||"QuickCart Store",storeSlug:order.storeSlug||"",storeId:order.storeId,fulfillment:order.fulfillment,total:Number(order.total||0),currency:order.currency||"NGN",status:order.status||"new",createdAt:order.createdAt,items:Array.isArray(order.items)?order.items.map(({id,name,price,quantity})=>({id,name,price,quantity})):[]};
+     const summary={id:order.orderId,guestCheckout:true,storeName:order.storeName||"QuickCart Store",storeSlug:order.storeSlug||"",storeId:order.storeId,fulfillment:order.fulfillment,paymentMethod:order.paymentMethod||"seller_direct",paymentStatus:order.paymentStatus||"pending",paymentReceiptRequired:order.paymentReceiptRequired===true,paymentReceipt:order.paymentReceipt||null,total:Number(order.total||0),currency:order.currency||"NGN",status:order.status||"new",createdAt:order.createdAt,updatedAt:order.createdAt,items:Array.isArray(order.items)?order.items.map(({id,name,price,quantity})=>({id,name,price,quantity})):[]};
      localStorage.setItem(key,JSON.stringify([summary,...(Array.isArray(previous)?previous.filter(item=>String(item?.id)!==String(summary.id)):[])].slice(0,10)));
      savedCount++;
     }catch{}
    }
    setRecoveredOrders(orders.filter(order=>order?.orderId));
-   setRecoveryMessage(savedCount?`Recovered ${savedCount} guest order${savedCount===1?"":"s"}. Open a seller storefront to view secure tracking.`:orders.length?"Orders were recovered, but this browser could not save the secure tracking tokens. Enable local storage and request a fresh recovery link.":"No eligible guest orders were found for this recovery link.");
+   setMarketplaceOrders(current=>mergeMarketplaceOrders(current,readMarketplaceGuestOrders()));
+   setRecoveryMessage(savedCount?`Recovered ${savedCount} guest order${savedCount===1?"":"s"}. You can monitor them here and upload receipts from the buyer order cards.`:orders.length?"Orders were recovered, but this browser could not save the secure tracking tokens. Enable local storage and request a fresh recovery link.":"No eligible guest orders were found for this recovery link.");
   }).catch(error=>{setRecoveryMessage(error.message||"This recovery link could not be used. Request a new link.")}).finally(()=>setClaimBusy(false));
  },[demoMode]);
+
+ useEffect(()=>{
+  if(demoMode){setOrdersLoading(false);setMarketplaceOrders([]);return}
+  let active=true,inFlight=false,interval;
+  const refresh=async(initial=false)=>{
+   if(inFlight)return;
+   inFlight=true;
+   if(initial)setOrdersLoading(true);else setOrdersRefreshing(true);
+   let accountOrders=[],accountError="";
+   try{
+    if(customer){
+     const token=(()=>{try{return localStorage.getItem("quickcart_customer_token")||""}catch{return ""}})();
+     if(!token)accountError="Sign in again to load your account orders.";
+     else{
+      const response=await api("/api/customer/orders",{headers:{Authorization:"Bearer "+token}});
+      accountOrders=Array.isArray(response.orders)?response.orders:[];
+     }
+    }
+   }catch(error){accountError=error.message||"Could not load your account order history."}
+   try{
+    const candidates=mergeMarketplaceOrders(accountOrders,readMarketplaceGuestOrders()).slice(0,30);
+    const updated=await Promise.all(candidates.map(async order=>{
+     if(!order.guestCheckout||terminalOrderStatuses.has(String(order.status||"")))return order;
+     const id=String(order.id||order.orderId||"");
+     const token=(()=>{try{return localStorage.getItem("qc_order_token:"+id)||""}catch{return ""}})();
+     if(!id||!token)return order;
+     try{
+      const status=await api("/api/orders/"+encodeURIComponent(id)+"/customer-status",{method:"POST",headers:{Authorization:""},body:body({confirmationToken:token})});
+      return {...order,...status,id,storeId:order.storeId,storeName:order.storeName,storeSlug:order.storeSlug,guestCheckout:true};
+     }catch{return order}
+    }));
+    if(!active)return;
+    updated.forEach(persistMarketplaceGuestOrder);
+    setMarketplaceOrders(current=>{
+     const retained=current.filter(order=>order.guestCheckout||(customer?.id&&order.customerId&&String(order.customerId)===String(customer.id)));
+     return mergeMarketplaceOrders(retained,updated);
+    });
+    setOrdersError(accountError&&!accountOrders.length&&!updated.length?accountError:"");
+   }catch(error){if(active)setOrdersError(error.message||"Could not refresh order monitoring.")}
+   finally{
+    inFlight=false;
+    if(active){setOrdersLoading(false);setOrdersRefreshing(false);setOrdersLastChecked(new Date())}
+   }
+  };
+  const refreshNow=()=>refresh(false);
+  orderRefreshRef.current=refreshNow;
+  refresh(true);
+  interval=window.setInterval(refreshNow,12000);
+  const refreshVisible=()=>{if(document.visibilityState==="visible")refreshNow()};
+  window.addEventListener("focus",refreshVisible);
+  document.addEventListener("visibilitychange",refreshVisible);
+  return()=>{
+   active=false;window.clearInterval(interval);window.removeEventListener("focus",refreshVisible);document.removeEventListener("visibilitychange",refreshVisible);
+   if(orderRefreshRef.current===refreshNow)orderRefreshRef.current=null;
+  };
+ },[demoMode,customer?.id]);
 
  const requestRecovery=async event=>{
   event.preventDefault();setRecoveryMessage("");
@@ -111,6 +260,41 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
   try{const result=await api("/api/orders/guest-recovery/request",{method:"POST",headers:{Authorization:""},body:body({email:recoveryEmail.trim().toLowerCase(),phone:normalizePhone(recoveryPhone)})});setRecoveryMessage(result.message||"If matching guest orders were found, a recovery link was sent to the checkout email.")}
   catch(error){setRecoveryMessage(error.message||"Could not request guest order recovery. Try again later.")}
   finally{setRecoveryBusy(false)}
+ };
+
+ const retryPaymentReceipt=async orderResult=>{
+  const storeKey=String(orderResult.store.id),receipt=paymentReceipts[storeKey];
+  if(receiptUploading===String(orderResult.orderId))return;
+  if(!receipt){setMessage("Choose the payment receipt again from the seller checkout to retry this upload.");return}
+  setReceiptUploading(String(orderResult.orderId));
+  try{
+   const confirmationToken=(()=>{try{return localStorage.getItem("qc_order_token:"+orderResult.orderId)||""}catch{return ""}})();
+   const customerToken=(()=>{try{return localStorage.getItem("quickcart_customer_token")||""}catch{return ""}})();
+   const uploaded=await submitOrderPaymentReceipt(orderResult.orderId,receipt,{confirmationToken,customerToken});
+   setMarketplaceOrders(current=>current.map(order=>String(order.id||order.orderId)===String(orderResult.orderId)?{...order,paymentReceiptRequired:true,paymentReceipt:uploaded.paymentReceipt||order.paymentReceipt,paymentStatus:uploaded.paymentStatus||order.paymentStatus}:order));
+   setResults(current=>current.map(result=>String(result.orderId)===String(orderResult.orderId)?{...result,receiptUploaded:true,receiptUploadError:""}:result));
+   setPaymentReceipts(current=>{const next={...current};delete next[storeKey];return next});
+  }catch(error){
+   setResults(current=>current.map(result=>String(result.orderId)===String(orderResult.orderId)?{...result,receiptUploadError:error.message||"Receipt upload failed. Try again."}:result));
+  }finally{setReceiptUploading("")}
+ };
+
+ const uploadMarketplaceOrderReceipt=async(order,receipt=orderReceiptSelections[String(order?.id||order?.orderId||"")])=>{
+  const orderId=String(order?.id||order?.orderId||"");
+  if(!orderId||!receipt||orderReceiptUploading===orderId)return;
+  setOrderReceiptUploading(orderId);setOrderReceiptErrors(current=>({...current,[orderId]:""}));
+  try{
+   const confirmationToken=(()=>{try{return localStorage.getItem("qc_order_token:"+orderId)||""}catch{return ""}})();
+   const customerToken=(()=>{try{return localStorage.getItem("quickcart_customer_token")||""}catch{return ""}})();
+   const uploaded=await submitOrderPaymentReceipt(orderId,receipt,{confirmationToken,customerToken});
+   const updated={...order,paymentReceiptRequired:true,paymentReceipt:uploaded.paymentReceipt||null,paymentStatus:uploaded.paymentStatus||order.paymentStatus};
+   setMarketplaceOrders(current=>mergeMarketplaceOrders(current,[updated]));
+   persistMarketplaceGuestOrder(updated);
+   setOrderReceiptSelections(current=>{const next={...current};delete next[orderId];return next});
+   setOrderReceiptErrors(current=>{const next={...current};delete next[orderId];return next});
+  }catch(error){
+   setOrderReceiptErrors(current=>({...current,[orderId]:error.message||"Receipt upload failed. Try again."}));
+  }finally{setOrderReceiptUploading("")}
  };
 
  const checkout=async targetGroup=>{
@@ -131,11 +315,12 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
    }
   }
   setBusy(true);setMessage("");
-  let completed=0;
+  let completed=0,receiptUploadFailures=0;
   try{
    for(const group of targets){
     const mode=fulfillment[group.store.id]||"pickup";
     const quote=quotes[String(group.store.id)];
+    const storeKey=String(group.store.id),receipt=paymentReceipts[storeKey]||null;
     const internationalPhone=normalizePhone(buyer.phone);
     const fingerprint=JSON.stringify({storeId:group.store.id,customerEmail:checkoutEmail,customerName:buyer.name.trim(),customerPhone:internationalPhone,whatsappOptIn:buyer.whatsappOptIn===true,address:mode==="delivery"?buyer.address.trim():"Pickup from store",fulfillment:mode,items:group.items.map(item=>({id:item.id,quantity:item.quantity})).sort((a,b)=>String(a.id).localeCompare(String(b.id)))});
     const idempotencyKey="quickcart_marketplace_checkout:"+group.store.id;
@@ -153,11 +338,19 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
     if(response.confirmationToken){try{localStorage.setItem("qc_order_token:"+response.orderId,response.confirmationToken)}catch{}}
 
     const orderResult={store:group.store,orderId:response.orderId,total:Number(response.total??quote.total),status:"created",url:""};
-    if(!customer){
-     const guestOrder={id:response.orderId,guestCheckout:true,storeName:group.store.storeName,storeSlug:group.store.slug||"",storeId:group.store.id,fulfillment:mode,total:orderResult.total,currency:response.currency||quote.currency,status:"new",createdAt:response.createdAt||new Date().toISOString(),items:quote.items.map(item=>({id:item.id,name:item.name,price:item.price,quantity:item.quantity}))};
-     const guestKey="qc_guest_orders:"+group.store.id;let previous=[];try{previous=JSON.parse(localStorage.getItem(guestKey)||"[]")}catch{}
-     try{localStorage.setItem(guestKey,JSON.stringify([guestOrder,...(Array.isArray(previous)?previous.filter(item=>String(item?.id)!==String(guestOrder.id)):[])].slice(0,10)))}catch{}
+    if(receipt){
+     try{
+      const receiptResult=await submitOrderPaymentReceipt(response.orderId,receipt,{confirmationToken:response.confirmationToken||"",customerToken:customerToken||""});
+      orderResult.receiptUploaded=true;orderResult.paymentReceipt=receiptResult.paymentReceipt||null;orderResult.paymentStatus=receiptResult.paymentStatus||response.paymentStatus||"pending";
+      setPaymentReceipts(current=>{const next={...current};delete next[storeKey];return next});
+     }catch(error){
+      orderResult.receiptUploadError=error.message||"The order was created, but this receipt could not be uploaded.";
+      receiptUploadFailures++;
+     }
     }
+    const monitorOrder={id:response.orderId,customerId:customer?.id||response.customerId||null,guestCheckout:!customer,storeName:group.store.storeName,storeSlug:group.store.slug||"",storeId:group.store.id,fulfillment:mode,total:orderResult.total,currency:response.currency||quote.currency,status:response.status||"new",paymentMethod:response.paymentMethod||"seller_direct",paymentStatus:orderResult.paymentStatus||response.paymentStatus||"pending",paymentReceiptRequired:response.paymentReceiptRequired===true,paymentReceipt:orderResult.paymentReceipt||null,createdAt:response.createdAt||new Date().toISOString(),updatedAt:response.updatedAt||response.createdAt||new Date().toISOString(),items:quote.items.map(item=>({id:item.id,name:item.name,price:item.price,quantity:item.quantity}))};
+    if(!customer)persistMarketplaceGuestOrder(monitorOrder);
+    setMarketplaceOrders(current=>mergeMarketplaceOrders(current,[monitorOrder]));
     const phone=phoneForWhatsApp(group.store.vendorPhone);
     if(phone){
      const lines=quote.items.map(item=>item.quantity+" × "+item.name+" — "+money(item.price*item.quantity));
@@ -168,17 +361,21 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
     setCart(previous=>{const next={...previous};for(const item of group.items)delete next[item.id];return next});
     completed++;
    }
-   setMessage(targetGroup?"Order created for "+targetGroup.store.storeName+".":"Orders created for "+completed+" sellers. Open each seller's WhatsApp link to complete the handoff.");
+   const completedMessage=targetGroup?"Order created for "+targetGroup.store.storeName+".":"Orders created for "+completed+" sellers. Open each seller's WhatsApp link to complete the handoff.";
+   setMessage(completedMessage+(receiptUploadFailures?" "+receiptUploadFailures+" payment receipt upload(s) failed; retry from the order result below.":""));
   }catch(error){
    const prefix=completed?completed+" seller order(s) were created. ":"";
    const text=error.code==="ORDER_QUOTE_CHANGED"?"Catalogue pricing changed. Review the updated quote before retrying.":error.message||"Checkout could not be completed.";
    setMessage(prefix+text);
-  }finally{setBusy(false)}
+  }finally{
+   setBusy(false);
+   if(completed){setCartOpen(false);window.setTimeout(()=>document.getElementById("market-order-monitor")?.scrollIntoView({behavior:"smooth",block:"start"}),80)}
+  }
  };
 
  return <main className="marketplace-page">
   {demoMode&&<div className="demo-banner">QUICKCART BUYER MARKETPLACE <span>· POPULATED PREVIEW</span><a href={BASE+"/demo"} style={{marginLeft:"auto",color:"inherit",fontWeight:800,textDecoration:"underline"}}>View seller demo ↗</a></div>}
-  <header className="market-nav"><a className="market-brand" href={BASE + "/"}><Logo size={34}/><span>QuickCart</span><small>MARKETPLACE</small></a><div className="market-nav-actions"><button className="market-cart-button" onClick={()=>setCartOpen(true)}><ShoppingBag size={17}/> Cart <b>{cartCount}</b></button>{customer?<><span className="market-account">{customer.name}</span>{!demoMode&&<QuickCartConnect audience="buyer"/>}<button className="market-icon-button" onClick={onSignOut} aria-label="Sign out"><LogOut size={17}/></button></>:<button className="market-signin" onClick={()=>demoMode?setMessage("Sign-in is not part of this preview."):onLogin("login")}><LogIn size={16}/> Sign in</button>}</div></header>
+  <header className="market-nav"><a className="market-brand" href={BASE + "/"}><Logo size={34}/><span>QuickCart</span><small>MARKETPLACE</small></a><div className="market-nav-actions">{!demoMode&&<button className="market-orders-button" type="button" onClick={()=>document.getElementById("market-order-monitor")?.scrollIntoView({behavior:"smooth",block:"start"})}><Package size={16}/><span>My orders</span><b>{marketplaceOrders.filter(order=>!terminalOrderStatuses.has(String(order.status||""))).length}</b></button>}<button className="market-cart-button" onClick={()=>setCartOpen(true)}><ShoppingBag size={17}/> Cart <b>{cartCount}</b></button>{customer?<><span className="market-account">{customer.name}</span>{!demoMode&&<QuickCartConnect audience="buyer"/>}<button className="market-icon-button" onClick={onSignOut} aria-label="Sign out"><LogOut size={17}/></button></>:<button className="market-signin" onClick={()=>demoMode?setMessage("Sign-in is not part of this preview."):onLogin("login")}><LogIn size={16}/> Sign in</button>}</div></header>
   <section className="market-hero"><div className="market-hero-copy"><span className="market-kicker">ONE MARKETPLACE. MANY LOCAL BUSINESSES.</span><h1>Find your next favourite thing.</h1><p>Explore products from independent sellers, compare options and shop directly with the businesses behind them.</p><div className="market-search"><Search size={19}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search products, stores or categories..." aria-label="Search marketplace"/>{query&&<button onClick={()=>setQuery("")}>Clear</button>}</div><div className="market-proof"><span><Store size={14}/> {catalog.stores.length} stores</span><span><Package size={14}/> {catalog.products.length} products</span><span><MapPin size={14}/> Independent Nigerian sellers</span></div></div><div className="market-hero-art"><div className="market-art-card market-art-one"><span>DISCOVER</span><strong>Good finds.<br/>Great sellers.</strong><ShoppingBag size={34}/></div><div className="market-art-card market-art-two"><span>SHOP LOCAL</span><strong>Support small<br/>businesses.</strong><Store size={30}/></div></div></section>
   <section className="market-content">
    <div className="market-section-head"><div><span className="market-kicker">THE MARKET</span><h2>Explore products</h2><p>Browse across stores or open a seller's full storefront.</p></div><button className="market-store-toggle" onClick={()=>setShowStores(v=>!v)}><Store size={16}/>{showStores?"Hide stores":"Browse stores"} <ArrowUpRight size={15}/></button></div>
@@ -186,10 +383,15 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
    {showStores&&<div className="market-store-grid">{catalog.stores.map(s=><a className="market-store-card" key={s.id} href={demoMode?"#":BASE + "/store/"+encodeURIComponent(s.slug)} onClick={demoMode?e=>e.preventDefault():undefined}><div className="market-store-avatar">{s.logo?<img src={s.logo} alt=""/>:<Store size={22}/>}</div><div><b>{s.storeName}</b><span>{s.tagline||"Independent seller"}</span><small>{s.productCount||0} products</small></div><ArrowUpRight size={16}/></a>)}</div>}
    {loading?<div className="market-empty">Loading the marketplace…</div>:error?<div className="market-empty"><b>Marketplace unavailable</b><p>{error}</p><button onClick={load}>Try again</button></div>:filtered.length?<div className="market-product-grid">{filtered.map(p=><article className="market-product-card" key={p.id}><button type="button" className={"market-favorite-button"+(favorites.includes(p.id)?" is-saved":"")} aria-label={favorites.includes(p.id)?"Remove "+p.name+" from saved products":"Save "+p.name} aria-pressed={favorites.includes(p.id)} onClick={()=>toggleFavorite(p.id)}><Heart size={17} fill={favorites.includes(p.id)?"currentColor":"none"}/></button><a className="market-product-visual" href={demoMode?"#":BASE + "/store/"+encodeURIComponent(p.store.slug)} onClick={demoMode?e=>e.preventDefault():undefined}>{p.imageUrl?<img src={p.imageUrl} alt={p.name}/>:<span>{p.emoji||"🛍️"}</span>}</a><div className="market-product-info"><a href={demoMode?"#":"/store/"+encodeURIComponent(p.store.slug)} onClick={demoMode?e=>e.preventDefault():undefined} className="market-seller-name">{p.store.storeName}<ArrowUpRight size={12}/></a><h3>{p.name}</h3><p>{p.description||"Available from this seller."}</p><div className="market-product-bottom"><strong>{money(p.price)}</strong><span>{p.stock>0?"In stock":"Out of stock"}</span></div><button className="market-add-button" disabled={!p.stock} onClick={()=>add(p)}><Plus size={16}/> Add to cart</button></div></article>)}</div>:<div className="market-empty"><b>No matching products yet</b><p>Try another search or category.</p></div>}
   </section>
-  <section className="market-content market-faq" aria-labelledby="market-faq-title"><div className="market-section-head"><div><span className="market-kicker">SHOPPING HELP</span><h2 id="market-faq-title">How shopping on QuickCart works</h2><p>Quick answers about browsing stores, orders and seller handoff.</p></div></div><div className="market-faq-list"><details><summary>What is the QuickCart Marketplace?</summary><p>It is a place to discover products from participating independent sellers. Each seller has a public storefront with its own product catalogue.</p></details><details><summary>Can I shop without creating an account?</summary><p>Guest checkout is available without an account. Enter your name, recovery email and WhatsApp phone number so a one-time email link can restore order tracking if you change devices.</p></details><details><summary>How do I complete an order?</summary><p>Add products to your cart, enter the requested contact details, choose an available fulfilment option and create the order. Continue to the seller on WhatsApp when a handoff link is provided.</p></details><details><summary>How do payments work?</summary><p>Payment is arranged directly with the seller. Check the seller’s payment instructions and confirm the amount before paying.</p></details><details><summary>What if my cart contains products from multiple sellers?</summary><p>QuickCart creates a separate order for each seller, because each business manages its own products, payment arrangements and fulfilment.</p></details><details><summary>Who handles delivery?</summary><p>Each seller controls whether pickup or delivery is available. Confirm delivery coverage, fees and estimated timing with the seller.</p></details></div></section>
-  {!demoMode&&<section className="market-content market-recovery" aria-labelledby="market-recovery-title"><div className="market-section-head"><div><span className="market-kicker">ORDER ACCESS</span><h2 id="market-recovery-title">Recover guest orders</h2><p>Enter the email and phone number used at checkout. We’ll send a one-time link if matching orders are found.</p></div></div><form className="market-recovery-form" onSubmit={requestRecovery}><label>Email used at checkout<input type="email" value={recoveryEmail} onChange={event=>setRecoveryEmail(event.target.value)} autoComplete="email" required/></label><PhoneField label="Phone used at checkout" value={recoveryPhone} onChange={setRecoveryPhone} required/><button className="market-checkout-button" type="submit" disabled={recoveryBusy||claimBusy}>{recoveryBusy?"Sending recovery link…":"Email me a recovery link"}</button></form>{recoveryMessage&&<p className="market-message" role="status">{recoveryMessage}</p>}{recoveredOrders.length>0&&<div className="market-checkout-results"><b>Recovered orders</b>{recoveredOrders.map(order=><article key={order.orderId}><span>{order.storeName||"QuickCart Store"} · {money(order.total)} · {String(order.status||"new").replaceAll("_"," ")}</span>{order.storeSlug?<a href={BASE+"/store/"+encodeURIComponent(order.storeSlug)}>Open secure order tracking <ArrowUpRight size={13}/></a>:<small>Order tracking restored for this browser.</small>}</article>)}</div>}</section>}
-  {cartOpen&&<div className="market-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setCartOpen(false)}}><section className="market-cart-panel"><header><div><span className="market-kicker">YOUR BAG</span><h2>Shopping cart <small>({cartCount})</small></h2></div><button className="market-icon-button" onClick={()=>setCartOpen(false)}>×</button></header>{demoMode&&<p className="market-hint">Preview cart only. Checkout will not create a real order or payment.</p>}{cartLines.length===0?(results.length>0?<div className="market-checkout-results"><b>Order created — continue to WhatsApp</b>{results.map(x=><article key={x.orderId}><span>{x.store.storeName} · {money(x.total)}</span>{x.url?<a href={x.url} target="_blank" rel="noreferrer">Open WhatsApp to send order <ArrowUpRight size={13}/></a>:<small>WhatsApp contact unavailable on this store</small>}</article>)}</div>:<div className="market-empty"><ShoppingBag size={30}/><b>Your cart is empty</b><p>Add products from any seller to get started.</p></div>):<><div className="market-buyer-fields"><label>Your name<input value={buyer.name} onChange={e=>setBuyer({...buyer,name:e.target.value})} placeholder="Full name" autoComplete="name" required/></label>{customer?<label>Account email<input type="email" value={customer.email||buyer.email||""} readOnly autoComplete="email"/></label>:<label>Email for guest order recovery<input type="email" value={buyer.email||""} onChange={e=>{setBuyer({...buyer,email:e.target.value});setRecoveryEmail(e.target.value)}} placeholder="you@example.com" autoComplete="email" required/></label>}<PhoneField label="WhatsApp phone" value={buyer.phone} onChange={value=>{setBuyer({...buyer,phone:value});setRecoveryPhone(value)}} required/><label>Delivery address (if needed)<input value={buyer.address} onChange={e=>setBuyer({...buyer,address:e.target.value})} placeholder="Street, area, city"/></label><label className="market-whatsapp-consent"><input type="checkbox" checked={buyer.whatsappOptIn===true} onChange={e=>setBuyer({...buyer,whatsappOptIn:e.target.checked})}/><span><b>Receive order updates on WhatsApp</b><small>Optional. Each seller included in this checkout may send order and fulfilment updates. Reply STOP to opt out. You can still place your order without selecting this.</small></span></label></div>{groups.length>1&&<button className="market-checkout-all" disabled={busy||(!demoMode&&groups.some(group=>!quoteMatches(group)||quoteLoading[String(group.store.id)]))} onClick={()=>checkout(null)}>{demoMode?"Preview checkout":busy?"Creating seller orders…":"Checkout all sellers"} <ArrowUpRight size={16}/></button>}{groups.map(group=><section className="market-cart-group" key={group.store.id}><header><b>{group.store.storeName}</b><span>{demoMode?money(total(group)):quoteMatches(group)?money(quotes[String(group.store.id)].total):quoteLoading[String(group.store.id)]?"Checking quote…":"Quote pending"}</span></header>{group.items.map(item=><div className="market-cart-line" key={item.id}><span>{item.name}<small>{money(item.price)} each</small></span><div><button onClick={()=>setQty(item.id,item.quantity-1)} aria-label="Decrease quantity"><Minus size={13}/></button><b>{item.quantity}</b><button onClick={()=>setQty(item.id,item.quantity+1)} disabled={item.quantity>=item.stock} aria-label="Increase quantity"><Plus size={13}/></button><button onClick={()=>setQty(item.id,0)} aria-label="Remove item"><Trash2 size={13}/></button></div></div>)}{quoteLoading[String(group.store.id)]&&<p className="market-hint" role="status">Checking live catalogue prices…</p>}{quoteMatches(group)&&<div className="market-quote-summary" aria-label="Server-priced order summary"><div><span>Subtotal</span><b>{money(quotes[String(group.store.id)].subtotal)}</b></div>{Number(quotes[String(group.store.id)].deliveryFee)>0&&<div><span>Delivery</span><b>{money(quotes[String(group.store.id)].deliveryFee)}</b></div>}{Number(quotes[String(group.store.id)].discount)>0&&<div><span>Discount</span><b>−{money(quotes[String(group.store.id)].discount)}</b></div>}<div className="market-quote-total"><span>Total</span><b>{money(quotes[String(group.store.id)].total)}</b></div></div>}{!demoMode&&!quoteLoading[String(group.store.id)]&&!quoteMatches(group)&&<p className="market-hint" role="status">Current server pricing is not ready yet. Review the quote before placing this order.</p>}{!demoMode&&!quoteLoading[String(group.store.id)]&&!quoteMatches(group)&&buyer.name.trim()&&isValidInternationalPhone(buyer.phone)&&checkoutEmailValid&&<button className="ghost-button" type="button" onClick={()=>setQuoteRefresh(value=>value+1)}>Refresh current price quote</button>}<label className="market-fulfilment">Fulfilment<select value={fulfillment[group.store.id]||"pickup"} onChange={e=>setMode(group.store.id,e.target.value)}><option value="pickup">Pickup</option>{group.store.deliveryEnabled&&<option value="delivery">Delivery</option>}</select></label><button className="market-checkout-button" disabled={busy||(!demoMode&&(!quoteMatches(group)||quoteLoading[String(group.store.id)]))} onClick={()=>checkout(group)}>{demoMode?"Preview checkout":busy?"Creating order…":"Checkout this seller"} <ArrowUpRight size={16}/></button></section>)}<p className="market-hint">A combined checkout creates a separate order for each seller. Payments and fulfilment are arranged directly with each business.</p>{message&&<div className="market-message" role="status">{message}</div>}{results.length>0&&<div className="market-checkout-results"><b>Seller order links</b>{results.map(x=><article key={x.orderId}><span>{x.store.storeName} · {money(x.total)}</span>{x.url?<a href={x.url} target="_blank" rel="noreferrer">Open WhatsApp to send order <ArrowUpRight size={13}/></a>:<small>WhatsApp contact unavailable on this store</small>}</article>)}</div>}</>}</section></div>}
-  {results.length>0&&<section className="market-results"><span className="market-kicker">RECENT CHECKOUTS</span><h2>Your seller order links</h2>{results.map(x=><article key={x.orderId}><div><b>{x.store.storeName}</b><span>Order {x.orderId.slice(0,10)} · {money(x.total)}</span></div>{x.url?<a href={x.url} target="_blank" rel="noreferrer">Open WhatsApp to send order <ArrowUpRight size={14}/></a>:<span>Contact seller through their store</span>}</article>)}</section>}
+  {!demoMode&&<section className="market-content market-order-monitor" id="market-order-monitor" aria-labelledby="market-order-monitor-title">
+   <div className="market-section-head market-order-monitor-heading"><div><span className="market-kicker">ORDER MONITORING</span><h2 id="market-order-monitor-title">My orders & tracking</h2><p>Seller fulfilment and payment status refresh automatically while you’re here.</p></div><div className="market-order-monitor-refresh"><span>{ordersLastChecked?"Updated "+ordersLastChecked.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"Live order status"}</span><button className="ghost-button" type="button" disabled={ordersLoading||ordersRefreshing} onClick={()=>orderRefreshRef.current?.()}>{ordersRefreshing?"Refreshing…":"Refresh orders"}</button></div></div>
+   {ordersError&&<p className="market-order-monitor-error" role="alert">{ordersError}</p>}
+   {ordersLoading?<p className="market-order-monitor-empty" role="status">Loading your orders…</p>:marketplaceOrders.length?<div className="market-order-monitor-list">{marketplaceOrders.map(order=>{const orderId=String(order.id||order.orderId||"");const store=catalog.stores.find(item=>String(item.id)===String(order.storeId));return <MarketplaceOrderMonitorCard key={orderId} order={order} store={store} receipt={orderReceiptSelections[orderId]} preparing={orderReceiptPreparing[orderId]===true} uploading={orderReceiptUploading===orderId} receiptError={orderReceiptErrors[orderId]} onReceiptChange={receipt=>{if(receipt){setOrderReceiptSelections(current=>({...current,[orderId]:receipt}));uploadMarketplaceOrderReceipt(order,receipt)}else setOrderReceiptSelections(current=>{const next={...current};delete next[orderId];return next})}} onReceiptPreparingChange={preparing=>setOrderReceiptPreparing(current=>({...current,[orderId]:preparing}))} onRetryReceipt={()=>uploadMarketplaceOrderReceipt(order,orderReceiptSelections[orderId])}/>})}</div>:<div className="market-order-monitor-empty"><b>No orders to monitor yet</b><p>Orders you place here will appear automatically. To restore a guest order from another device, use the recovery form below.</p></div>}
+  </section>}
+  <section className="market-content market-faq" aria-labelledby="market-faq-title"><div className="market-section-head"><div><span className="market-kicker">SHOPPING HELP</span><h2 id="market-faq-title">How shopping on QuickCart works</h2><p>Quick answers about browsing stores, orders and seller handoff.</p></div></div><div className="market-faq-list"><details><summary>What is the QuickCart Marketplace?</summary><p>It is a place to discover products from participating independent sellers. Each seller has a public storefront with its own product catalogue.</p></details><details><summary>Can I shop without creating an account?</summary><p>Guest checkout is available without an account. Enter your name, recovery email and WhatsApp phone number so a one-time email link can restore order tracking if you change devices.</p></details><details><summary>How do I complete an order?</summary><p>Add products to your cart, enter the requested contact details, choose an available fulfilment option and create the order. Continue to the seller on WhatsApp when a handoff link is provided.</p></details><details><summary>How do payments work?</summary><p>Payment is arranged directly with each seller. If you have paid already, upload your JPG, PNG or WebP receipt (2 MiB maximum) in the buyer checkout or order tracking. QuickCart runs OCR on your device to check for payment text and block obvious unrelated images; this is only a screening aid. The seller must independently confirm that funds arrived before marking payment paid. Cash-on-delivery orders may be prepared or dispatched, but cannot be completed until the seller verifies payment.</p></details><details><summary>What if my cart contains products from multiple sellers?</summary><p>QuickCart creates a separate order for each seller, because each business manages its own products, payment arrangements and fulfilment.</p></details><details><summary>Who handles delivery?</summary><p>Each seller controls whether pickup or delivery is available. Confirm delivery coverage, fees and estimated timing with the seller.</p></details></div></section>
+  {!demoMode&&<section className="market-content market-recovery" id="market-guest-recovery" aria-labelledby="market-recovery-title"><div className="market-section-head"><div><span className="market-kicker">ORDER ACCESS</span><h2 id="market-recovery-title">Recover guest orders</h2><p>Enter the email and phone number used at checkout. We’ll send a one-time link if matching orders are found.</p></div></div><form className="market-recovery-form" onSubmit={requestRecovery}><label>Email used at checkout<input type="email" value={recoveryEmail} onChange={event=>setRecoveryEmail(event.target.value)} autoComplete="email" required/></label><PhoneField label="Phone used at checkout" value={recoveryPhone} onChange={setRecoveryPhone} required/><button className="market-checkout-button" type="submit" disabled={recoveryBusy||claimBusy}>{recoveryBusy?"Sending recovery link…":"Email me a recovery link"}</button></form>{recoveryMessage&&<p className="market-message" role="status">{recoveryMessage}</p>}{recoveredOrders.length>0&&<div className="market-checkout-results"><b>Recovered orders</b>{recoveredOrders.map(order=><article key={order.orderId}><span>{order.storeName||"QuickCart Store"} · {money(order.total)} · {String(order.status||"new").replaceAll("_"," ")}</span>{order.storeSlug?<a href={BASE+"/store/"+encodeURIComponent(order.storeSlug)}>Open secure order tracking <ArrowUpRight size={13}/></a>:<small>Order tracking restored for this browser.</small>}</article>)}</div>}</section>}
+  {cartOpen&&<div className="market-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setCartOpen(false)}}><section className="market-cart-panel"><header><div><span className="market-kicker">YOUR BAG</span><h2>Shopping cart <small>({cartCount})</small></h2></div><button className="market-icon-button" onClick={()=>setCartOpen(false)}>×</button></header>{demoMode&&<p className="market-hint">Preview cart only. This demo cannot accept receipts or create monitored orders. <a className="market-demo-live-link" href={BASE+"/marketplace"}>Open the live buyer Marketplace</a>.</p>}{cartLines.length===0?(results.length>0?<div className="market-checkout-results"><b>Order created — continue to WhatsApp</b>{results.map(x=><article key={x.orderId}><div><span>{x.store.storeName} · {money(x.total)}</span><MarketplaceReceiptStatus result={x} onRetry={retryPaymentReceipt} busy={receiptUploading===String(x.orderId)}/></div>{x.url?<a href={x.url} target="_blank" rel="noreferrer">Open WhatsApp to send order <ArrowUpRight size={13}/></a>:<small>WhatsApp contact unavailable on this store</small>}</article>)}</div>:<div className="market-empty"><ShoppingBag size={30}/><b>Your cart is empty</b><p>Add products from a seller to see checkout and attach a receipt to that seller’s order.</p></div>):<><div className="market-buyer-fields"><label>Your name<input value={buyer.name} onChange={e=>setBuyer({...buyer,name:e.target.value})} placeholder="Full name" autoComplete="name" required/></label>{customer?<label>Account email<input type="email" value={customer.email||buyer.email||""} readOnly autoComplete="email"/></label>:<label>Email for guest order recovery<input type="email" value={buyer.email||""} onChange={e=>{setBuyer({...buyer,email:e.target.value});setRecoveryEmail(e.target.value)}} placeholder="you@example.com" autoComplete="email" required/></label>}<PhoneField label="WhatsApp phone" value={buyer.phone} onChange={value=>{setBuyer({...buyer,phone:value});setRecoveryPhone(value)}} required/><label>Delivery address (if needed)<input value={buyer.address} onChange={e=>setBuyer({...buyer,address:e.target.value})} placeholder="Street, area, city"/></label><label className="market-whatsapp-consent"><input type="checkbox" checked={buyer.whatsappOptIn===true} onChange={e=>setBuyer({...buyer,whatsappOptIn:e.target.checked})}/><span><b>Receive order updates on WhatsApp</b><small>Optional. Each seller included in this checkout may send order and fulfilment updates. Reply STOP to opt out. You can still place your order without selecting this.</small></span></label></div>{!demoMode&&<div className="market-hint market-cart-receipt-notice"><p><strong>Buyer receipt upload:</strong> each seller has a separate optional receipt picker. A receipt is attached only to that seller’s order.</p><div className="market-cart-receipt-shortcuts" aria-label="Find a seller receipt picker">{groups.map(group=><button key={group.store.id} type="button" onClick={()=>document.getElementById("market-cart-receipt-"+String(group.store.id))?.scrollIntoView({behavior:"smooth",block:"center"})}>Receipt upload for {group.store.storeName}</button>)}</div></div>}{groups.length>1&&<button className="market-checkout-all" disabled={busy||groups.some(group=>receiptPreparing[String(group.store.id)]===true)||(!demoMode&&groups.some(group=>!quoteMatches(group)||quoteLoading[String(group.store.id)]))} onClick={()=>checkout(null)}>{demoMode?"Preview checkout":busy?"Creating orders & uploading receipts…":"Checkout all sellers"} <ArrowUpRight size={16}/></button>}{groups.map(group=><section className="market-cart-group" key={group.store.id}><header><b>{group.store.storeName}</b><span>{demoMode?money(total(group)):quoteMatches(group)?money(quotes[String(group.store.id)].total):quoteLoading[String(group.store.id)]?"Checking quote…":"Quote pending"}</span></header>{!demoMode&&<div className="market-cart-receipt-picker" id={"market-cart-receipt-"+String(group.store.id)}><PaymentReceiptUpload value={paymentReceipts[String(group.store.id)]||null} onChange={receipt=>setPaymentReceiptForStore(group.store.id,receipt)} onPreparingChange={preparing=>setStoreReceiptPreparing(group.store.id,preparing)} disabled={busy} title={"Your payment receipt for "+group.store.storeName+" (optional)"} hint={"Buyer upload: attach proof you already paid this seller. OCR checks this image on your device for payment text and catches obvious unrelated pictures. It cannot confirm funds; the seller still reviews it. The receipt links to this seller’s order after checkout, or upload it later from order tracking."}/></div>}{group.items.map(item=><div className="market-cart-line" key={item.id}><span>{item.name}<small>{money(item.price)} each</small></span><div><button onClick={()=>adjustQty(item.id,-1)} aria-label="Decrease quantity"><Minus size={13}/></button><b>{item.quantity}</b><button onClick={()=>adjustQty(item.id,1)} disabled={item.quantity>=item.stock} aria-label="Increase quantity"><Plus size={13}/></button><button onClick={()=>setQty(item.id,0)} aria-label="Remove item"><Trash2 size={13}/></button></div></div>)}{quoteLoading[String(group.store.id)]&&<p className="market-hint" role="status">Checking live catalogue prices…</p>}{quoteMatches(group)&&<div className="market-quote-summary" aria-label="Server-priced order summary"><div><span>Subtotal</span><b>{money(quotes[String(group.store.id)].subtotal)}</b></div>{Number(quotes[String(group.store.id)].deliveryFee)>0&&<div><span>Delivery</span><b>{money(quotes[String(group.store.id)].deliveryFee)}</b></div>}{Number(quotes[String(group.store.id)].discount)>0&&<div><span>Discount</span><b>−{money(quotes[String(group.store.id)].discount)}</b></div>}<div className="market-quote-total"><span>Total</span><b>{money(quotes[String(group.store.id)].total)}</b></div></div>}{!demoMode&&!quoteLoading[String(group.store.id)]&&!quoteMatches(group)&&<p className="market-hint" role="status">Current server pricing is not ready yet. Review the quote before placing this order.</p>}{!demoMode&&!quoteLoading[String(group.store.id)]&&!quoteMatches(group)&&buyer.name.trim()&&isValidInternationalPhone(buyer.phone)&&checkoutEmailValid&&<button className="ghost-button" type="button" onClick={()=>setQuoteRefresh(value=>value+1)}>Refresh current price quote</button>}<label className="market-fulfilment">Fulfilment<select value={fulfillment[group.store.id]||"pickup"} onChange={e=>setMode(group.store.id,e.target.value)}><option value="pickup">Pickup</option>{group.store.deliveryEnabled&&<option value="delivery">Delivery</option>}</select></label><button className="market-checkout-button" disabled={busy||receiptPreparing[String(group.store.id)]===true||(!demoMode&&(!quoteMatches(group)||quoteLoading[String(group.store.id)]))} onClick={()=>checkout(group)}>{demoMode?"Preview checkout":busy?(paymentReceipts[String(group.store.id)]?"Creating order & uploading receipt…":"Creating order…"):"Checkout this seller"} <ArrowUpRight size={16}/></button></section>)}<p className="market-hint">A combined checkout creates a separate order for each seller. Payments and fulfilment are arranged directly with each business.</p>{message&&<div className="market-message" role="status">{message}</div>}{results.length>0&&<div className="market-checkout-results"><b>Seller order links</b>{results.map(x=><article key={x.orderId}><div><span>{x.store.storeName} · {money(x.total)}</span><MarketplaceReceiptStatus result={x} onRetry={retryPaymentReceipt} busy={receiptUploading===String(x.orderId)}/></div>{x.url?<a href={x.url} target="_blank" rel="noreferrer">Open WhatsApp to send order <ArrowUpRight size={13}/></a>:<small>WhatsApp contact unavailable on this store</small>}</article>)}</div>}</>}</section></div>}
+  {results.length>0&&<section className="market-results"><span className="market-kicker">RECENT CHECKOUTS</span><h2>Your seller order links</h2>{results.map(x=><article key={x.orderId}><div><b>{x.store.storeName}</b><span>Order {x.orderId.slice(0,10)} · {money(x.total)}</span><MarketplaceReceiptStatus result={x} onRetry={retryPaymentReceipt} busy={receiptUploading===String(x.orderId)}/></div>{x.url?<a href={x.url} target="_blank" rel="noreferrer">Open WhatsApp to send order <ArrowUpRight size={14}/></a>:<span>Contact seller through their store</span>}</article>)}</section>}
   <footer className="market-footer"><Logo size={27}/><span>QuickCart Marketplace</span><small>{demoMode?"Sample catalogue preview · Not live inventory":"Discover independent sellers. Shop directly."}</small>{demoMode?<a href={BASE+"/marketplace"}>Open live marketplace</a>:<a href="/">For sellers: create your store</a>}</footer>
  </main>;
 }

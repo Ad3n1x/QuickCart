@@ -397,3 +397,37 @@
 .market-whatsapp-consent,.qc-whatsapp-consent{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #dce7df;border-radius:12px;background:#f7fbf8;color:#183a2c;font-size:13px;line-height:1.45}.market-whatsapp-consent input,.qc-whatsapp-consent input{flex:0 0 auto;width:17px;height:17px;margin:2px 0 0;accent-color:#176b43}.market-whatsapp-consent span,.qc-whatsapp-consent span{display:grid;gap:3px}.market-whatsapp-consent small,.qc-whatsapp-consent small{font-size:11px;color:#607067;font-weight:400}
 
 .market-quote-summary{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #e7ece6;border-radius:11px;background:#f8faf7;font-size:12px}.market-quote-summary>div{display:flex;justify-content:space-between;gap:12px;color:#617065}.market-quote-summary .market-quote-total{padding-top:9px;border-top:1px solid #e1e8e0;color:#20372a;font-size:14px;font-weight:800}.market-recovery-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:720px;margin:20px 0}.market-recovery-form label{display:grid;gap:6px;color:#5b6b60;font-size:12px;font-weight:750}.market-recovery-form input{min-width:0;border:1px solid #dfe6df;border-radius:10px;padding:11px;font:inherit;font-size:14px}.market-recovery-form button{grid-column:1/-1}@media(max-width:760px){.market-recovery-form{grid-template-columns:1fr}}
+
+.market-orders-button{display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:9px 12px;border:1px solid #dfe6df;border-radius:12px;background:#fff;color:#20372a;font-size:12px;font-weight:800;white-space:nowrap}.market-orders-button b{min-width:20px;padding:3px 6px;border-radius:20px;background:#edf4ec;color:#285637;text-align:center;font-size:10px}
+.market-order-monitor{scroll-margin-top:88px}
+.market-order-monitor-refresh{display:flex;align-items:center;gap:10px;color:#6e7b72;font-size:11px}
+.market-order-monitor-list{display:grid;gap:14px;margin-top:20px}
+.market-order-monitor-card{min-width:0;padding:18px;border:1px solid #e4ebe3;border-radius:16px;background:#fff;box-shadow:0 7px 20px rgba(23,48,31,.035)}
+.market-order-monitor-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.market-order-monitor-top h3{margin:6px 0 0;font-size:17px;letter-spacing:-.02em}
+.market-order-status-pill{display:inline-flex;align-items:center;justify-content:center;min-height:29px;padding:5px 10px;border-radius:20px;background:#edf3ed;color:#385a3d;font-size:11px;font-weight:850;text-transform:capitalize;white-space:nowrap}
+.market-order-status-pill.is-complete{background:#f1f2f1;color:#66716a}
+.market-order-monitor-details{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0;padding:12px;border-radius:12px;background:#f7f9f6}
+.market-order-monitor-details div{display:grid;gap:4px;min-width:0}
+.market-order-monitor-details small{color:#79847b;font-size:10px}
+.market-order-monitor-details strong{overflow-wrap:anywhere;color:#263b2d;font-size:12px}
+.market-order-monitor-proof{padding-top:14px;border-top:1px solid #e9eee8}
+.market-order-monitor-proof>strong{display:block;color:#243a2b;font-size:13px}
+.market-order-monitor-proof>p{margin:5px 0 0;color:#6d7b70;font-size:12px;line-height:1.5}
+.market-order-monitor-proof .payment-receipt-upload{margin:12px 0 0}
+.market-order-monitor-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}
+.market-order-monitor-actions a{display:inline-flex;align-items:center;gap:6px;color:#1b663b;font-size:12px;font-weight:800;text-decoration:none}
+.market-order-monitor-actions small{color:#829087;font-size:10px}
+.market-order-monitor-empty{margin-top:18px;padding:26px;border:1px dashed #d8e2d7;border-radius:14px;background:#fff;color:#6d7b70;text-align:center}
+.market-order-monitor-empty>b{display:block;color:#263b2d;font-size:16px}
+.market-order-monitor-empty>p{margin:6px 0 0;font-size:12px;line-height:1.5}
+.market-order-monitor-error{color:#9b332d;font-size:12px;line-height:1.5}
+.market-demo-live-link{margin-left:5px;color:#1b663b;font-weight:800}
+.market-cart-receipt-notice{margin:0 0 10px;padding:10px 12px;border:1px solid #dfe8dd;border-radius:11px;background:#f4f8f2;color:#536b58}
+.market-cart-receipt-notice>p{margin:0}
+.market-cart-receipt-notice strong{color:#243d2c}
+.market-cart-receipt-shortcuts{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
+.market-cart-receipt-shortcuts button{border:1px solid #cfddcf;border-radius:999px;padding:6px 9px;background:#fff;color:#245537;font-size:11px;font-weight:800;cursor:pointer}
+.market-cart-receipt-picker .payment-receipt-upload{margin:4px 0 14px}
+@media(max-width:760px){.market-order-monitor-details{grid-template-columns:repeat(2,minmax(0,1fr))}.market-order-monitor-refresh{align-items:flex-start;flex-direction:column}.market-order-monitor-actions{align-items:flex-start;flex-direction:column}}
+@media(max-width:420px){.market-orders-button{gap:5px;padding:8px}.market-orders-button span{display:none}.market-order-monitor-top{flex-direction:column;align-items:flex-start}.market-order-monitor-details{gap:8px;padding:10px}.market-order-monitor-card{padding:13px}}

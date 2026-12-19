@@ -23,6 +23,40 @@ async function openStore(page) {
   await page.goto("/store/qa-store");
 }
 
+const marketplaceFixture = (() => {
+  const stores = [
+    { id: "market-qa-001", storeName: "Marketplace QA Seller One", slug: "market-qa-one", deliveryEnabled: true, vendorPhone: "2348012345678" },
+    { id: "market-qa-002", storeName: "Marketplace QA Seller Two", slug: "market-qa-two", deliveryEnabled: true, vendorPhone: "2348012345679" }
+  ];
+  return {
+    stores,
+    products: stores.map((store, index) => ({
+      id: "market-qa-product-" + (index + 1),
+      name: "Marketplace QA Item " + (index + 1),
+      store,
+      category: "QA",
+      price: 2500 + index * 500,
+      description: "Fixture item for marketplace checkout.",
+      stock: 5
+    }))
+  };
+})();
+
+async function openMarketplace(page) {
+  await page.route("**/api/marketplace", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(marketplaceFixture) })
+  );
+  await page.goto("/marketplace");
+}
+
+async function stubPaymentReceiptOcr(page, result) {
+  await page.route("**/src/lib/payment-receipt-ocr.js*", route => route.fulfill({
+    status: 200,
+    contentType: "text/javascript",
+    body: `export async function analyzePaymentReceiptImage(){return ${JSON.stringify(result)}}`
+  }));
+}
+
 test("storefront renders products and makes sold-out inventory clear", async ({ page }) => {
   await openStore(page);
   await expect(page.getByRole("heading", { name: /find something/i })).toBeVisible();
@@ -50,12 +84,141 @@ test("product search filters the catalogue without removing the search control",
   await expect(search).toBeVisible();
 });
 
-test("guest can add an in-stock product and reach the guest checkout summary", async ({ page }) => {
+test("guest can increase an in-stock product and keep cart quantity and totals in sync", async ({ page }) => {
   await openStore(page);
-  await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
+  const increase = page.getByRole("button", { name: "Increase Classic Test Shirt quantity" });
+  await increase.click();
+  await increase.click();
+  await increase.click();
+  await expect(page.locator(".qc-shop-stepper strong")).toHaveText("3");
   await expect(page.getByRole("heading", { name: "Checkout as guest" })).toBeVisible();
   await expect(page.getByText(/no account required/i)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Classic Test Shirt" })).toBeVisible();
+  await expect(page.locator(".checkout-line")).toContainText("3×");
+  await expect(page.locator(".checkout-line")).toContainText(/7,500/);
+  await page.getByRole("button", { name: "Add one Classic Test Shirt" }).click();
+  await expect(page.locator(".qc-shop-stepper strong")).toHaveText("4");
+  await expect(page.locator(".checkout-line")).toContainText("4×");
+  await expect(page.locator(".checkout-line")).toContainText(/10,000/);
+});
+
+test("storefront checkout uploads buyer payment proof only after creating the order", async ({ page }) => {
+  await stubPaymentReceiptOcr(page, { passed: true, reason: "likely-receipt", signals: ["payment or transaction wording", "an amount or currency"] });
+  await page.addInitScript(() => {
+    window.open = () => ({ opener: null, closed: false, location: { replace: () => {} } });
+  });
+  const events = [];
+  let uploadedBody;
+  await page.route("**/api/orders/quote", async route => {
+    const request = route.request().postDataJSON();
+    const items = request.items.map(item => ({ ...item, name: "Classic Test Shirt", price: 2500 }));
+    const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      storeId: request.storeId, currency: "NGN", fulfillment: request.fulfillment, items,
+      subtotal, deliveryFee: 0, discount: 0, total: subtotal, quoteVersion: "qa-quote-v1"
+    }) });
+  });
+  await page.route("**/api/whatsapp/public-config", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phoneNumber: "2348012345678" }) })
+  );
+  await page.route("**/api/orders", async route => {
+    events.push("order-created");
+    await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+      orderId: "qa-order-001", storeId: "qa-store-001", total: 2500, currency: "NGN",
+      status: "new", paymentMethod: "pay_on_delivery", paymentStatus: "due_on_delivery",
+      paymentReceiptRequired: true, guestCheckout: true, confirmationToken: "a".repeat(64),
+      createdAt: "2026-12-18T00:00:00.000Z"
+    }) });
+  });
+  await page.route("**/api/orders/qa-order-001/payment-receipt", async route => {
+    events.push("receipt-uploaded");
+    uploadedBody = route.request().postDataJSON();
+    await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+      uploaded: true, paymentStatus: "due_on_delivery",
+      paymentReceipt: { id: "qa-receipt-001", fileName: uploadedBody.fileName, uploadedAt: "2026-12-18T00:00:01.000Z", uploadedBy: { type: "customer" } }
+    }) });
+  });
+  await openStore(page);
+  await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
+  await page.getByLabel("Your name").fill("Ada Test");
+  await page.getByLabel("Email for guest order recovery").fill("ada@example.com");
+  await page.getByLabel("Phone local number").fill("8012345678");
+  const receiptInput = page.locator(".payment-receipt-upload input[type=file]");
+  await expect(receiptInput).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
+  await receiptInput.setInputFiles({ name: "bank-transfer.png", mimeType: "image/png", buffer: Buffer.from("receipt-proof") });
+  await expect(page.getByText("bank-transfer.png")).toBeVisible();
+  await expect(page.getByText(/OCR found payment or transaction wording/)).toBeVisible();
+  const checkoutButton = page.getByRole("button", { name: "Continue on WhatsApp" });
+  await expect(checkoutButton).toBeEnabled();
+  await checkoutButton.click();
+  await expect.poll(() => events).toEqual(["order-created", "receipt-uploaded"]);
+  expect(uploadedBody.fileName).toBe("bank-transfer.png");
+  expect(uploadedBody.imageDataUrl).toMatch(/^data:image\/png;base64,/);
+  await expect(page.getByText("Receipt submitted — awaiting seller review")).toBeVisible();
+  await expect(page.getByText("Payment verified", { exact: true })).toHaveCount(0);
+});
+
+test("buyer receipt upload blocks an image OCR does not recognize as a receipt", async ({ page }) => {
+  await stubPaymentReceiptOcr(page, { passed: false, reason: "not-receipt", signals: [] });
+  await openStore(page);
+  await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
+  const receiptInput = page.locator(".payment-receipt-upload input[type=file]");
+  await receiptInput.setInputFiles({ name: "random-photo.png", mimeType: "image/png", buffer: Buffer.from("random-photo") });
+  await expect(page.getByRole("alert").filter({ hasText: /does not look like a payment receipt/i })).toBeVisible();
+  await expect(page.getByText("random-photo.png")).toHaveCount(0);
+});
+
+test("marketplace checkout keeps payment receipt uploads separate for each seller", async ({ page }) => {
+  await openMarketplace(page);
+  await page.locator(".market-add-button").nth(0).click();
+  await page.locator(".market-add-button").nth(1).click();
+  await page.getByRole("button", { name: /Cart/ }).click();
+  const sellerUploads = page.locator(".market-cart-group .payment-receipt-upload");
+  await expect(page.getByText(/each seller has a separate optional receipt picker/i)).toBeVisible();
+  await expect(sellerUploads).toHaveCount(2);
+  await page.getByRole("button", { name: "Receipt upload for Marketplace QA Seller Two" }).click();
+  await expect(sellerUploads.nth(1)).toBeInViewport();
+  await expect(sellerUploads.nth(0)).toContainText("Your payment receipt for Marketplace QA Seller One");
+  await expect(sellerUploads.nth(1)).toContainText("Your payment receipt for Marketplace QA Seller Two");
+  await expect(sellerUploads.nth(0)).toContainText("Buyer upload");
+  await expect(sellerUploads.locator("input[type=file]").nth(0)).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
+  await expect(sellerUploads.locator("input[type=file]").nth(1)).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
+});
+
+test("Marketplace monitors a guest order and lets the buyer upload its receipt from tracking", async ({ page }) => {
+  await stubPaymentReceiptOcr(page, { passed: true, reason: "likely-receipt", signals: ["payment or transaction wording", "an amount or currency"] });
+  const order = {
+    id: "qa-market-order-001", guestCheckout: true, storeName: "Marketplace QA Seller One", storeSlug: "market-qa-one",
+    storeId: "market-qa-001", fulfillment: "pickup", total: 2500, currency: "NGN", status: "new",
+    paymentMethod: "seller_direct", paymentStatus: "pending", paymentReceiptRequired: true,
+    createdAt: "2026-12-18T00:00:00.000Z", items: [{ id: "market-qa-product-1", name: "Marketplace QA Item 1", price: 2500, quantity: 1 }]
+  };
+  await page.addInitScript(savedOrder => {
+    localStorage.setItem("qc_order_token:" + savedOrder.id, "b".repeat(64));
+    localStorage.setItem("qc_guest_orders:" + savedOrder.storeId, JSON.stringify([savedOrder]));
+  }, order);
+  await page.route("**/api/orders/qa-market-order-001/customer-status", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({
+      orderId: order.id, status: "processing", fulfillment: "pickup", total: order.total, currency: "NGN",
+      paymentStatus: "pending", paymentMethod: "seller_direct", paymentReceiptRequired: true,
+      paymentReceipt: null, updatedAt: "2026-12-18T00:01:00.000Z"
+    })
+  }));
+  await page.route("**/api/orders/qa-market-order-001/payment-receipt", async route => {
+    const request = route.request().postDataJSON();
+    await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+      uploaded: true, paymentStatus: "pending",
+      paymentReceipt: { id: "qa-market-receipt-001", fileName: request.fileName, uploadedAt: "2026-12-18T00:02:00.000Z", uploadedBy: { type: "customer" } }
+    }) });
+  });
+  await openMarketplace(page);
+  const orderCard = page.locator(".market-order-monitor-card").filter({ hasText: "qa-market-order" });
+  await expect(page.getByRole("heading", { name: "My orders & tracking" })).toBeVisible();
+  await expect(orderCard.getByText("Processing")).toBeVisible();
+  const receiptInput = orderCard.locator(".payment-receipt-upload input[type=file]");
+  await receiptInput.setInputFiles({ name: "transfer-proof.png", mimeType: "image/png", buffer: Buffer.from("receipt-proof") });
+  await expect(orderCard.getByText("Receipt received — seller review pending")).toBeVisible();
+  await expect(orderCard.getByText("Payment verified", { exact: true })).toHaveCount(0);
 });
 
 test("guest cart is persisted per store and restored after a page reload", async ({ page }) => {

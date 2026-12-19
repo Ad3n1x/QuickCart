@@ -5,11 +5,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { registerOrderRoutes } from "../../server/src/routes/orders.js";
 import { createMemoryDatabase } from "../helpers/memory-mongo.js";
 
-function createHarness({stock=5,sellerWhatsApp=false,sendWhatsAppTemplate,sendGuestOrderRecoveryEmail}={}) {
+function createHarness({stock=5,sellerWhatsApp=false,sendWhatsAppTemplate,sendGuestOrderRecoveryEmail,customerAuthMiddleware}={}) {
  const {state,collection}=createMemoryDatabase({
   products:[{id:"p-1",storeId:"store-1",name:"Classic Tee",price:2500,stock,active:true}],
   stores:[{id:"store-1",deliveryEnabled:true,deliveryFee:300,vendorPhone:sellerWhatsApp?"2347033455023":"",whatsappOrderNotificationsEnabled:sellerWhatsApp,storeName:"Test Store",slug:"test-store"}],
-  discounts:[],orders:[],customers:[],customer_users:[],checkout_attempts:[],inventory_reservations:[],inventory_adjustments:[],notification_outbox:[],order_recovery_tokens:[],whatsapp_webhook_events:[]
+  discounts:[],orders:[],order_payment_receipts:[],customers:[],customer_users:[],checkout_attempts:[],inventory_reservations:[],inventory_adjustments:[],notification_outbox:[],order_recovery_tokens:[],whatsapp_webhook_events:[]
  });
  state.events=state.whatsapp_webhook_events;
  const database={collection};
@@ -17,7 +17,7 @@ function createHarness({stock=5,sellerWhatsApp=false,sendWhatsAppTemplate,sendGu
  registerOrderRoutes(app,{
   db:async()=>database,
   auth:(req,_res,next)=>{req.user={sub:"seller-1"};next()},
-  customerAuth:(_req,_res,next)=>next(),
+  customerAuth:customerAuthMiddleware||((_req,_res,next)=>next()),
   customerTokenFor:()=>"",now:()=>new Date().toISOString(),
   randomUUID,randomBytes,
   hashToken:value=>"hash:"+value,getUserStore:async()=>({id:"store-1",deliveryEnabled:true,deliveryFee:300}),
@@ -53,6 +53,7 @@ test("manual catalogue order reserves stock and records the catalogue product",a
   assert.equal(h.state.products[0].stock,3);
   assert.equal(data.order.items[0].id,"p-1");
   assert.equal(data.order.items[0].inventoryTracked,true);
+  assert.equal(data.order.paymentReceiptRequired,false,"seller-created manual orders have no buyer checkout identity or secure upload path");
   assert.equal(h.state.orders.length,1);
  }finally{h.server.close()}
 });
@@ -280,4 +281,137 @@ test("marketplace checkout never sends a seller WhatsApp alert without seller op
   assert.equal(calls,0);
   assert.equal(h.state.events.length,0);
  }finally{h.server.close();if(originalTemplate===undefined)delete process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;else process.env.WHATSAPP_SELLER_ORDER_TEMPLATE=originalTemplate}
+});
+
+const tinyPngReceipt="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/L6sAAAAASUVORK5CYII=";
+
+async function uploadPaymentReceipt(h,order,confirmationToken){
+ return fetch((await h.url)+"/api/orders/"+encodeURIComponent(order.orderId)+"/payment-receipt",{
+  method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({confirmationToken,fileName:"bank-receipt.png",imageDataUrl:tinyPngReceipt})
+ });
+}
+
+async function sellerOrderRequest(h,orderId,path,method,bodyValue={}){
+ const request={method,headers:{"content-type":"application/json"}};
+ if(!["GET","HEAD"].includes(method))request.body=JSON.stringify(bodyValue);
+ return fetch((await h.url)+"/api/orders/"+encodeURIComponent(orderId)+path,request);
+}
+
+test("authenticated customers can upload receipts for their own orders without a device confirmation token",async()=>{
+ const customerAuthMiddleware=(req,res,next)=>{
+  const token=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
+  if(token==="customer-one")req.customer={sub:"customer-1",role:"customer"};
+  else if(token==="customer-two")req.customer={sub:"customer-2",role:"customer"};
+  else return res.status(401).json({error:"Customer authentication required."});
+  return next();
+ };
+ const h=createHarness({customerAuthMiddleware});
+ try{
+  h.state.customer_users.push({id:"customer-1",email:"customer@example.com",emailVerified:true,authVersion:0,isActive:true});
+  const checkout=await postCheckout(h,{storeId:"store-1",customerName:"Ada",customerEmail:"customer@example.com",customerPhone:"08012345678",fulfillment:"pickup",paymentMethod:"bank_transfer",items:[{id:"p-1",quantity:1}]},{authorization:"Bearer checkout-token"});
+  const order=await checkout.json();
+  assert.equal(checkout.status,201);
+  const uploadBody={fileName:"bank-receipt.png",imageDataUrl:tinyPngReceipt};
+  const wrongCustomer=await fetch((await h.url)+"/api/orders/"+encodeURIComponent(order.orderId)+"/payment-receipt",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer customer-two"},body:JSON.stringify(uploadBody)});
+  assert.equal(wrongCustomer.status,403);
+  assert.equal(h.state.order_payment_receipts.length,0);
+  const uploaded=await fetch((await h.url)+"/api/orders/"+encodeURIComponent(order.orderId)+"/payment-receipt",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer customer-one"},body:JSON.stringify(uploadBody)});
+  const result=await uploaded.json();
+  assert.equal(uploaded.status,201);
+  assert.equal(result.uploaded,true);
+  assert.equal(h.state.orders[0].paymentReceipt.uploadedBy.id,"customer-1");
+ }finally{h.server.close()}
+});
+
+test("bank-transfer orders require an uploaded receipt and seller verification before fulfillment",async()=>{
+ const h=createHarness();
+ try{
+  const checkout=await postCheckout(h,{storeId:"store-1",customerName:"Ada",customerPhone:"08012345678",address:"1 Test Street",fulfillment:"delivery",paymentMethod:"bank_transfer",items:[{id:"p-1",quantity:1}]});
+  const order=await checkout.json();
+  assert.equal(checkout.status,201);
+  assert.equal(order.paymentReceiptRequired,true);
+  assert.equal(order.paymentStatus,"pending");
+  const confirm=await sellerOrderRequest(h,order.orderId,"/status","PUT",{status:"confirmed"});
+  assert.equal(confirm.status,200);
+  const blocked=await sellerOrderRequest(h,order.orderId,"/status","PUT",{status:"processing"});
+  assert.equal(blocked.status,409);
+  assert.equal((await blocked.json()).code,"PAYMENT_VERIFICATION_REQUIRED");
+  const verifyWithoutReceipt=await sellerOrderRequest(h,order.orderId,"/payment-verification","PUT",{});
+  assert.equal(verifyWithoutReceipt.status,409);
+  assert.equal((await verifyWithoutReceipt.json()).code,"PAYMENT_RECEIPT_REQUIRED");
+  const uploaded=await uploadPaymentReceipt(h,order,order.confirmationToken);
+  const uploadData=await uploaded.json();
+  assert.equal(uploaded.status,201);
+  assert.equal(uploadData.paymentReceipt.mimeType,"image/png");
+  assert.equal(uploadData.paymentStatus,"pending");
+  assert.equal(h.state.orders[0].paymentStatus,"pending","Uploading proof never marks an advance-paid order paid.");
+  assert.equal(h.state.order_payment_receipts.length,1);
+  const viewed=await sellerOrderRequest(h,order.orderId,"/payment-receipt","GET");
+  const viewData=await viewed.json();
+  assert.equal(viewed.status,200);
+  assert.equal(viewData.imageDataUrl,tinyPngReceipt);
+  assert.equal(viewData.receiptId,uploadData.paymentReceipt.id);
+  const storedProof=h.state.order_payment_receipts[0];
+  storedProof.uploadedBy={type:"seller",id:"seller-1"};
+  const sellerUploadedProof=await sellerOrderRequest(h,order.orderId,"/payment-verification","PUT",{receiptId:viewData.receiptId});
+  assert.equal(sellerUploadedProof.status,409);
+  assert.equal((await sellerUploadedProof.json()).code,"BUYER_PAYMENT_RECEIPT_REQUIRED");
+  storedProof.uploadedBy=uploadData.paymentReceipt.uploadedBy;
+  const staleReceipt=await sellerOrderRequest(h,order.orderId,"/payment-verification","PUT",{receiptId:"replaced-receipt"});
+  assert.equal(staleReceipt.status,409);
+  assert.equal((await staleReceipt.json()).code,"PAYMENT_RECEIPT_CHANGED");
+  const verified=await sellerOrderRequest(h,order.orderId,"/payment-verification","PUT",{receiptId:viewData.receiptId});
+  const verifyData=await verified.json();
+  assert.equal(verified.status,200);
+  assert.equal(verifyData.paymentStatus,"paid");
+  assert.equal(h.state.orders[0].paymentStatus,"paid");
+  const processing=await sellerOrderRequest(h,order.orderId,"/status","PUT",{status:"processing"});
+  assert.equal(processing.status,200);
+ }finally{h.server.close()}
+});
+
+test("cash-on-delivery may ship, but receipt verification is required before completion",async()=>{
+ const h=createHarness();
+ try{
+  const checkout=await postCheckout(h,{storeId:"store-1",customerName:"Ada",customerPhone:"08012345678",address:"1 Test Street",fulfillment:"delivery",paymentMethod:"pay_on_delivery",items:[{id:"p-1",quantity:1}]});
+  const order=await checkout.json();
+  assert.equal(checkout.status,201);
+  assert.equal(order.paymentReceiptRequired,true);
+  for(const status of ["confirmed","processing","shipped"]){
+   const response=await sellerOrderRequest(h,order.orderId,"/status","PUT",{status});
+   assert.equal(response.status,200);
+  }
+  const blocked=await sellerOrderRequest(h,order.orderId,"/status","PUT",{status:"delivered"});
+  assert.equal(blocked.status,409);
+  assert.equal((await blocked.json()).code,"PAYMENT_VERIFICATION_REQUIRED");
+  const uploaded=await uploadPaymentReceipt(h,order,order.confirmationToken);
+  const uploadData=await uploaded.json();
+  assert.equal(uploaded.status,201);
+  assert.equal(uploadData.paymentStatus,"due_on_delivery");
+  assert.equal(h.state.orders[0].paymentStatus,"due_on_delivery","COD receipt upload also waits for independent seller verification.");
+  const verified=await sellerOrderRequest(h,order.orderId,"/payment-verification","PUT",{receiptId:uploadData.paymentReceipt.id});
+  assert.equal(verified.status,200);
+  const delivered=await sellerOrderRequest(h,order.orderId,"/status","PUT",{status:"delivered"});
+  assert.equal(delivered.status,200);
+ }finally{h.server.close()}
+});
+
+test("changing order quantities invalidates an uploaded payment receipt",async()=>{
+ const h=createHarness();
+ try{
+  const checkout=await postCheckout(h,{storeId:"store-1",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",paymentMethod:"bank_transfer",items:[{id:"p-1",quantity:1}]});
+  const order=await checkout.json();
+  const uploaded=await uploadPaymentReceipt(h,order,order.confirmationToken);
+  assert.equal(uploaded.status,201);
+  assert.ok(h.state.orders[0].paymentReceipt?.id);
+  const updated=await fetch((await h.url)+"/api/orders/"+encodeURIComponent(order.orderId)+"/customer-update",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({confirmationToken:order.confirmationToken,action:"increase",itemId:"p-1",changeId:randomUUID()})
+  });
+  assert.equal(updated.status,200);
+  assert.equal(h.state.orders[0].items[0].quantity,2);
+  assert.equal(h.state.orders[0].paymentReceipt,undefined);
+  assert.equal(h.state.order_payment_receipts.length,0);
+ }finally{h.server.close()}
 });

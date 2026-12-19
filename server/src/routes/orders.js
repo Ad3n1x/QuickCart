@@ -30,6 +30,37 @@ function safeReceiptData(value){
  const result=Object.fromEntries(fields.map(field=>[field,String(value[field]||"").trim().slice(0,160)]));
  return Object.values(result).some(Boolean)?result:null;
 }
+function parsePaymentReceiptUpload(value){
+ const raw=String(value?.imageDataUrl||"").trim();
+ const match=raw.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
+ if(!match)throw new CheckoutError(400,"INVALID_PAYMENT_RECEIPT","Upload a valid JPG, PNG or WebP payment receipt image.");
+ const bytes=Buffer.from(match[2],"base64");
+ if(!bytes.length||bytes.length>2*1024*1024||bytes.toString("base64")!==match[2])throw new CheckoutError(413,"PAYMENT_RECEIPT_TOO_LARGE","Receipt images must be valid and 2 MB or smaller.");
+ const mimeType=match[1];
+ const valid=mimeType==="image/jpeg"?bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff:mimeType==="image/png"?bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.length>=12&&bytes.toString("ascii",0,4)==="RIFF"&&bytes.toString("ascii",8,12)==="WEBP";
+ if(!valid)throw new CheckoutError(400,"INVALID_PAYMENT_RECEIPT","The uploaded file contents do not match a JPG, PNG or WebP image.");
+ const fileName=String(value?.fileName||"payment-receipt").normalize("NFKC").replace(/[^a-zA-Z0-9._-]/g,"_").slice(-140)||"payment-receipt";
+ return {imageDataUrl:raw,mimeType,sizeBytes:bytes.length,fileName};
+}
+async function savePaymentReceipt(database,order,upload,{actor,now,randomUUID}){
+ if(order.paymentReceiptRequired!==true)throw new CheckoutError(409,"PAYMENT_RECEIPT_NOT_REQUIRED","This order does not require a payment receipt.");
+ if(order.paymentStatus==="paid")throw new CheckoutError(409,"PAYMENT_ALREADY_VERIFIED","Payment has already been verified for this order.");
+ if(["cancelled","delivered","picked_up"].includes(order.status))throw new CheckoutError(409,"PAYMENT_RECEIPT_CLOSED","A receipt cannot be added to a cancelled or completed order.");
+ const receiptId=randomUUID(),uploadedAt=now?now():new Date().toISOString();
+ const receipt={id:receiptId,orderId:order.id,storeId:order.storeId,fileName:upload.fileName,mimeType:upload.mimeType,sizeBytes:upload.sizeBytes,imageDataUrl:upload.imageDataUrl,uploadedAt,uploadedBy:actor};
+ const records=database.collection("order_payment_receipts"),orders=database.collection("orders");
+ await records.insertOne(receipt);
+ const filter={id:order.id,storeId:order.storeId,status:order.status,paymentStatus:order.paymentStatus,items:order.items};
+ if(order.paymentReceipt?.id)filter["paymentReceipt.id"]=order.paymentReceipt.id;
+ else filter.paymentReceipt={$exists:false};
+ if(actor.type==="customer")filter.customerConfirmationTokenHash=order.customerConfirmationTokenHash;
+ if(order.customerId)filter.customerId=order.customerId;
+ const paymentReceipt={id:receiptId,fileName:upload.fileName,mimeType:upload.mimeType,sizeBytes:upload.sizeBytes,uploadedAt,uploadedBy:actor};
+ const updated=await orders.updateOne(filter,{$set:{paymentReceipt,updatedAt:uploadedAt}});
+ if(!updated.modifiedCount){await records.deleteOne({id:receiptId});throw new CheckoutError(409,"ORDER_CHANGED","This order changed while the receipt was uploading. Refresh and try again.");}
+ if(order.paymentReceipt?.id)await records.deleteOne({id:order.paymentReceipt.id,orderId:order.id,storeId:order.storeId}).catch(()=>{});
+ return paymentReceipt;
+}
 function checkoutFingerprint(request,ownerKey,receiptData,hashToken){
  return hashToken(`quickcart-order-request-v1:${fingerprintOrderRequest(request,ownerKey)}:${JSON.stringify(receiptData||null)}`);
 }
@@ -43,10 +74,10 @@ function canonicalRequestFromBody(body,customer){
 function publicQuote(quote){return {storeId:quote.storeId,currency:quote.currency,fulfillment:quote.fulfillment,items:quote.items.map(({id,name,price,quantity})=>({id,name,price,quantity})),subtotal:quote.subtotal,deliveryFee:quote.deliveryFee,discount:quote.discount,total:quote.total,discountDetails:quote.discountDetails,calculation:quote.calculation,quoteVersion:quote.quoteVersion}}
 function storedQuote(quote){return {storeId:quote.storeId,currency:quote.currency,fulfillment:quote.fulfillment,items:quote.items.map(item=>({...item})),subtotal:quote.subtotal,deliveryFee:quote.deliveryFee,discount:quote.discount,total:quote.total,subtotalMinor:quote.subtotalMinor,deliveryFeeMinor:quote.deliveryFeeMinor,discountMinor:quote.discountMinor,totalMinor:quote.totalMinor,discountDetails:quote.discountDetails,calculation:quote.calculation,quoteVersion:quote.quoteVersion}}
 function publicOrderSummary(order,confirmationToken=""){
- return {orderId:order.id,storeId:order.storeId,items:(order.items||[]).map(({id,name,price,quantity})=>({id,name,price,quantity})),currency:order.currency||"NGN",subtotal:Number(order.subtotal||0),deliveryFee:Number(order.deliveryFee||0),discount:Number(order.discount||0),discountDetails:order.discountDetails||null,total:Number(order.total||0),fulfillment:order.fulfillment,status:order.status,paymentMethod:order.paymentMethod,paymentStatus:order.paymentStatus,guestCheckout:order.guestCheckout===true,createdAt:order.createdAt,confirmationToken,replayed:true}
+ return {orderId:order.id,storeId:order.storeId,items:(order.items||[]).map(({id,name,price,quantity})=>({id,name,price,quantity})),currency:order.currency||"NGN",subtotal:Number(order.subtotal||0),deliveryFee:Number(order.deliveryFee||0),discount:Number(order.discount||0),discountDetails:order.discountDetails||null,total:Number(order.total||0),fulfillment:order.fulfillment,status:order.status,paymentMethod:order.paymentMethod,paymentStatus:order.paymentStatus,paymentReceiptRequired:order.paymentReceiptRequired===true,guestCheckout:order.guestCheckout===true,createdAt:order.createdAt,confirmationToken,replayed:true}
 }
 function publicOrderDetails(order){
- return {id:order.id,storeId:order.storeId,customerId:order.customerId||null,customerEmail:order.customerEmail||"",customerName:order.customerName||"Customer",customerPhone:order.customerPhone||"",address:order.address||"",fulfillment:order.fulfillment||"pickup",paymentMethod:order.paymentMethod||"seller_direct",paymentStatus:order.paymentStatus||"pending",currency:order.currency||"NGN",items:Array.isArray(order.items)?order.items:[],subtotal:Number(order.subtotal||0),deliveryFee:Number(order.deliveryFee||0),discount:Number(order.discount||0),discountCode:order.discountCode||"",discountDetails:order.discountDetails||null,total:Number(order.total||0),status:order.status||"new",statusHistory:order.statusHistory||[],changeHistory:order.changeHistory||[],inventoryReservationStatus:order.inventoryReservationStatus||"legacy",guestCheckout:order.guestCheckout===true,whatsappSent:order.whatsappSent===true,whatsappSentAt:order.whatsappSentAt||null,receiptData:order.receiptData||null,createdAt:order.createdAt,updatedAt:order.updatedAt||order.createdAt}
+ return {id:order.id,storeId:order.storeId,customerId:order.customerId||null,customerEmail:order.customerEmail||"",customerName:order.customerName||"Customer",customerPhone:order.customerPhone||"",address:order.address||"",fulfillment:order.fulfillment||"pickup",paymentMethod:order.paymentMethod||"seller_direct",paymentStatus:order.paymentStatus||"pending",paymentReceiptRequired:order.paymentReceiptRequired===true,paymentReceipt:order.paymentReceipt||null,paymentVerifiedAt:order.paymentVerifiedAt||null,currency:order.currency||"NGN",items:Array.isArray(order.items)?order.items:[],subtotal:Number(order.subtotal||0),deliveryFee:Number(order.deliveryFee||0),discount:Number(order.discount||0),discountCode:order.discountCode||"",discountDetails:order.discountDetails||null,total:Number(order.total||0),status:order.status||"new",statusHistory:order.statusHistory||[],changeHistory:order.changeHistory||[],inventoryReservationStatus:order.inventoryReservationStatus||"legacy",guestCheckout:order.guestCheckout===true,whatsappSent:order.whatsappSent===true,whatsappSentAt:order.whatsappSentAt||null,receiptData:order.receiptData||null,createdAt:order.createdAt,updatedAt:order.updatedAt||order.createdAt}
 }
 function modifiedOrderTotals(order,items){
  const subtotalMinor=items.reduce((sum,item)=>sum+toMinorUnits(item.price,"order item price")*Number(item.quantity),0);
@@ -94,6 +125,12 @@ async function createAndSendGuestRecoveryLink(database,orders,{hashToken,randomB
 export function registerOrderRoutes(app,{db,auth,customerAuth,customerTokenFor,now,randomUUID,randomBytes,hashToken,getUserStore,jwt,jwtSecret,emailPattern,sendOrderUpdateEmail,sendGuestOrderRecoveryEmail,sendWhatsAppTemplate}) {
 app.use('/api/orders',routeGuard);
 app.use('/api/customer/orders',routeGuard);
+const optionalCustomerAuth=(req,res,next)=>{
+ const authorization=String(req.headers?.authorization||""),token=authorization.slice(0,7).toLowerCase()==="bearer "?authorization.slice(7).trim():"";
+ if(!token)return next();
+ if(typeof customerAuth!=="function")return res.status(401).json({error:"Customer authentication is unavailable.",code:"CUSTOMER_AUTH_REQUIRED"});
+ return customerAuth(req,res,next);
+};
 const notifyOrderUpdate=async(database,order,storeName)=>{
  if(!order?.id||!order?.storeId||!order?.status)return;
  let resolvedStoreName=storeName||"QuickCart Store";
@@ -286,7 +323,7 @@ app.post('/api/orders',checkoutLimit,async(req,res)=>{
    subtotal:quote.subtotal,deliveryFee:quote.deliveryFee,discount:quote.discount,
    discountCode:quote.discountDetails?.code||"",discountDetails:quote.discountDetails,
    currency:quote.currency,calculation:quote.calculation,total:quote.total,
-   status:"new",paymentStatus:paymentMethod==="pay_on_delivery"?"due_on_delivery":"pending",
+   status:"new",paymentStatus:paymentMethod==="pay_on_delivery"?"due_on_delivery":"pending",paymentReceiptRequired:true,
    paymentProvider:null,inventoryReservationStatus:"reserved",
    receiptData,customerConfirmationTokenHash:hashToken(confirmationToken),customerConfirmedAt:null,
    guestCheckout:!customer,statusHistory:[{status:"new",at:timestamp(),actor:{type:"system",id:"marketplace"}}],changeHistory:[],
@@ -442,12 +479,14 @@ app.post('/api/orders/:id/customer-update',buyerMutationLimit,async(req,res)=>{
   }
   const items=(order.items||[]).map(item=>({...item})),changedItem=items.find(item=>String(item.id)===itemId),fromQuantity=Number(changedItem.quantity);
   changedItem.quantity=fromQuantity+(action==="increase"?1:-1);
-  const totals=modifiedOrderTotals(order,items),changedAt=clock();
-  const updatedOrder=await orders.updateOne({id:order.id,storeId:order.storeId,status:{$in:["new","confirmed"]},items:order.items,paymentStatus:{$nin:["paid","awaiting_transfer"]}},{$set:{items,...totals,updatedAt:changedAt},$push:{changeHistory:{changeId,action,itemId,fromQuantity,toQuantity:changedItem.quantity,at:changedAt,actor:{type:order.customerId?"customer":"guest",...(order.customerId?{id:order.customerId}:{})},inventoryAdjustmentStatus:action==="reduce"?"pending":"completed"}}});
+  const totals=modifiedOrderTotals(order,items),changedAt=clock(),update={$set:{items,...totals,updatedAt:changedAt},$push:{changeHistory:{changeId,action,itemId,fromQuantity,toQuantity:changedItem.quantity,at:changedAt,actor:{type:order.customerId?"customer":"guest",...(order.customerId?{id:order.customerId}:{})},inventoryAdjustmentStatus:action==="reduce"?"pending":"completed"}}};
+  if(order.paymentReceipt?.id)update.$unset={paymentReceipt:"",paymentVerifiedAt:"",paymentVerifiedBy:""};
+  const updatedOrder=await orders.updateOne({id:order.id,storeId:order.storeId,status:{$in:["new","confirmed"]},items:order.items,paymentStatus:{$nin:["paid","awaiting_transfer"]}},update);
   if(!updatedOrder.modifiedCount){
    if(action==="increase")try{await releaseAdditionalInventory(database,{orderId:order.id,storeId:order.storeId,productId:itemId,quantity:1,changeId,now:clock})}catch(error){safeLog("Failed to compensate a rejected order increase:",error)}
    return res.status(409).json({error:"This order changed elsewhere. Refresh and try again."});
   }
+  if(order.paymentReceipt?.id)await database.collection("order_payment_receipts").deleteOne({id:order.paymentReceipt.id,orderId:order.id,storeId:order.storeId}).catch(()=>{});
   let inventoryAdjustmentPending=false;
   if(action==="reduce"){
    try{
@@ -471,6 +510,7 @@ app.post('/api/orders/:id/customer-confirm',buyerMutationLimit,async(req,res)=>{
   const confirmationToken=String(req.body?.confirmationToken||"");
   if(!confirmationToken||!order.customerConfirmationTokenHash||!equalDigest(hashToken(confirmationToken),order.customerConfirmationTokenHash))return res.status(403).json({error:"Invalid customer confirmation."});
   const target=order.fulfillment==="pickup"?"picked_up":"delivered";
+  if(order.paymentReceiptRequired===true&&order.paymentStatus!=="paid")return res.status(409).json({error:"Payment must be verified by the seller before the order can be completed.",code:"PAYMENT_VERIFICATION_REQUIRED"});
   if(order.status===target)return res.json({confirmed:true,status:target,replayed:true,updatedAt:order.customerConfirmedAt||order.updatedAt||order.createdAt});
   if(["cancelled","picked_up","delivered"].includes(order.status))return res.status(409).json({error:"This order has already been completed or cancelled."});
   if((order.fulfillment==="pickup"&&order.status!=="ready")||(order.fulfillment==="delivery"&&order.status!=="shipped"))return res.status(409).json({error:order.fulfillment==="pickup"?"The seller must mark this pickup as ready before you can confirm it.":"The seller must mark this order as shipped before you can confirm delivery."});
@@ -492,7 +532,7 @@ app.post('/api/orders/:id/customer-confirm',buyerMutationLimit,async(req,res)=>{
   return res.status(503).json({error:"Unable to confirm the order right now.",code:"ORDER_CONFIRM_UNAVAILABLE"});
  }
 });
-app.post('/api/orders/:id/customer-status',async(req,res)=>{try{const database=await db(),order=await database.collection('orders').findOne({id:req.params.id});if(!order)return res.status(404).json({error:'Order not found.'});if(!req.body?.confirmationToken||!equalDigest(hashToken(String(req.body.confirmationToken)),order.customerConfirmationTokenHash))return res.status(403).json({error:'Invalid customer confirmation token.'});res.json({orderId:order.id,status:order.status,fulfillment:order.fulfillment,total:order.total,currency:order.currency||'NGN',paymentStatus:order.paymentStatus||'pending',paymentMethod:order.paymentMethod||'seller_direct',whatsappSent:order.whatsappSent===true,whatsappSentByBuyer:order.whatsappSentByBuyer===true,whatsappSentAt:order.whatsappSentAt||null,updatedAt:order.updatedAt||order.createdAt});}catch(error){console.error(error);res.status(500).json({error:'Unable to retrieve order status.'});}});
+app.post('/api/orders/:id/customer-status',async(req,res)=>{try{const database=await db(),order=await database.collection('orders').findOne({id:req.params.id});if(!order)return res.status(404).json({error:'Order not found.'});if(!req.body?.confirmationToken||!equalDigest(hashToken(String(req.body.confirmationToken)),order.customerConfirmationTokenHash))return res.status(403).json({error:'Invalid customer confirmation token.'});res.json({orderId:order.id,status:order.status,fulfillment:order.fulfillment,total:order.total,currency:order.currency||'NGN',paymentStatus:order.paymentStatus||'pending',paymentMethod:order.paymentMethod||'seller_direct',paymentReceiptRequired:order.paymentReceiptRequired===true,paymentReceipt:order.paymentReceipt||null,paymentVerifiedAt:order.paymentVerifiedAt||null,whatsappSent:order.whatsappSent===true,whatsappSentByBuyer:order.whatsappSentByBuyer===true,whatsappSentAt:order.whatsappSentAt||null,updatedAt:order.updatedAt||order.createdAt});}catch(error){console.error(error);res.status(500).json({error:'Unable to retrieve order status.'});}});
 app.post('/api/orders/:id/customer-whatsapp-sent',buyerMutationLimit,async(req,res)=>{
  try{
   const database=await db(),orders=database.collection("orders"),order=await orders.findOne({id:req.params.id});
@@ -569,6 +609,7 @@ app.post('/api/orders/manual',auth,async(req,res)=>{
   if(attempt&&(attempt.ownerKey!==ownerKey||attempt.fingerprint!==fingerprint||attempt.storeId!==store.id||attempt.clientOrderId!==clientOrderId))return res.status(409).json({error:"This manual-order request identifier is already bound to another order."});
   if(attempt?.state==="failed")return res.status(409).json({error:attempt.failureMessage||"Inventory changed. Review the draft and start a new manual-order attempt.",code:attempt.failureCode||"MANUAL_ORDER_ATTEMPT_FAILED"});
   const orderId=attempt?.orderId||randomUUID();
+  // Seller-created manual orders have no buyer checkout credential for customer receipt uploads.
   const order=attempt?.draftOrder||{
    id:orderId,storeId:store.id,clientOrderId,checkoutOwnerKey:ownerKey,orderFingerprint:fingerprint,source:"manual",
    customerId:null,customerEmail,customerName,customerPhone,whatsappOptIn,
@@ -576,7 +617,7 @@ app.post('/api/orders/manual',auth,async(req,res)=>{
    paymentArrangement:"Payment is arranged directly between the seller and customer.",items,
    subtotal:fromMinorUnits(subtotalMinor),deliveryFee:fromMinorUnits(deliveryFeeMinor),discount:0,discountCode:"",discountDetails:null,
    currency:String(store.currency||"NGN").toUpperCase(),calculation:{currency:String(store.currency||"NGN").toUpperCase(),precision:2,subtotalMinor,deliveryFeeMinor,discountMinor:0,totalMinor},
-   total:fromMinorUnits(totalMinor),status:"new",paymentStatus:paymentMethod==="pay_on_delivery"?"due_on_delivery":"pending",
+   total:fromMinorUnits(totalMinor),status:"new",paymentStatus:paymentMethod==="pay_on_delivery"?"due_on_delivery":"pending",paymentReceiptRequired:false,
    inventoryReservationStatus:"reserved",statusHistory:[{status:"new",at:clock(),actor:{type:"seller",id:req.user?.sub||"seller"}}],changeHistory:[],createdAt:clock(),updatedAt:clock()
   };
   if(!attempt){
@@ -615,6 +656,65 @@ app.post('/api/orders/manual',auth,async(req,res)=>{
   if(error instanceof CheckoutError)return res.status(error.status).json({error:error.message,code:error.code});
   safeLog("Manual seller order creation failed:",error);
   return res.status(503).json({error:"Unable to confirm the manual order. Check the order queue before trying again.",code:"MANUAL_ORDER_CREATE_UNAVAILABLE"});
+ }
+});
+app.post('/api/orders/:id/payment-receipt',buyerMutationLimit,optionalCustomerAuth,async(req,res)=>{
+ try{
+  const database=await db(),orders=database.collection("orders"),order=await orders.findOne({id:req.params.id});
+  if(!order)return res.status(404).json({error:"Order not found."});
+  const confirmationToken=String(req.body?.confirmationToken||"");
+  const validConfirmationToken=Boolean(confirmationToken&&order.customerConfirmationTokenHash&&equalDigest(hashToken(confirmationToken),order.customerConfirmationTokenHash));
+  const authenticatedCustomerOwnsOrder=Boolean(req.customer?.sub&&order.customerId&&String(req.customer.sub)===String(order.customerId));
+  if(!validConfirmationToken&&!authenticatedCustomerOwnsOrder)return res.status(403).json({error:"Sign in to the customer account that placed this order or use its secure tracking token."});
+  const upload=parsePaymentReceiptUpload(req.body);
+  const paymentReceipt=await savePaymentReceipt(database,order,upload,{actor:{type:"customer",...(req.customer?.sub&&authenticatedCustomerOwnsOrder?{id:req.customer.sub}:order.customerId?{id:order.customerId}:{})},now:()=>now?now():new Date().toISOString(),randomUUID});
+  return res.status(201).json({uploaded:true,paymentReceipt,paymentStatus:order.paymentStatus});
+ }catch(error){
+  if(error instanceof CheckoutError)return res.status(error.status).json({error:error.message,code:error.code});
+  safeLog("Customer payment receipt upload failed:",error);
+  return res.status(503).json({error:"Unable to save the payment receipt. Please try again.",code:"PAYMENT_RECEIPT_UPLOAD_FAILED"});
+ }
+});
+app.get('/api/orders/:id/payment-receipt',auth,async(req,res)=>{
+ try{
+  const database=await db(),store=await getUserStore(database,req);
+  if(!store)return res.status(404).json({error:"Store not found."});
+  const order=await database.collection("orders").findOne({id:req.params.id,storeId:store.id});
+  if(!order?.paymentReceipt?.id)return res.status(404).json({error:"No payment receipt has been uploaded for this order."});
+  const receipt=await database.collection("order_payment_receipts").findOne({id:order.paymentReceipt.id,orderId:order.id,storeId:store.id});
+  if(!receipt)return res.status(404).json({error:"The payment receipt is no longer available."});
+  return res.json({receiptId:order.paymentReceipt.id,imageDataUrl:receipt.imageDataUrl,fileName:receipt.fileName,mimeType:receipt.mimeType,sizeBytes:receipt.sizeBytes,uploadedAt:receipt.uploadedAt,uploadedBy:receipt.uploadedBy,paymentStatus:order.paymentStatus,paymentVerifiedAt:order.paymentVerifiedAt||null});
+ }catch(error){safeLog("Seller payment receipt lookup failed:",error);return res.status(503).json({error:"Unable to load the payment receipt."})}
+});
+app.put('/api/orders/:id/payment-verification',auth,buyerMutationLimit,async(req,res)=>{
+ const clock=()=>now?now():new Date().toISOString();
+ try{
+  const database=await db(),store=await getUserStore(database,req);
+  if(!store)return res.status(404).json({error:"Store not found."});
+  const orders=database.collection("orders"),current=await orders.findOne({id:req.params.id,storeId:store.id});
+  if(!current)return res.status(404).json({error:"Order not found."});
+  if(current.paymentReceiptRequired!==true)return res.status(409).json({error:"This order does not use payment receipt verification.",code:"PAYMENT_RECEIPT_NOT_REQUIRED"});
+  if(current.paymentStatus==="paid")return res.json({paymentStatus:"paid",paymentVerifiedAt:current.paymentVerifiedAt||current.updatedAt,replayed:true});
+  if(current.paymentProvider==="alatpay")return res.status(409).json({error:"This payment is verified by the payment provider and cannot be manually marked paid.",code:"PROVIDER_PAYMENT_MANAGED"});
+  if(["cancelled","delivered","picked_up"].includes(current.status))return res.status(409).json({error:"Payment cannot be verified after an order is cancelled or completed.",code:"PAYMENT_VERIFICATION_CLOSED"});
+  const receiptId=current.paymentReceipt?.id;
+  if(!receiptId)return res.status(409).json({error:"Upload and review the payment receipt before marking this order paid.",code:"PAYMENT_RECEIPT_REQUIRED"});
+  const reviewedReceiptId=String(req.body?.receiptId||"").trim();
+  if(!reviewedReceiptId||reviewedReceiptId!==String(receiptId))return res.status(409).json({error:"The receipt changed or was not opened for review. Open the current receipt and approve it again.",code:"PAYMENT_RECEIPT_CHANGED"});
+  const proof=await database.collection("order_payment_receipts").findOne({id:receiptId,orderId:current.id,storeId:store.id});
+  if(!proof)return res.status(409).json({error:"The uploaded payment receipt is unavailable. Ask the customer to upload it again.",code:"PAYMENT_RECEIPT_MISSING"});
+  if(proof.uploadedBy?.type!=="customer")return res.status(409).json({error:"Payment can only be verified after the buyer uploads a receipt.",code:"BUYER_PAYMENT_RECEIPT_REQUIRED"});
+  const verifiedAt=clock(),paymentVerifiedBy=req.user?.sub||"seller";
+  const result=await orders.updateOne({id:current.id,storeId:store.id,status:current.status,paymentStatus:current.paymentStatus,"paymentReceipt.id":receiptId},{$set:{paymentStatus:"paid",paymentVerifiedAt:verifiedAt,paymentVerifiedBy,updatedAt:verifiedAt},$push:{paymentHistory:{status:"paid",at:verifiedAt,actor:{type:"seller",id:paymentVerifiedBy},receiptId}}});
+  if(!result.modifiedCount){
+   const latest=await orders.findOne({id:current.id,storeId:store.id});
+   if(latest?.paymentStatus==="paid")return res.json({paymentStatus:"paid",paymentVerifiedAt:latest.paymentVerifiedAt||latest.updatedAt,replayed:true});
+   return res.status(409).json({error:"This order changed while payment was being verified. Refresh and try again.",code:"PAYMENT_VERIFICATION_CONFLICT"});
+  }
+  return res.json({paymentStatus:"paid",paymentVerifiedAt:verifiedAt,paymentVerifiedBy,replayed:false});
+ }catch(error){
+  safeLog("Seller payment verification failed:",error);
+  return res.status(503).json({error:"Unable to verify payment right now. Refresh the order and try again.",code:"PAYMENT_VERIFICATION_UNAVAILABLE"});
  }
 });
 app.get('/api/orders',auth,async(req,res)=>{const database=await db(),store=await getUserStore(database,req);if(!store)return res.json({orders:[]});res.json({orders:await database.collection('orders').find({storeId:store.id,archivedAt:{$exists:false}},{projection:internalOrderProjection}).sort({createdAt:-1}).limit(500).toArray()});});
@@ -659,6 +759,12 @@ app.put('/api/orders/:id/status',auth,async(req,res)=>{
   }
   if(current.status==="cancelled")return res.status(409).json({error:"Cancelled orders cannot be reopened. Create a new order instead."});
   if(status==="cancelled"&&["paid","awaiting_transfer"].includes(String(current.paymentStatus||"")))return res.status(409).json({error:current.paymentStatus==="paid"?"This order has a provider-confirmed payment. Resolve the refund or fulfilment with the seller before cancellation.":"This order has an active ALATPay transfer. Wait for its verified terminal state before cancelling."});
+  const paymentUnverified=current.paymentReceiptRequired===true&&current.paymentStatus!=="paid";
+  if(paymentUnverified){
+   const cashAtHandoff=current.paymentMethod==="pay_on_delivery";
+   const blocked=cashAtHandoff?["delivered","picked_up"].includes(status):["processing","ready","shipped","delivered","picked_up"].includes(status);
+   if(blocked)return res.status(409).json({error:cashAtHandoff?"Upload the payment receipt and verify payment before completing this cash-on-delivery order.":"Upload the payment receipt and verify payment before fulfilment can begin.",code:"PAYMENT_VERIFICATION_REQUIRED"});
+  }
   const nextStatuses={new:["confirmed","cancelled"],confirmed:["processing","cancelled"],processing:current.fulfillment==="delivery"?["shipped","cancelled"]:["ready","cancelled"],ready:current.fulfillment==="delivery"?["cancelled"]:["picked_up","cancelled"],shipped:["delivered"],delivered:[],picked_up:[],cancelled:[]};
   if(!nextStatuses[current.status]?.includes(status))return res.status(409).json({error:"That status change is not allowed for this fulfilment type. Refresh the order and choose the next available step."});
   if(["shipped","delivered"].includes(status)&&current.fulfillment!=="delivery")return res.status(409).json({error:"Only delivery orders can be shipped or delivered."});

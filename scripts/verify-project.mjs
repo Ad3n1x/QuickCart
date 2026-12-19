@@ -13,17 +13,26 @@ const packageJson = JSON.parse(read("package.json"));
 const html = read("index.html");
 const main = read("src/main.jsx");
 const apiClient = read("src/lib/api.js");
-const app = [read("src/App.jsx"), read("src/app/App.jsx"), read("src/lib/order-utils.js"), read("src/lib/identity.js"), read("src/lib/navigation.js"), read("src/features/dashboard/DashboardViews.jsx"), read("src/features/storefront/PublicStore.jsx"), read("src/lib/checkout-id.js"), read("src/features/auth/AuthViews.jsx"), read("src/features/auth/PasswordRecovery.jsx"), read("src/features/marketing/Landing.jsx"), read("src/features/receipts/ReceiptScanner.jsx"), read("src/features/receipts/OrderReceiptModal.jsx"), read("src/components/common/SharedUI.jsx"), read("src/components/forms/PhoneField.jsx")].join("\n");
+const app = [read("src/App.jsx"), read("src/app/App.jsx"), read("src/lib/order-utils.js"), read("src/lib/identity.js"), read("src/lib/navigation.js"), read("src/features/dashboard/DashboardViews.jsx"), read("src/features/storefront/PublicStore.jsx"), read("src/lib/checkout-id.js"), read("src/lib/cart-quantity.js"), read("src/features/auth/AuthViews.jsx"), read("src/features/auth/PasswordRecovery.jsx"), read("src/features/marketing/Landing.jsx"), read("src/features/receipts/ReceiptScanner.jsx"), read("src/features/receipts/OrderReceiptModal.jsx"), read("src/components/common/SharedUI.jsx"), read("src/components/forms/PhoneField.jsx")].join("\n");
 const css = read("src/styles/main.css");
 const serviceWorker = read("public/sw.js");
 const vite = read("vite.config.js");
 const api = [read("api/index.js"), read("server/src/config/database.js"), read("server/src/middleware/auth.js"), read("server/src/services/email.js"), read("server/src/services/payments.js"), read("server/src/services/stores.js"), read("server/src/config/plans.js"), read("server/src/utils/identity.js"), read("server/src/routes/customer-auth.js"), read("server/src/routes/seller-auth.js"), read("server/src/routes/account-password-recovery.js"), read("server/src/routes/store.js"), read("server/src/routes/payments.js"), read("server/src/routes/discounts.js"), read("server/src/routes/orders.js"), read("server/src/services/order-pricing.js"), read("server/src/services/inventory.js"), read("server/src/services/notification-outbox.js")].join("\n");
 const workflow = read(".github/workflows/deploy-pages.yml");
+const vercel = JSON.parse(read("vercel.json"));
+const vercelCsp = vercel.headers.flatMap(rule => rule.headers || []).find(header => header.key === "Content-Security-Policy")?.value || "";
+const marketplace = read("src/features/marketplace/Marketplace.jsx");
+const paymentReceiptUpload = read("src/components/forms/PaymentReceiptUpload.jsx");
+const paymentReceiptRules = read("src/lib/payment-receipt.js");
+const paymentReceiptOcr = read("src/lib/payment-receipt-ocr.js");
+const sellerDashboard = read("src/features/dashboard/DashboardViews.jsx");
 
 check("Product modal CSS uses real line breaks and does not contain escaped newline tokens",
   !css.includes("\\n") &&
   css.includes("/* Product add/edit modal polish */") &&
   css.includes(".product-modal{width:min(620px,calc(100vw - 24px));"));
+check("Vercel CSP permits OCR WebAssembly without enabling JavaScript eval",
+  vercelCsp.includes("script-src 'self' 'wasm-unsafe-eval'") && !vercelCsp.includes("'unsafe-eval'"));
 
 check("Vite HTML entry exists and points to the JavaScript React entrypoint",
   existsSync("src/main.jsx") && !existsSync("src/main.tsx") && !existsSync("src/App.tsx") && /src\/main\.jsx/.test(html) && !/src\/main\.tsx/.test(html));
@@ -106,6 +115,31 @@ check("Customer receipt OCR validates uploads and always releases worker resourc
   /file\.size>10\*1024\*1024/.test(app) &&
   /if\(worker\)try\{await worker\.terminate\(\)\}catch\{\}/.test(app) &&
   /URL\.revokeObjectURL\(preview\)/.test(app));
+check("Storefront and per-seller marketplace checkout upload validated buyer receipts only after order creation",
+  /<PaymentReceiptUpload value=\{paymentReceipt\}/.test(app) &&
+  /submitOrderPaymentReceipt\(order\.orderId,paymentReceipt/.test(app) &&
+  /<PaymentReceiptUpload value=\{paymentReceipts\[String\(group\.store\.id\)\]/.test(marketplace) &&
+  /submitOrderPaymentReceipt\(response\.orderId,receipt/.test(marketplace) &&
+  /2 \* 1024 \* 1024/.test(paymentReceiptRules) &&
+  /image\/jpeg/.test(paymentReceiptRules) && /image\/png/.test(paymentReceiptRules) && /image\/webp/.test(paymentReceiptRules) &&
+  /onPreparingChange/.test(paymentReceiptUpload));
+check("Buyer payment receipt images are OCR-screened for receipt text before upload, not collected by seller UI",
+  /preparePaymentReceiptFile/.test(paymentReceiptRules) &&
+  /analyzePaymentReceiptImage/.test(paymentReceiptOcr) &&
+  /classifyPaymentReceiptText/.test(paymentReceiptOcr) &&
+  /does not look like a payment receipt/.test(paymentReceiptRules) &&
+  /Your payment receipt for/.test(marketplace) &&
+  /OCR can catch unrelated pictures/.test(paymentReceiptUpload) &&
+  !/PaymentReceiptUpload/.test(sellerDashboard));
+check("Marketplace offers a buyer cart receipt prompt and persistent auto-refreshed order monitoring",
+  /market-cart-receipt-notice/.test(marketplace) &&
+  /market-cart-receipt-shortcuts/.test(marketplace) &&
+  /market-cart-receipt-picker/.test(marketplace) &&
+  /id="market-order-monitor"/.test(marketplace) &&
+  /api\("\/api\/customer\/orders"/.test(marketplace) &&
+  /customer-status/.test(marketplace) &&
+  /window\.setInterval\(refreshNow,12000\)/.test(marketplace) &&
+  /uploadMarketplaceOrderReceipt/.test(marketplace));
 check("Checkout idempotency rejects malformed and legacy un-fingerprinted keys",
   app.includes("UUID_V4.test(String(saved.id || \"\"))") &&
   app.includes("createCheckoutRequestId()") &&
@@ -127,7 +161,7 @@ check("Restored cart is not cleared before storefront products finish loading",
   /if\(!data\?\.store\|\|!Array\.isArray\(data\?\.products\)\)return;/.test(app));
 
 check("Adding the first product automatically focuses the cart without a cart/tracking toggle",
-  /const adding=Number\(next\)>Number\(cart\[id\]\|\|0\);\s*if\(adding&&items\.length===0\)setFocusCartAfterAdd\(true\)/.test(app) &&
+  /const adding=Number\(delta\)>0;\s*if\(adding&&cartCount===0\)setFocusCartAfterAdd\(true\)/.test(app) &&
   /if\(!focusCartAfterAdd\|\|!items\.length\)return;setFocusCartAfterAdd\(false\);requestAnimationFrame\(\(\)=>document\.getElementById\("public-checkout"\)\?\.scrollIntoView/.test(app) &&
   !/setPanelsExpanded|panelsExpanded|panelsPreferenceStore/.test(app));
 check("Guest cart quantities merge with the signed-in customer cart instead of overwriting matching products",
@@ -151,11 +185,18 @@ check("Successful checkout scrolls to automatically rendered order tracking",
   /id="customer-order-tracking" className="panel customer-order-status customer-tracking-auto"/.test(app) &&
   /requestAnimationFrame\(\(\)=>document\.getElementById\("customer-order-tracking"\)\?\.scrollIntoView/.test(app));
 
-check("First product added focuses the automatically visible cart while quantity controls stay linked to cart state",
+check("First product added focuses the automatically visible cart while quantity adjustments preserve rapid increments",
   /\[focusCartAfterAdd,setFocusCartAfterAdd\]=useState\(false\)/.test(app) &&
-  /if\(adding&&items\.length===0\)setFocusCartAfterAdd\(true\)/.test(app) &&
+  /if\(adding&&cartCount===0\)setFocusCartAfterAdd\(true\)/.test(app) &&
   /if\(!focusCartAfterAdd\|\|!items\.length\)return;setFocusCartAfterAdd\(false\);requestAnimationFrame\(\(\)=>document\.getElementById\("public-checkout"\)\?\.scrollIntoView/.test(app) &&
-  /onClick=\{\(\)=>updateCart\(x\.id,qty\+1\)\}/.test(app));
+  /updateCart=\(id,delta\)/.test(app) &&
+  /adjustCartItemQuantity\(prev,id,delta,product\?\.stock\)/.test(app) &&
+  /onClick=\{\(\)=>updateCart\(x\.id,1\)\}/.test(app));
+
+check("Marketplace add and cart controls apply functional, stock-limited quantity adjustments",
+  /const adjustQty=\(id,delta\)=>\{const product=catalog\.products\.find\(item=>item\.id===id\);setCart\(prev=>adjustCartItemQuantity\(prev,id,delta,product\?\.stock\)\)\};/.test(marketplace) &&
+  /const add=\(product\)=>\{adjustQty\(product\.id,1\);setMessage\(""\)\};/.test(marketplace) &&
+  /onClick=\{\(\)=>adjustQty\(item\.id,1\)\} disabled=\{item\.quantity>=item\.stock\}/.test(marketplace));
 
 check("Server order history remains authoritative after reload while preserving local WhatsApp handoff state",
   /const currentById=new Map\(current\.map\(order=>\[String\(order\.id\),order\]\)\)/.test(app) &&

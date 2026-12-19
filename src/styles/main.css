@@ -1699,7 +1699,7 @@ button{white-space:normal;line-height:1.25}
 /* Orders page redesign */
 .orders-page{min-width:0}
 .orders-page .page-head p{max-width:760px}
-.orders-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.orders-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:18px}
 .orders-summary>div{min-width:0;padding:17px;border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:0 6px 18px rgba(0,0,0,.035)}
 .orders-summary span{display:block;color:var(--muted);font-size:12px;font-weight:750}
 .orders-summary strong{display:block;margin-top:6px;font-size:24px;line-height:1.1;overflow-wrap:anywhere}
@@ -3657,3 +3657,28 @@ html,body,#root{width:100%;min-width:320px;max-width:100%;overflow-x:clip}img,sv
 @media(max-width:640px){.landing-redesign-nav{position:sticky;top:0;z-index:100}.landing-hero,.landing-section{min-width:0}.landing-preview{overflow:hidden}.preview-shell{grid-template-columns:minmax(0,108px) minmax(0,1fr)}.preview-shell>*{min-width:0}.app-topbar .topbar-inner{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding-inline:12px}.app-sidebar{width:min(86vw,290px)}.app-content,.app-main{padding-inline:12px;min-width:0}.settings-grid,.choice-grid{grid-template-columns:minmax(0,1fr)}.form-grid,.two-column-grid{grid-template-columns:minmax(0,1fr)!important}.primary-button,.ghost-button,.danger-button{min-height:46px}}
 @media(max-width:380px){.landing-redesign-nav{padding-inline:10px}.landing-nav-actions{gap:4px}.landing-nav-actions .primary-button,.landing-nav-actions .ghost-button{padding-inline:8px}.preview-shell{grid-template-columns:minmax(0,1fr)}.preview-shell aside{display:none}.app-content,.app-main{padding-inline:9px}}
 @media(hover:none),(pointer:coarse){.primary-button,.ghost-button,.danger-button,.icon-button,.menu-button,.account-button,.store-switch>button,.sidebar-close,.landing-nav-links a,.landing-nav-links button,.app-nav button,.choice,.product-upload,.qc-shop-card button{min-height:44px;touch-action:manipulation}.primary-button:active:not(:disabled),.ghost-button:active:not(:disabled),.danger-button:active:not(:disabled),.icon-button:active{transform:scale(.985);filter:brightness(.98)}.choice:active,.choice:focus-within,.product-upload:active,.product-upload:focus-within{border-color:var(--accent)!important;background:var(--accent-soft)!important}.feature-grid article:active,.feature-grid article:focus-within{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}.landing-nav-links a:active,.landing-nav-links button:active,.app-nav button:active{color:var(--accent)}.qc-shop-card:active,.qc-shop-card:focus-within{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:2px}.qc-demo-sidebar button:active,.qc-demo-sidebar button:focus-visible{background:var(--accent-soft);color:var(--accent)}}
+
+/* Seller-reviewed payment receipt workflows. */
+.orders-page-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap}
+.orders-page-actions .primary-button,.orders-page-actions .ghost-button{white-space:nowrap}
+.customer-payment-proof,.order-payment-proof{display:grid;gap:10px;margin:12px 0;padding:14px;border-radius:14px;line-height:1.45}
+.customer-payment-proof>strong,.order-payment-proof strong{color:var(--ink);font-weight:850}
+.customer-payment-proof>span,.order-payment-proof>div:first-child>span{color:var(--muted)}
+.customer-payment-proof-upload{position:relative;overflow:hidden;justify-self:start;min-height:42px}
+.customer-payment-proof-upload:focus-within{outline:3px solid color-mix(in srgb,var(--accent) 50%,#fff);outline-offset:2px}
+.order-payment-proof{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.order-payment-proof>div:first-child{display:grid;gap:5px;min-width:0}
+.order-payment-proof>div:first-child small{color:var(--muted);font-size:12px}
+.order-payment-proof-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.order-payment-proof-actions .ghost-button,.order-payment-proof-actions .primary-button{white-space:nowrap}
+.order-payment-proof-review{display:grid;gap:14px}
+.order-payment-proof-details{display:flex;gap:8px 18px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.order-payment-proof-details b{color:var(--ink)}
+.order-payment-proof-image{display:block;width:100%;max-height:min(62vh,680px);object-fit:contain;border:1px solid var(--border);border-radius:12px;background:#f3f5f4}
+.order-payment-review-note{display:grid;gap:5px}
+.order-payment-review-note strong{color:var(--ink)}
+.order-payment-review-note span{color:var(--muted)}
+.qc-modal.order-payment-proof-modal{width:min(94vw,920px)}
+.qc-modal.order-payment-proof-modal .qc-modal-body{max-height:calc(100vh - 120px);overflow:auto}
+.order-payment-proof-modal-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+@media(max-width:720px){.order-payment-proof{grid-template-columns:minmax(0,1fr)}.order-payment-proof-actions{justify-content:flex-start}.order-payment-proof-actions>*{flex:1 1 auto}.customer-payment-proof-upload{width:100%;justify-content:center}.order-payment-proof-modal-actions{display:grid;grid-template-columns:minmax(0,1fr)}.order-payment-proof-modal-actions>*{width:100%}}
