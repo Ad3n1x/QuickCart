@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 
 test.describe("homepage navigation", () => {
   test("desktop navigation exposes direct destinations and in-page section links", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/");
 
     const navigation = page.getByRole("navigation", { name: "Primary navigation" });
