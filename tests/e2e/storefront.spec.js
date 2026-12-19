@@ -294,7 +294,7 @@ test("Marketplace tracking disables cancellation after processing and for comple
   await openMarketplace(page);
   await page.getByRole("button", { name: /My orders/ }).click();
   const dialog = page.getByRole("dialog", { name: "My orders & tracking" });
-  await expect(dialog.locator(".market-order-monitor-card")).toHaveCount(3);
+  await expect(dialog.locator(".market-order-monitor-card")).toHaveCount(orders.length);
   for (const order of orders) {
     const card = dialog.locator('.market-order-monitor-card[data-order-id="' + order.id + '"]');
     await card.getByRole("button", { name: "Open full order tracking" }).click();

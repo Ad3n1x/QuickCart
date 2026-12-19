@@ -140,10 +140,10 @@ test("buyer sign-out on the marketplace keeps the public route and shopping cart
   }));
   await page.goto("/marketplace");
 
-  await expect(page.getByText("Amina Buyer", { exact: true })).toBeVisible();
+  await expect(page.locator(".market-account")).toHaveText("Amina Buyer");
   await page.getByRole("button", { name: "Add to cart" }).click();
   await expect(page.getByRole("button", { name: /Open shopping cart, 1 item/ })).toBeVisible();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
 
   await expect(page).toHaveURL(/\/marketplace$/);
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
