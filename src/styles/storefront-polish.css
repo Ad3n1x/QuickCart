@@ -404,6 +404,43 @@
   .qc-shop-image { aspect-ratio: 1.2 / 1; }
 }
 
+/* Give the signed-in order action a clear button surface and a distinct count badge. */
+.public-store-page .public-nav-actions .public-orders-link {
+  gap: 7px;
+  max-width: none;
+  overflow: visible;
+  white-space: nowrap;
+  border: 1px solid #dce8df;
+  border-radius: 12px;
+  background: #f6f9f6;
+  color: #24483a;
+  box-shadow: 0 1px 3px rgba(23, 60, 49, .06);
+  transition: background-color .18s ease, border-color .18s ease, box-shadow .18s ease, color .18s ease;
+}
+.public-store-page .public-nav-actions .public-orders-link:hover {
+  border-color: #bfd4c5;
+  background: #edf5ef;
+  color: #173c31;
+  box-shadow: 0 3px 9px rgba(23, 60, 49, .1);
+}
+.public-store-page .customer-orders-count {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, .42);
+  border-radius: 999px;
+  background: #173c31;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 850;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 2px rgba(16, 42, 30, .18);
+}
+
 
 /* Product image preview and always-visible stock overlay */
 .public-store-page .qc-shop-image-preview{
