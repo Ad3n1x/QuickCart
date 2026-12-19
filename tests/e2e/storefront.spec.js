@@ -157,14 +157,14 @@ test("storefront order tracking opens in an accessible popup and Escape restores
   await expect(trigger).toBeFocused();
 });
 
-test("Marketplace opens selected order tracking in-app and keeps other orders separate", async ({ page }) => {
+test("Marketplace My orders expands only the selected guest-order tracking dropdown", async ({ page }) => {
   const store = marketplaceFixture.stores[0];
   const orders = [
     {
       id: "qa-market-order-001", guestCheckout: true, storeName: store.storeName, storeSlug: store.slug,
-      storeId: store.id, fulfillment: "pickup", total: 2500, currency: "NGN", status: "processing",
+      storeId: store.id, fulfillment: "pickup", total: 5000, currency: "NGN", status: "processing",
       paymentMethod: "seller_direct", paymentStatus: "pending", createdAt: "2026-12-18T00:00:00.000Z",
-      items: [{ id: "market-qa-product-1", name: "Selected order item", price: 2500, quantity: 1 }]
+      items: [{ id: "market-qa-product-1", name: "Selected order item", price: 2500, quantity: 2 }]
     },
     {
       id: "qa-market-order-002", guestCheckout: true, storeName: store.storeName, storeSlug: store.slug,
@@ -190,23 +190,95 @@ test("Marketplace opens selected order tracking in-app and keeps other orders se
   await page.getByRole("button", { name: /My orders/ }).click();
   const marketplaceDialog = page.getByRole("dialog", { name: "My orders & tracking" });
   await expect(marketplaceDialog.locator(".market-order-monitor-card")).toHaveCount(2);
-  const selectedOrderLink = marketplaceDialog.locator(".market-order-monitor-card a[href$='qa-market-order-001']");
-  await selectedOrderLink.click();
-  await expect(page).toHaveURL(/\/store\/market-qa-one\?trackingOrderId=qa-market-order-001$/);
+  const selectedCard = marketplaceDialog.locator('.market-order-monitor-card[data-order-id="qa-market-order-001"]');
+  const otherCard = marketplaceDialog.locator('.market-order-monitor-card[data-order-id="qa-market-order-002"]');
+  await selectedCard.getByRole("button", { name: "Open full order tracking" }).click();
+  await expect(page).toHaveURL(/\/marketplace$/);
   expect(documentNavigations).toBe(navigationCountBefore);
 
-  const storefrontDialog = page.getByRole("dialog", { name: "My orders & updates" });
-  await expect(storefrontDialog).toBeVisible();
-  await expect(storefrontDialog.locator(".customer-order-status-card")).toHaveCount(1);
-  await expect(storefrontDialog.locator(".customer-order-status-card")).toContainText("#qa-mark");
-  await expect(storefrontDialog.getByText("Selected order item")).toBeVisible();
-  await expect(storefrontDialog.getByText("Other order item")).toHaveCount(0);
-  await storefrontDialog.getByRole("button", { name: "Close order monitoring" }).click();
-  await expect(page).toHaveURL(/\/store\/market-qa-one$/);
-  expect(documentNavigations).toBe(navigationCountBefore);
+  const selectedDetails = selectedCard.locator(".market-order-tracking-panel");
+  await expect(selectedCard.getByRole("button", { name: "Hide full order tracking" })).toHaveAttribute("aria-expanded", "true");
+  await expect(selectedDetails).toBeVisible();
+  await expect(selectedDetails.getByText("Selected order item")).toBeVisible();
+  await expect(selectedDetails.getByText("2 items", { exact: true })).toBeVisible();
+  await expect(selectedDetails.getByText("LIVE ORDER TRACKING", { exact: true })).toBeVisible();
+  await expect(selectedDetails.getByText("Step 3 of 5", { exact: true })).toBeVisible();
+  await expect(selectedDetails.locator("li.is-current")).toHaveAttribute("aria-current", "step");
+  await expect(selectedCard.getByRole("button", { name: "Hide full order tracking" })).toHaveAttribute("aria-controls", await selectedDetails.getAttribute("id"));
+  expect(await selectedDetails.evaluate(panel => panel.scrollWidth <= panel.clientWidth)).toBe(true);
+  await expect(selectedDetails.getByText("Other order item")).toHaveCount(0);
+  await expect(otherCard.getByRole("button", { name: "Open full order tracking" })).toHaveAttribute("aria-expanded", "false");
+  await expect(otherCard.locator(".market-order-tracking-panel").getByText("Other order item")).toBeHidden();
 
-  await page.getByRole("button", { name: "Track my orders" }).click();
-  await expect(page.getByRole("dialog", { name: "My orders & updates" }).locator(".customer-order-status-card")).toHaveCount(2);
+  await otherCard.getByRole("button", { name: "Open full order tracking" }).click();
+  await expect(selectedDetails).toBeHidden();
+  await expect(selectedCard.getByRole("button", { name: "Open full order tracking" })).toHaveAttribute("aria-expanded", "false");
+  await expect(otherCard.locator(".market-order-tracking-panel").getByText("Other order item")).toBeVisible();
+  await otherCard.getByRole("button", { name: "Hide full order tracking" }).click();
+  await expect(otherCard.locator(".market-order-tracking-panel")).toBeHidden();
+  expect(documentNavigations).toBe(navigationCountBefore);
+});
+
+test("Marketplace My orders expands only the selected customer-account order dropdown", async ({ page }) => {
+  const store = marketplaceFixture.stores[0];
+  const orders = [
+    {
+      id: "qa-account-market-order-001", customerId: "qa-customer-001", customerEmail: "ada@example.com",
+      storeId: store.id, status: "processing", fulfillment: "pickup", total: 2500, currency: "NGN",
+      paymentMethod: "seller_direct", paymentStatus: "pending", createdAt: "2026-12-18T00:00:00.000Z",
+      items: [{ id: "market-qa-product-1", name: "Selected account order item", price: 2500, quantity: 1 }]
+    },
+    {
+      id: "qa-account-market-order-002", customerId: "qa-customer-001", customerEmail: "ada@example.com",
+      storeId: store.id, status: "confirmed", fulfillment: "pickup", total: 3000, currency: "NGN",
+      paymentMethod: "seller_direct", paymentStatus: "pending", createdAt: "2026-12-18T00:01:00.000Z",
+      items: [{ id: "market-qa-product-1", name: "Other account order item", price: 3000, quantity: 1 }]
+    }
+  ];
+  await page.addInitScript(() => {
+    localStorage.setItem("quickcart_customer_token", "qa-customer-token");
+    localStorage.setItem("quickcart_customer", JSON.stringify({ id: "qa-customer-001", name: "Ada Nix", email: "ada@example.com" }));
+  });
+  await page.route("**/api/customer/orders", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ orders })
+  }));
+  await page.route("**/api/storefront/market-qa-one", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ store, products: marketplaceFixture.products.filter(product => product.store.id === store.id) })
+  }));
+
+  await openMarketplace(page);
+  let documentNavigations = 0;
+  page.on("request", request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documentNavigations++;
+  });
+  const navigationCountBefore = documentNavigations;
+  await page.getByRole("button", { name: /My orders/ }).click();
+  const marketplaceDialog = page.getByRole("dialog", { name: "My orders & tracking" });
+  await expect(marketplaceDialog.locator(".market-order-monitor-card")).toHaveCount(2);
+  const selectedCard = marketplaceDialog.locator('.market-order-monitor-card[data-order-id="qa-account-market-order-001"]');
+  const otherCard = marketplaceDialog.locator('.market-order-monitor-card[data-order-id="qa-account-market-order-002"]');
+  await selectedCard.getByRole("button", { name: "Open full order tracking" }).click();
+
+  await expect(page).toHaveURL(/\/marketplace$/);
+  expect(documentNavigations).toBe(navigationCountBefore);
+  const selectedDetails = selectedCard.locator(".market-order-tracking-panel");
+  await expect(selectedCard.getByRole("button", { name: "Hide full order tracking" })).toHaveAttribute("aria-expanded", "true");
+  await expect(selectedDetails).toBeVisible();
+  await expect(selectedDetails.getByText("Selected account order item")).toBeVisible();
+  await expect(selectedDetails.getByText("Step 3 of 5", { exact: true })).toBeVisible();
+  await expect(selectedDetails.getByText("Other account order item")).toHaveCount(0);
+  await expect(otherCard.getByRole("button", { name: "Open full order tracking" })).toHaveAttribute("aria-expanded", "false");
+  await expect(otherCard.locator(".market-order-tracking-panel").getByText("Other account order item")).toBeHidden();
+
+  await otherCard.getByRole("button", { name: "Open full order tracking" }).click();
+  await expect(selectedDetails).toBeHidden();
+  await expect(selectedCard.getByRole("button", { name: "Open full order tracking" })).toHaveAttribute("aria-expanded", "false");
+  await expect(otherCard.locator(".market-order-tracking-panel").getByText("Other account order item")).toBeVisible();
+  expect(documentNavigations).toBe(navigationCountBefore);
 });
 
 test("storefront View image opens the product gallery and its close button works", async ({ page }) => {
@@ -372,7 +444,7 @@ test("Marketplace monitors a guest order and lets the buyer upload its receipt f
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
   const orderCard = dialog.locator(".market-order-monitor-card").filter({ hasText: "Marketplace QA Seller One" });
-  await expect(orderCard.getByText("Processing")).toBeVisible();
+  await expect(orderCard.locator(".market-order-status-pill")).toHaveText("Processing");
   const receiptInput = orderCard.locator(".payment-receipt-upload input[type=file]");
   await receiptInput.setInputFiles({ name: "transfer-proof.png", mimeType: "image/png", buffer: Buffer.from("receipt-proof") });
   await expect(orderCard.getByText("Receipt received — seller review pending")).toBeVisible();

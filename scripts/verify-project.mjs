@@ -187,11 +187,13 @@ check("Storefront order tracking opens on demand in an accessible modal while pr
   /aria-haspopup="dialog" aria-expanded=\{trackingVisible\}/.test(app) &&
   /trackingOrders=customerOrders\.filter/.test(app));
 
-check("Marketplace order tracking selects one order through SPA navigation from monitor and recovery links",
+check("Marketplace My orders expands one tracking dropdown at a time without route navigation",
+  /data-order-id=\{orderId\}/.test(marketplace) &&
+  /aria-expanded=\{trackingExpanded\}/.test(marketplace) &&
+  /MarketplaceOrderTrackingDetails order=\{order\}/.test(marketplace) &&
   /trackingOrderId:new URLSearchParams\(window\.location\.search\)/.test(app) &&
   /displayedTrackingOrders=trackingOrderId\?trackingOrders\.filter/.test(app) &&
   /const orderTrackingPath=.*trackingOrderId=/.test(marketplace) &&
-  /onClick=\{event=>openOrderTracking\(event,storeSlug,orderId\)\}/.test(marketplace) &&
   /orderTrackingHref\(order\.storeSlug,orderId\)/.test(marketplace) &&
   /onClick=\{event=>openOrderTracking\(event,order\.storeSlug,orderId\)\}/.test(marketplace) &&
   /go\("\/store\/"\+encodeURIComponent\(slug\),true\)/.test(app));

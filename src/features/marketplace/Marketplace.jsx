@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useRef,useState} from "react";
+import React,{useEffect,useId,useMemo,useRef,useState} from "react";
 import { api } from "../../lib/api.js";
 import { body } from "../../lib/json.js";
 import { fmt } from "../../lib/format.js";
@@ -14,7 +14,7 @@ import { adjustCartItemQuantity,setCartItemQuantity } from "../../lib/cart-quant
 import QuickCartConnect from "../integrations/QuickCartConnect.jsx";
 import "../../styles/marketplace.css";
 import "../../styles/marketplace-effects.css";
-import { Search,ShoppingBag,Store,ArrowUpRight,Plus,Minus,Trash2,Package,PackageCheck,MapPin,LogIn,LogOut,CheckCircle2,LoaderCircle,RefreshCw,ShieldCheck,SlidersHorizontal,Heart } from "lucide-react";
+import { Search,ShoppingBag,Store,ArrowUpRight,ChevronDown,Plus,Minus,Trash2,Package,PackageCheck,MapPin,LogIn,LogOut,CheckCircle2,LoaderCircle,RefreshCw,ShieldCheck,SlidersHorizontal,Heart } from "lucide-react";
 
 const money=value=>fmt(Number(value||0));
 const phoneForWhatsApp=value=>{
@@ -103,17 +103,57 @@ function persistMarketplaceGuestOrder(order){
  }catch{}
 }
 
-function MarketplaceOrderMonitorCard({order,store,receipt,preparing,uploading,receiptError,onReceiptChange,onReceiptPreparingChange,onRetryReceipt}){
+const orderTrackingStage=status=>status==="new"?0:status==="confirmed"?1:status==="processing"?2:["ready","shipped"].includes(status)?3:["picked_up","delivered"].includes(status)?4:-1;
+const orderTrackingMessage=(status,fulfillment)=>{
+ switch(status){
+  case "new":return "Your order has been placed and is waiting for the seller.";
+  case "confirmed":return "The seller confirmed your order.";
+  case "processing":return "The seller is preparing your order.";
+  case "ready":return fulfillment==="pickup"?"Your order is ready for pickup.":"The seller has prepared your order.";
+  case "shipped":return "Your order is out for delivery.";
+  case "picked_up":return "Pickup has been completed.";
+  case "delivered":return "Your delivery has been completed.";
+  case "cancelled":return "This order was cancelled and will not proceed.";
+  default:return "The seller will post updates here as your order moves forward.";
+ }
+};
+
+function MarketplaceOrderTrackingDetails({order}){
+ const status=String(order.status||"new"),fulfillment=order.fulfillment==="delivery"?"delivery":"pickup";
+ const currentStage=orderTrackingStage(status),cancelled=status==="cancelled";
+ const stages=["Order placed","Seller confirmed","Preparing",fulfillment==="pickup"?"Ready for pickup":"Out for delivery",fulfillment==="pickup"?"Picked up":"Delivered"];
+ const items=Array.isArray(order.items)?order.items:[];
+ const quantityForItem=item=>{const quantity=Number(item?.quantity);return Number.isFinite(quantity)?Math.max(1,Math.floor(quantity)):1};
+ const itemCount=items.reduce((total,item)=>total+quantityForItem(item),0);
+ const progressLabel=currentStage<0?"Awaiting update":`Step ${currentStage+1} of ${stages.length}`;
+ const created=order.createdAt&&!Number.isNaN(new Date(order.createdAt).getTime())?new Date(order.createdAt).toLocaleString():"";
+ const updated=order.updatedAt&&!Number.isNaN(new Date(order.updatedAt).getTime())?new Date(order.updatedAt).toLocaleString():"";
+ return <div className="market-order-tracking-details">
+  <div className={"market-order-tracking-current"+(cancelled?" is-cancelled":"")} role="status">
+   <span className="market-order-tracking-icon">{currentStage===4&&!cancelled?<PackageCheck size={19}/>:<Package size={19}/>}</span>
+   <div className="market-order-tracking-copy"><small>{cancelled?"ORDER STATUS":"LIVE ORDER TRACKING"}</small><strong>{statusLabel(status)}</strong><p>{orderTrackingMessage(status,fulfillment)}</p></div>
+   {!cancelled&&<span className="market-order-tracking-live"><i aria-hidden="true"/>Live</span>}
+  </div>
+  {!cancelled&&<><div className="market-order-tracking-progress-head"><small>ORDER PROGRESS</small><span>{progressLabel}</span></div><ol className="market-order-tracking-progress" aria-label="Order progress">{stages.map((label,index)=><li key={label} className={(index<=currentStage?"is-complete ":"")+(index===currentStage?"is-current":"")} aria-current={index===currentStage?"step":undefined}><i aria-hidden="true"/><span>{label}</span></li>)}</ol></>}
+  <section className="market-order-tracking-items" aria-label="Items in this order">
+   <div className="market-order-tracking-items-heading"><span><Package size={15}/></span><strong>Items in this order</strong><small>{itemCount} {itemCount===1?"item":"items"}</small></div>
+   {items.length?items.map((item,index)=>{const quantity=quantityForItem(item);return <div className="market-order-tracking-item" key={String(item.id||item.name||index)+"-"+index}><span><b>{quantity}×</b> {item.name||"Item"}</span><strong>{money(Number(item.price||0)*quantity)}</strong></div>}):<p>Item details are unavailable for this order.</p>}
+   <div className="market-order-tracking-total"><span>Order total</span><strong>{money(order.total)}</strong></div>
+  </section>
+  <div className="market-order-tracking-timestamps">{created&&<span>Placed {created}</span>}{updated&&<span>Last update {updated}</span>}</div>
+ </div>;
+}
+
+function MarketplaceOrderMonitorCard({order,store,receipt,preparing,uploading,receiptError,trackingExpanded,onTrackingToggle,onReceiptChange,onReceiptPreparingChange,onRetryReceipt}){
  const orderId=String(order.id||order.orderId||"");
+ const trackingDetailsId=useId();
  const storeName=order.storeName||store?.storeName||"QuickCart seller";
- const storeSlug=order.storeSlug||store?.slug||"";
- const trackingHref=orderTrackingHref(storeSlug,orderId);
  const closed=terminalOrderStatuses.has(String(order.status||""));
  const receiptUploaded=Boolean(order.paymentReceipt?.uploadedAt);
  const needsReceipt=order.paymentReceiptRequired===true&&order.paymentStatus!=="paid"&&!closed;
  const updated=order.updatedAt||order.createdAt;
  const updatedLabel=updated&&!Number.isNaN(new Date(updated).getTime())?new Date(updated).toLocaleString():"—";
- return <article className="market-order-monitor-card">
+ return <article className="market-order-monitor-card" data-order-id={orderId}>
   <div className="market-order-monitor-top">
    <div><span className="market-kicker">{storeName}</span><h3>Order #{orderId.slice(0,10)}</h3></div>
    <span className={"market-order-status-pill "+(closed?"is-complete":"is-active")}>{statusLabel(order.status)}</span>
@@ -132,9 +172,12 @@ function MarketplaceOrderMonitorCard({order,store,receipt,preparing,uploading,re
    {receiptError&&receipt&&<button className="ghost-button" type="button" disabled={uploading} onClick={onRetryReceipt}>{uploading?"Retrying…":"Retry receipt upload"}</button>}
   </div>}
   <div className="market-order-monitor-actions">
-   {trackingHref?<a href={trackingHref} onClick={event=>openOrderTracking(event,storeSlug,orderId)}>Open full order tracking <ArrowUpRight size={14}/></a>:<span>Tracking link unavailable for this seller.</span>}
+   <button type="button" className="market-order-tracking-toggle" aria-expanded={trackingExpanded} aria-controls={trackingDetailsId} onClick={onTrackingToggle}><span>{trackingExpanded?"Hide full order tracking":"Open full order tracking"}</span><ChevronDown size={15} aria-hidden="true"/></button>
    <small>Updates automatically while this page is open.</small>
   </div>
+  <section id={trackingDetailsId} className="market-order-tracking-panel" aria-label={"Order tracking details for "+orderId} hidden={!trackingExpanded}>
+   <MarketplaceOrderTrackingDetails order={order}/>
+  </section>
  </article>;
 }
 
@@ -149,7 +192,7 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
  const [showStores,setShowStores]=useState(false),[inStockOnly,setInStockOnly]=useState(false),[favorites,setFavorites]=useState(readMarketplaceFavorites),[savedOnly,setSavedOnly]=useState(false);
  const [quotes,setQuotes]=useState({}),[quoteLoading,setQuoteLoading]=useState({}),[quoteRefresh,setQuoteRefresh]=useState(0);
  const [paymentReceipts,setPaymentReceipts]=useState({}),[receiptPreparing,setReceiptPreparing]=useState({}),[receiptUploading,setReceiptUploading]=useState("");
- const [marketplaceOrders,setMarketplaceOrders]=useState([]),[ordersLoading,setOrdersLoading]=useState(!demoMode),[ordersRefreshing,setOrdersRefreshing]=useState(false),[ordersLastChecked,setOrdersLastChecked]=useState(null),[ordersError,setOrdersError]=useState(""),[orderMonitorOpen,setOrderMonitorOpen]=useState(false);
+ const [marketplaceOrders,setMarketplaceOrders]=useState([]),[ordersLoading,setOrdersLoading]=useState(!demoMode),[ordersRefreshing,setOrdersRefreshing]=useState(false),[ordersLastChecked,setOrdersLastChecked]=useState(null),[ordersError,setOrdersError]=useState(""),[orderMonitorOpen,setOrderMonitorOpen]=useState(false),[expandedTrackingOrderId,setExpandedTrackingOrderId]=useState("");
  const [orderReceiptSelections,setOrderReceiptSelections]=useState({}),[orderReceiptPreparing,setOrderReceiptPreparing]=useState({}),[orderReceiptUploading,setOrderReceiptUploading]=useState(""),[orderReceiptErrors,setOrderReceiptErrors]=useState({});
  const orderRefreshRef=useRef(null);
  const cartPanelRef=useRef(null);
@@ -466,10 +509,10 @@ export default function Marketplace({customer,onLogin,onSignOut,demoMode=false})
    {showStores&&<div className="market-store-grid">{catalog.stores.map(s=><a className="market-store-card" key={s.id} href={demoMode||!s.slug?"#":BASE+"/store/"+encodeURIComponent(s.slug)} onClick={event=>{if(demoMode||!s.slug)event.preventDefault()}}><div className="market-store-avatar">{s.logo?<img src={s.logo} alt=""/>:<Store size={22}/>}</div><div><b>{s.storeName}</b><span>{s.tagline||"Independent seller"}</span><small>{s.productCount||0} products</small></div><ArrowUpRight size={16}/></a>)}</div>}
    {loading?<div className="market-empty" role="status">Loading the marketplace…</div>:error?<div className="market-empty" role="alert"><b>Marketplace unavailable</b><p>{error}</p><button type="button" onClick={load}>Try again</button></div>:filtered.length?<div className="market-product-grid">{filtered.map(p=><article className="market-product-card" key={p.id}><button type="button" className={"market-favorite-button"+(favorites.includes(String(p.id))?" is-saved":"")} aria-label={favorites.includes(String(p.id))?"Remove "+p.name+" from saved products":"Save "+p.name} aria-pressed={favorites.includes(String(p.id))} onClick={()=>toggleFavorite(p.id)}><Heart size={17} fill={favorites.includes(String(p.id))?"currentColor":"none"}/></button><a className="market-product-visual" href={demoMode||!p.store.slug?"#":BASE+"/store/"+encodeURIComponent(p.store.slug)} onClick={event=>{if(demoMode||!p.store.slug)event.preventDefault()}}>{p.imageUrl?<img src={p.imageUrl} alt={p.name}/>:<span>{p.emoji||"🛍️"}</span>}</a><div className="market-product-info"><a href={demoMode||!p.store.slug?"#":BASE+"/store/"+encodeURIComponent(p.store.slug)} onClick={event=>{if(demoMode||!p.store.slug)event.preventDefault()}} className="market-seller-name">{p.store.storeName}<ArrowUpRight size={12}/></a><h3>{p.name}</h3><p>{p.description||"Available from this seller."}</p><div className="market-product-bottom"><strong>{money(p.price)}</strong><span>{p.stock>0?"In stock":"Out of stock"}</span></div><button type="button" className="market-add-button" disabled={Number(p.stock)<=0} onClick={()=>add(p)}><Plus size={16}/> Add to cart</button></div></article>)}</div>:<div className="market-empty"><b>{savedOnly&&!favorites.length?"No saved products yet":"No matching products yet"}</b><p>{savedOnly&&!favorites.length?"Tap a product’s heart to save it here.":"Try a different search, category or filter."}</p>{(query.trim()||category!=="All"||inStockOnly||savedOnly)&&<button type="button" className="ghost-button" onClick={clearMarketplaceFilters}>Clear filters</button>}</div>}
   </section>
-  {!demoMode&&<Modal open={orderMonitorOpen} onClose={()=>setOrderMonitorOpen(false)} title="My orders & tracking" subtitle="Seller fulfilment and payment status refresh automatically while you’re here." eyebrow="ORDER MONITORING" icon={PackageCheck} closeLabel="Close order monitoring" wide className="order-monitor-modal marketplace-order-monitor-modal">
+  {!demoMode&&<Modal open={orderMonitorOpen} onClose={()=>{setOrderMonitorOpen(false);setExpandedTrackingOrderId("")}} title="My orders & tracking" subtitle="Seller fulfilment and payment status refresh automatically while you’re here." eyebrow="ORDER MONITORING" icon={PackageCheck} closeLabel="Close order monitoring" wide className="order-monitor-modal marketplace-order-monitor-modal">
    <div className="order-monitor-toolbar"><div className="order-monitor-live"><span className={"order-monitor-live-dot"+(ordersLoading||ordersRefreshing?" is-refreshing":"")}/><div><b>{ordersLoading?"Loading orders":ordersRefreshing?"Refreshing orders":"Live order status"}</b><small>{ordersLastChecked?"Last checked "+ordersLastChecked.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"Status checks automatically while you shop"}</small></div></div><button className="order-monitor-refresh-button" type="button" disabled={ordersLoading||ordersRefreshing} onClick={()=>orderRefreshRef.current?.()}><RefreshCw size={15} className={ordersRefreshing?"is-spinning":""}/>{ordersRefreshing?"Refreshing…":"Refresh orders"}</button></div>
    {ordersError&&<p className="order-monitor-error" role="alert">{ordersError}</p>}
-   {ordersLoading?<div className="order-monitor-loading" role="status"><LoaderCircle size={24}/><span>Loading your orders…</span></div>:marketplaceOrders.length?<div className="market-order-monitor-list">{marketplaceOrders.map(order=>{const orderId=String(order.id||order.orderId||"");const store=catalog.stores.find(item=>String(item.id)===String(order.storeId));return <MarketplaceOrderMonitorCard key={orderId} order={order} store={store} receipt={orderReceiptSelections[orderId]} preparing={orderReceiptPreparing[orderId]===true} uploading={orderReceiptUploading===orderId} receiptError={orderReceiptErrors[orderId]} onReceiptChange={receipt=>{if(receipt){setOrderReceiptSelections(current=>({...current,[orderId]:receipt}));uploadMarketplaceOrderReceipt(order,receipt)}else setOrderReceiptSelections(current=>{const next={...current};delete next[orderId];return next})}} onReceiptPreparingChange={preparing=>setOrderReceiptPreparing(current=>({...current,[orderId]:preparing}))} onRetryReceipt={()=>uploadMarketplaceOrderReceipt(order,orderReceiptSelections[orderId])}/>})}</div>:<div className="order-monitor-empty"><span className="order-monitor-empty-icon"><Package size={24}/></span><h3>No orders to monitor yet</h3><p>Orders you place here will appear automatically. To restore a guest order from another device, use the recovery form below.</p></div>}
+   {ordersLoading?<div className="order-monitor-loading" role="status"><LoaderCircle size={24}/><span>Loading your orders…</span></div>:marketplaceOrders.length?<div className="market-order-monitor-list">{marketplaceOrders.map(order=>{const orderId=String(order.id||order.orderId||"");const store=catalog.stores.find(item=>String(item.id)===String(order.storeId));return <MarketplaceOrderMonitorCard key={orderId} order={order} store={store} trackingExpanded={expandedTrackingOrderId===orderId} onTrackingToggle={()=>setExpandedTrackingOrderId(current=>current===orderId?"":orderId)} receipt={orderReceiptSelections[orderId]} preparing={orderReceiptPreparing[orderId]===true} uploading={orderReceiptUploading===orderId} receiptError={orderReceiptErrors[orderId]} onReceiptChange={receipt=>{if(receipt){setOrderReceiptSelections(current=>({...current,[orderId]:receipt}));uploadMarketplaceOrderReceipt(order,receipt)}else setOrderReceiptSelections(current=>{const next={...current};delete next[orderId];return next})}} onReceiptPreparingChange={preparing=>setOrderReceiptPreparing(current=>({...current,[orderId]:preparing}))} onRetryReceipt={()=>uploadMarketplaceOrderReceipt(order,orderReceiptSelections[orderId])}/>})}</div>:<div className="order-monitor-empty"><span className="order-monitor-empty-icon"><Package size={24}/></span><h3>No orders to monitor yet</h3><p>Orders you place here will appear automatically. To restore a guest order from another device, use the recovery form below.</p></div>}
    <div className="order-monitor-trust"><ShieldCheck size={17}/><span>Order information is private to this browser or your signed-in account. Payment verification remains with each seller.</span></div>
   </Modal>}
   <section className="market-content market-faq" aria-labelledby="market-faq-title"><div className="market-section-head"><div><span className="market-kicker">SHOPPING HELP</span><h2 id="market-faq-title">How shopping on QuickCart works</h2><p>Quick answers about browsing stores, orders and seller handoff.</p></div></div><div className="market-faq-list"><details><summary>What is the QuickCart Marketplace?</summary><p>It is a place to discover products from participating independent sellers. Each seller has a public storefront with its own product catalogue.</p></details><details><summary>Can I shop without creating an account?</summary><p>Guest checkout is available without an account. Enter your name, recovery email and WhatsApp phone number so a one-time email link can restore order tracking if you change devices.</p></details><details><summary>How do I complete an order?</summary><p>Add products to your cart, enter the requested contact details, choose an available fulfilment option and create the order. Continue to the seller on WhatsApp when a handoff link is provided.</p></details><details><summary>How do payments work?</summary><p>Payment is arranged directly with each seller. If you have paid already, upload your JPG, PNG or WebP receipt (2 MiB maximum) in the buyer checkout or order tracking. QuickCart runs OCR on your device to check for payment text and block obvious unrelated images; this is only a screening aid. The seller must independently confirm that funds arrived before marking payment paid. Cash-on-delivery orders may be prepared or dispatched, but cannot be completed until the seller verifies payment.</p></details><details><summary>What if my cart contains products from multiple sellers?</summary><p>QuickCart creates a separate order for each seller, because each business manages its own products, payment arrangements and fulfilment.</p></details><details><summary>Who handles delivery?</summary><p>Each seller controls whether pickup or delivery is available. Confirm delivery coverage, fees and estimated timing with the seller.</p></details></div></section>

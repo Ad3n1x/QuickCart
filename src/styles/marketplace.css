@@ -416,8 +416,55 @@
 .market-order-monitor-proof>p{margin:5px 0 0;color:#6d7b70;font-size:12px;line-height:1.5}
 .market-order-monitor-proof .payment-receipt-upload{margin:12px 0 0}
 .market-order-monitor-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}
-.market-order-monitor-actions a{display:inline-flex;align-items:center;gap:6px;color:#1b663b;font-size:12px;font-weight:800;text-decoration:none}
-.market-order-monitor-actions small{color:#829087;font-size:10px}
+.market-order-monitor-actions a,.market-order-monitor-actions .market-order-tracking-toggle{display:inline-flex;align-items:center;gap:7px;color:#1b663b;font-size:12px;font-weight:800;text-decoration:none}
+.market-order-monitor-actions .market-order-tracking-toggle{min-height:38px;padding:8px 12px;border:1px solid #d9e6d9;border-radius:11px;background:linear-gradient(180deg,#fff,#f4f8f2);box-shadow:inset 0 1px 0 #ffffff;color:#175637;font-family:inherit;cursor:pointer;transition:background .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease}
+.market-order-monitor-actions .market-order-tracking-toggle:hover{transform:translateY(-1px);border-color:#b9d1bd;box-shadow:0 5px 14px rgba(27,83,48,.1)}
+.market-order-monitor-actions .market-order-tracking-toggle:focus-visible{outline:3px solid rgba(69,137,89,.25);outline-offset:2px}
+.market-order-monitor-actions .market-order-tracking-toggle[aria-expanded="true"]{border-color:#1b5c3b;background:linear-gradient(135deg,#123b2d,#246544);color:#fff;box-shadow:0 6px 16px rgba(18,59,45,.2)}
+.market-order-tracking-toggle svg{transition:transform .2s ease}
+.market-order-tracking-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
+.market-order-monitor-actions small{color:#66766a;font-size:10px}
+.market-order-tracking-panel{margin-top:14px;padding:1px;border:1px solid #dfe9df;border-radius:17px;background:linear-gradient(135deg,#e3eee3 0%,#fff 52%,#dbe9dd 100%);box-shadow:0 14px 32px rgba(20,55,34,.09)}
+.market-order-tracking-panel[hidden]{display:none}
+.market-order-tracking-panel:not([hidden]){animation:market-order-tracking-reveal .24s ease-out both}
+.market-order-tracking-details{display:grid;gap:14px;padding:15px;border-radius:16px;background:linear-gradient(160deg,rgba(255,255,255,.99),rgba(247,250,246,.98))}
+.market-order-tracking-current{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:12px;min-width:0;padding:15px;border:1px solid rgba(255,255,255,.15);border-radius:14px;background:linear-gradient(130deg,#123b2d 0%,#1e6240 58%,#2b754c 100%);box-shadow:0 9px 22px rgba(18,59,45,.17);color:#fff}
+.market-order-tracking-current.is-cancelled{background:linear-gradient(130deg,#663a35,#9e4a40)}
+.market-order-tracking-icon{display:grid;width:42px;height:42px;place-items:center;border:1px solid rgba(255,255,255,.24);border-radius:13px;background:rgba(255,255,255,.12);color:#e8f4e9}
+.market-order-tracking-copy{display:grid;min-width:0;gap:3px}
+.market-order-tracking-current small{color:rgba(255,255,255,.9);font-size:9px;font-weight:850;letter-spacing:.13em}
+.market-order-tracking-current strong{color:#fff;font-size:17px;letter-spacing:-.02em}
+.market-order-tracking-current p{margin:0;color:rgba(255,255,255,.88);font-size:11px;line-height:1.45}
+.market-order-tracking-live{display:inline-flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid rgba(255,255,255,.22);border-radius:999px;background:rgba(255,255,255,.1);color:#f2faf3;font-size:10px;font-weight:800}
+.market-order-tracking-live i{width:6px;height:6px;border-radius:50%;background:#8be0a2;box-shadow:0 0 0 3px rgba(139,224,162,.15)}
+.market-order-tracking-progress-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 2px;color:#66766a}
+.market-order-tracking-progress-head small{font-size:9px;font-weight:850;letter-spacing:.12em}
+.market-order-tracking-progress-head span{color:#54705b;font-size:10px;font-weight:750}
+.market-order-tracking-progress{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin:0;padding:6px 0 2px;list-style:none}
+.market-order-tracking-progress li{position:relative;display:flex;min-width:0;flex-direction:column;align-items:center;gap:7px;color:#66766a;font-size:9px;line-height:1.25;text-align:center}
+.market-order-tracking-progress li:not(:last-child)::after{position:absolute;top:7px;left:calc(50% + 9px);width:calc(100% - 18px);height:2px;border-radius:2px;background:#d9e3d9;content:""}
+.market-order-tracking-progress li.is-complete:not(.is-current):not(:last-child)::after{background:linear-gradient(90deg,#3f8758,#8fbc91)}
+.market-order-tracking-progress li i{z-index:1;display:block;width:16px;height:16px;border:3px solid #d0dbd0;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #fff}
+.market-order-tracking-progress li.is-complete i{border-color:#fff;background:#368052;box-shadow:0 0 0 3px #e4efe3,0 2px 5px rgba(31,94,52,.2)}
+.market-order-tracking-progress li.is-current i{outline:3px solid rgba(54,128,82,.15)}
+.market-order-tracking-progress li.is-current span{color:#213c2c;font-weight:850}
+.market-order-tracking-items{display:grid;gap:0;padding:12px 14px;border:1px solid #e6ece5;border-radius:13px;background:linear-gradient(180deg,#fff,#fcfdfb);box-shadow:0 3px 12px rgba(20,55,34,.035)}
+.market-order-tracking-items-heading{display:flex;align-items:center;gap:9px;padding-bottom:10px}
+.market-order-tracking-items-heading>span{display:grid;width:28px;height:28px;place-items:center;border-radius:9px;background:#edf5ed;color:#286040}
+.market-order-tracking-items-heading>strong{color:#243b2c;font-size:12px}
+.market-order-tracking-items-heading>small{margin-left:auto;color:#66766a;font-size:10px}
+.market-order-tracking-item,.market-order-tracking-total{display:flex;justify-content:space-between;gap:12px;color:#526157;font-size:11px}
+.market-order-tracking-item{padding:9px 0;border-top:1px solid #eef2ed}
+.market-order-tracking-item span{overflow-wrap:anywhere}
+.market-order-tracking-item strong,.market-order-tracking-total strong{color:#263b2d;white-space:nowrap}
+.market-order-tracking-items>p{margin:2px 0;color:#66766a;font-size:11px}
+.market-order-tracking-total{margin-top:7px;padding:11px 10px;border:1px solid #e1ebe0;border-radius:10px;background:linear-gradient(135deg,#f2f8f1,#eaf3e9);color:#3c5a42;font-size:11px;font-weight:800}
+.market-order-tracking-total strong{font-size:13px}
+.market-order-tracking-timestamps{display:flex;flex-wrap:wrap;gap:7px;margin-top:-2px;color:#66766a;font-size:10px}
+.market-order-tracking-timestamps span{padding:6px 8px;border:1px solid #e7ede6;border-radius:999px;background:#f5f8f4}
+@keyframes market-order-tracking-reveal{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:480px){.market-order-tracking-details{gap:11px;padding:10px}.market-order-tracking-current{grid-template-columns:34px minmax(0,1fr) auto;gap:8px;padding:11px}.market-order-tracking-icon{width:34px;height:34px;border-radius:10px}.market-order-tracking-current strong{font-size:15px}.market-order-tracking-live{padding:5px 6px;font-size:9px}.market-order-tracking-progress li{font-size:8px}.market-order-tracking-items{padding:10px}}
+@media(prefers-reduced-motion:reduce){.market-order-tracking-panel:not([hidden]){animation:none}.market-order-monitor-actions .market-order-tracking-toggle,.market-order-tracking-toggle svg{transition:none}}
 .market-order-monitor-empty{margin-top:18px;padding:26px;border:1px dashed #d8e2d7;border-radius:14px;background:#fff;color:#6d7b70;text-align:center}
 .market-order-monitor-empty>b{display:block;color:#263b2d;font-size:16px}
 .market-order-monitor-empty>p{margin:6px 0 0;font-size:12px;line-height:1.5}
