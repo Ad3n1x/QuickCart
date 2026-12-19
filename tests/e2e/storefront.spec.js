@@ -444,7 +444,7 @@ test("Marketplace monitors a guest order and lets the buyer upload its receipt f
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
   const orderCard = dialog.locator(".market-order-monitor-card").filter({ hasText: "Marketplace QA Seller One" });
-  await expect(orderCard.getByText("Processing")).toBeVisible();
+  await expect(orderCard.locator(".market-order-status-pill")).toHaveText("Processing");
   const receiptInput = orderCard.locator(".payment-receipt-upload input[type=file]");
   await receiptInput.setInputFiles({ name: "transfer-proof.png", mimeType: "image/png", buffer: Buffer.from("receipt-proof") });
   await expect(orderCard.getByText("Receipt received — seller review pending")).toBeVisible();
