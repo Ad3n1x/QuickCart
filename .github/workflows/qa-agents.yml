@@ -6,6 +6,11 @@ on:
   push:
     branches: [implementation/business-os-phase-1]
   workflow_dispatch:
+    inputs:
+      preview_url:
+        description: Public Vercel PR preview URL for read-only web persona smoke tests
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -74,5 +79,36 @@ jobs:
           path: |
             playwright-report/
             test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  preview-web-personas:
+    name: Read-only web preview personas
+    if: github.event_name == 'workflow_dispatch' && inputs.preview_url != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium webkit
+      - name: Run four read-only web personas against the preview
+        env:
+          PREVIEW_URL: ${{ inputs.preview_url }}
+          QA_SOURCE_SHA: ${{ github.sha }}
+          QA_RUN_ID: ${{ github.run_id }}
+        run: node scripts/qa/preview-web-smoke.mjs
+      - name: Upload persona report and screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quickcart-preview-web-personas
+          path: preview-web-report/
           if-no-files-found: ignore
           retention-days: 14
