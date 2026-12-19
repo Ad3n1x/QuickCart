@@ -7,7 +7,7 @@ import { api } from "../../lib/api.js";
 import { body } from "../../lib/json.js";
 import { fmt } from "../../lib/format.js";
 import { emailOf } from "../../lib/identity.js";
-import { orderDisplayTotal,dedupeCustomerOrders } from "../../lib/order-utils.js";
+import { orderDisplayTotal,dedupeCustomerOrders,mergeCustomerOrderStatus } from "../../lib/order-utils.js";
 import { printReceiptDocument } from "../../lib/receipt.js";
 import { Logo,Field,Loading,Empty,Notice,Modal } from "../../components/common/SharedUI.jsx";
 import PhoneField from "../../components/forms/PhoneField.jsx";
@@ -74,7 +74,7 @@ function CustomerReceiptCard({order}){
  const print=()=>printReceiptDocument(order,{storeName:order?.storeName,tagline:"Customer receipt"});
  if(!order)return null;
  return <details open className="customer-receipt-card"><summary><FileText size={15}/> Receipt <span>#{String(order.id).slice(0,10)}</span></summary><div className="customer-receipt-paper"><div className="receipt-brand"><Logo size={30}/><div><strong>{order.storeName||"QuickCart Store"}</strong><small>Customer receipt</small></div></div><div className="receipt-meta"><span>Order #{String(order.id).slice(0,12)}</span><span>{order.createdAt?new Date(order.createdAt).toLocaleString():"—"}</span></div>{order.items?.map((x,i)=><div className="receipt-line" key={i}><span>{x.quantity||1}× {x.name}</span><strong>{fmt(Number(x.price||0)*Number(x.quantity||1))}</strong></div>)}<div className="receipt-total"><span>Total</span><strong>{fmt(orderDisplayTotal(order))}</strong></div>{order.receiptData&&(order.receiptData.merchant||order.receiptData.total||order.receiptData.receiptNo)&&<div className="receipt-foot">Payment receipt: {order.receiptData.merchant||"Uploaded"}{order.receiptData.total?" · "+order.receiptData.total:""}{order.receiptData.receiptNo?" · Ref "+order.receiptData.receiptNo:""}</div>}<div className="receipt-actions"><button className="primary-button" type="button" onClick={print}><Download size={15}/> Save PDF / Print</button><button className="ghost-button" type="button" onClick={()=>saveReceiptImage(order)}><ImageIcon size={15}/> Save image</button></div></div></details>}
-function CustomerOrderStatus({orders,onRefresh,onWhatsAppSent,onModifyOrder,onDismissOrder,onPaymentReceiptUploaded,pendingReceiptOrderId,pendingReceipt}){
+function CustomerOrderStatus({orders,onRefresh,onWhatsAppSent,onModifyOrder,onDismissOrder,onPaymentReceiptUploaded,pendingReceiptOrderId,pendingReceipt,checkoutReceiptError=""}){
  const[busy,setBusy]=useState(""),[busyAction,setBusyAction]=useState(""),[msg,setMsg]=useState(""),[refreshing,setRefreshing]=useState(false),[lastChecked,setLastChecked]=useState(null),[receiptUploading,setReceiptUploading]=useState(""),[receiptStage,setReceiptStage]=useState(""),[receiptError,setReceiptError]=useState("");
  useEffect(()=>{if(!msg)return;const timer=window.setTimeout(()=>setMsg(""),120000);return()=>window.clearTimeout(timer)},[msg]);
  const confirm=async order=>{setBusy(order.id);setBusyAction("confirm");setMsg("");try{const token=localStorage.getItem("qc_order_token:"+order.id);if(!token)throw new Error("This device no longer has the secure order token. Please use the same browser used to place the order.");const d=await api("/api/orders/"+order.id+"/customer-confirm",{method:"POST",body:body({confirmationToken:token})});setMsg(d.status==="picked_up"?"Pickup confirmed successfully.":"Delivery confirmed successfully.");setLastChecked(new Date());onRefresh?.()}catch(e){setMsg(e.message||"Could not confirm the order.")}finally{setBusy("");setBusyAction("")}};
@@ -150,7 +150,11 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
          const currentById=new Map(current.map(order=>[String(order.id),order]));
          return dedupeCustomerOrders(result.orders
            .filter(order=>String(order.storeId)===String(storeId))
-           .map(order=>({...order,whatsappSent:order.whatsappSent===true||currentById.get(String(order.id))?.whatsappSent===true||localStorage.getItem("qc_whatsapp_sent:"+String(order.id))==="1",storeName:data?.store?.storeName||"Store"}))
+           .map(order=>{
+             const currentOrder=currentById.get(String(order.id));
+             const merged=mergeCustomerOrderStatus(currentOrder||order,order);
+             return {...merged,whatsappSent:merged.whatsappSent===true||localStorage.getItem("qc_whatsapp_sent:"+String(order.id))==="1",storeName:data?.store?.storeName||"Store"};
+           })
          ).slice(0,10);
        });
      }catch{
@@ -182,7 +186,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
          if(!token)return null;
          try{
            const result=await api("/api/orders/"+encodeURIComponent(order.id)+"/customer-status",{method:"POST",body:body({confirmationToken:token})});
-           return {id:String(order.id),status:result.status,paymentMethod:result.paymentMethod,paymentStatus:result.paymentStatus,paymentReceiptRequired:result.paymentReceiptRequired,paymentReceipt:result.paymentReceipt||null,paymentVerifiedAt:result.paymentVerifiedAt,whatsappSent:result.whatsappSent===true,updatedAt:result.updatedAt};
+           return {id:String(order.id),...result};
          }catch{return null}
        }));
        if(stopped)return;
@@ -193,11 +197,9 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
          const next=current.map(order=>{
            const update=byId.get(String(order.id));
            if(!update||!update.status)return order;
-           const whatsappSent=update.whatsappSent===true||order.whatsappSent===true;
-           const sameReceipt=String(update.paymentReceipt?.id||"")===String(order.paymentReceipt?.id||"");
-           if(update.status===order.status&&whatsappSent===(order.whatsappSent===true)&&update.paymentStatus===order.paymentStatus&&sameReceipt&&update.paymentVerifiedAt===order.paymentVerifiedAt)return order;
-           changed=true;
-           return {...order,status:update.status,paymentMethod:update.paymentMethod||order.paymentMethod,paymentStatus:update.paymentStatus||order.paymentStatus,paymentReceiptRequired:update.paymentReceiptRequired===true||order.paymentReceiptRequired===true,paymentReceipt:update.paymentReceipt, paymentVerifiedAt:update.paymentVerifiedAt||null,whatsappSent,updatedAt:update.updatedAt||order.updatedAt};
+           const merged=mergeCustomerOrderStatus(order,update);
+           if(merged!==order)changed=true;
+           return merged;
          });
          return changed?dedupeCustomerOrders(next):current;
        });
@@ -209,7 +211,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
    addEventListener("focus",onVisible);
    document.addEventListener("visibilitychange",onVisible);
    return()=>{stopped=true;clearInterval(interval);removeEventListener("focus",onVisible);document.removeEventListener("visibilitychange",onVisible)};
- },[data?.store?.id,customer?.email,customerOrdersHydrated,customerOrders]);
+ },[data?.store?.id,customer?.email,customerOrdersHydrated,customerOrders.map(order=>String(order.id)).join("|")]);
 
  useEffect(()=>{
    const storeId=data?.store?.id,email=emailOf(customer?.email);
@@ -233,7 +235,11 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
        let cached=[];
        try{const saved=JSON.parse(localStorage.getItem("qc_customer_orders:"+storeId+":"+email)||"[]");cached=Array.isArray(saved)?saved.filter(o=>o&&o.id!=null&&o.storeId!=null&&String(o.storeId)===String(storeId)):[]}catch{}
        const cachedById=new Map(cached.map(o=>[String(o.id),o]));
-       setCustomerOrders(dedupeCustomerOrders(remote.map(o=>({...o,whatsappSent:o.whatsappSent===true||cachedById.get(String(o.id))?.whatsappSent===true||localStorage.getItem("qc_whatsapp_sent:"+String(o.id))==="1",storeName:data?.store?.storeName||"Store"})).slice(0,10)));
+       setCustomerOrders(dedupeCustomerOrders(remote.map(order=>{
+         const cachedOrder=cachedById.get(String(order.id));
+         const merged=mergeCustomerOrderStatus(cachedOrder||order,order);
+         return {...merged,whatsappSent:merged.whatsappSent===true||localStorage.getItem("qc_whatsapp_sent:"+String(order.id))==="1",storeName:data?.store?.storeName||"Store"};
+       }).slice(0,10)));
      }catch{
        if(cancelled)return;
        try{
@@ -318,15 +324,19 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
  useEffect(()=>{
    if(!data?.store?.id||!customerOrders.length)return;
    const refresh=async()=>{
-     const updates=await Promise.all(customerOrders.map(async o=>{
+     const updates=await Promise.all(customerOrders.map(async order=>{
        try{
-         const token=localStorage.getItem("qc_order_token:"+o.id);
-         if(!token)return o;
-         const d=await api("/api/orders/"+o.id+"/customer-status",{method:"POST",body:body({confirmationToken:token})});
-         return {...o,status:d.status||o.status,paymentMethod:d.paymentMethod||o.paymentMethod,paymentStatus:d.paymentStatus||o.paymentStatus,paymentReceiptRequired:d.paymentReceiptRequired===true||o.paymentReceiptRequired===true,paymentReceipt:d.paymentReceipt||null,paymentVerifiedAt:d.paymentVerifiedAt||null,updatedAt:d.updatedAt||o.updatedAt};
-       }catch{return o}
+         const token=localStorage.getItem("qc_order_token:"+order.id);
+         if(!token)return null;
+         const result=await api("/api/orders/"+encodeURIComponent(order.id)+"/customer-status",{method:"POST",body:body({confirmationToken:token})});
+         return {id:String(order.id),...result};
+       }catch{return null}
      }));
-     setCustomerOrders(dedupeCustomerOrders(updates));
+     const byId=new Map(updates.filter(Boolean).map(update=>[String(update.id),update]));
+     setCustomerOrders(current=>dedupeCustomerOrders(current.map(order=>{
+       const update=byId.get(String(order.id));
+       return update?mergeCustomerOrderStatus(order,update):order;
+     })));
    };
    const timer=window.setInterval(refresh,10000);
    return()=>window.clearInterval(timer);
@@ -456,12 +466,18 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
     const result=await api("/api/orders/"+encodeURIComponent(order.id)+"/customer-update",{method:"POST",headers:customerToken?{Authorization:"Bearer "+customerToken}:{},body:body({...(token?{confirmationToken:token}:{}),...change,changeId})});
     clearCheckoutRequestId(changeKey);
     const updated=result.order;
-    if(updated)setCustomerOrders(xs=>dedupeCustomerOrders(xs.map(o=>o.id===updated.id?{...o,...updated,storeName:s.storeName}:o)));
+    if(updated)setCustomerOrders(xs=>dedupeCustomerOrders(xs.map(o=>String(o.id)===String(updated.id)?{...mergeCustomerOrderStatus(o,updated),storeName:s.storeName}:o)));
     // Surface a refreshed stock count on the product cards immediately after a successful server update.
     try{const fresh=await api("/api/storefront/"+encodeURIComponent(s.slug));onStoreRefresh?.(fresh)}catch{}
     try{
       const freshOrders=await api("/api/customer/orders",{headers:{Authorization:"Bearer "+(localStorage.getItem("quickcart_customer_token")||"")}});
-      if(Array.isArray(freshOrders.orders))setCustomerOrders(current=>dedupeCustomerOrders(freshOrders.orders.filter(o=>String(o.storeId)===String(s.id)).map(o=>({...o,whatsappSent:current.find(c=>String(c.id)===String(o.id))?.whatsappSent===true,storeName:s.storeName})).slice(0,10)));
+      if(Array.isArray(freshOrders.orders))setCustomerOrders(current=>{
+        const currentById=new Map(current.map(order=>[String(order.id),order]));
+        return dedupeCustomerOrders(freshOrders.orders.filter(order=>String(order.storeId)===String(s.id)).map(order=>{
+          const merged=mergeCustomerOrderStatus(currentById.get(String(order.id))||order,order);
+          return {...merged,storeName:s.storeName};
+        }).slice(0,10));
+      });
     }catch{}
     return {cancelled:!!result.cancelled,order:updated};
   };
@@ -477,15 +493,19 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
  };
 
  const refreshOrders=async()=>{
-   const updates=await Promise.all(customerOrders.map(async o=>{
+   const updates=await Promise.all(customerOrders.map(async order=>{
      try{
-       const token=localStorage.getItem("qc_order_token:"+o.id);
-       if(!token)return o;
-       const d=await api("/api/orders/"+o.id+"/customer-status",{method:"POST",body:body({confirmationToken:token})});
-       return {...o,status:d.status||o.status,paymentMethod:d.paymentMethod||o.paymentMethod,paymentStatus:d.paymentStatus||o.paymentStatus,paymentReceiptRequired:d.paymentReceiptRequired===true||o.paymentReceiptRequired===true,paymentReceipt:d.paymentReceipt||null,paymentVerifiedAt:d.paymentVerifiedAt||null,updatedAt:d.updatedAt||o.updatedAt};
-     }catch{return o}
+       const token=localStorage.getItem("qc_order_token:"+order.id);
+       if(!token)return null;
+       const result=await api("/api/orders/"+encodeURIComponent(order.id)+"/customer-status",{method:"POST",body:body({confirmationToken:token})});
+       return {id:String(order.id),...result};
+     }catch{return null}
    }));
-   setCustomerOrders(dedupeCustomerOrders(updates));
+   const byId=new Map(updates.filter(Boolean).map(update=>[String(update.id),update]));
+   setCustomerOrders(current=>dedupeCustomerOrders(current.map(order=>{
+     const update=byId.get(String(order.id));
+     return update?mergeCustomerOrderStatus(order,update):order;
+   })));
  };
  return <>
  <main className="public-store-page">

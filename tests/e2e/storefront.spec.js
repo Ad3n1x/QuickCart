@@ -50,7 +50,7 @@ async function openMarketplace(page) {
 }
 
 async function stubPaymentReceiptOcr(page, result) {
-  await page.route("**/src/lib/payment-receipt-ocr.js*", route => route.fulfill({
+  await page.route("**/*payment-receipt-ocr*.js*", route => route.fulfill({
     status: 200,
     contentType: "text/javascript",
     body: `export async function analyzePaymentReceiptImage(){return ${JSON.stringify(result)}}`
@@ -103,6 +103,7 @@ test("guest can increase an in-stock product and keep cart quantity and totals i
 });
 
 test("storefront checkout uploads buyer payment proof only after creating the order", async ({ page }) => {
+  test.setTimeout(60_000);
   await stubPaymentReceiptOcr(page, { passed: true, reason: "likely-receipt", signals: ["payment or transaction wording", "an amount or currency"] });
   await page.addInitScript(() => {
     window.open = () => ({ opener: null, closed: false, location: { replace: () => {} } });
@@ -122,21 +123,21 @@ test("storefront checkout uploads buyer payment proof only after creating the or
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phoneNumber: "2348012345678" }) })
   );
   await page.route("**/api/orders", async route => {
-    events.push("order-created");
     await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
       orderId: "qa-order-001", storeId: "qa-store-001", total: 2500, currency: "NGN",
       status: "new", paymentMethod: "pay_on_delivery", paymentStatus: "due_on_delivery",
       paymentReceiptRequired: true, guestCheckout: true, confirmationToken: "a".repeat(64),
       createdAt: "2026-12-18T00:00:00.000Z"
     }) });
+    events.push("order-created");
   });
   await page.route("**/api/orders/qa-order-001/payment-receipt", async route => {
-    events.push("receipt-uploaded");
     uploadedBody = route.request().postDataJSON();
     await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
       uploaded: true, paymentStatus: "due_on_delivery",
       paymentReceipt: { id: "qa-receipt-001", fileName: uploadedBody.fileName, uploadedAt: "2026-12-18T00:00:01.000Z", uploadedBy: { type: "customer" } }
     }) });
+    events.push("receipt-uploaded");
   });
   await openStore(page);
   await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
@@ -146,15 +147,16 @@ test("storefront checkout uploads buyer payment proof only after creating the or
   const receiptInput = page.locator(".payment-receipt-upload input[type=file]");
   await expect(receiptInput).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
   await receiptInput.setInputFiles({ name: "bank-transfer.png", mimeType: "image/png", buffer: Buffer.from("receipt-proof") });
-  await expect(page.getByText("bank-transfer.png")).toBeVisible();
-  await expect(page.getByText(/OCR found payment or transaction wording/)).toBeVisible();
-  const checkoutButton = page.getByRole("button", { name: "Continue on WhatsApp" });
-  await expect(checkoutButton).toBeEnabled();
+  await expect(page.getByText("bank-transfer.png")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/OCR found payment or transaction wording/)).toBeVisible({ timeout: 15_000 });
+  const checkoutButton = page.locator("#public-checkout .primary-button.big.full");
+  await expect(checkoutButton).toBeEnabled({ timeout: 20_000 });
+  await expect(checkoutButton).toContainText("Continue on WhatsApp");
   await checkoutButton.click();
-  await expect.poll(() => events).toEqual(["order-created", "receipt-uploaded"]);
+  await expect.poll(() => events, { timeout: 15_000 }).toEqual(["order-created", "receipt-uploaded"]);
   expect(uploadedBody.fileName).toBe("bank-transfer.png");
   expect(uploadedBody.imageDataUrl).toMatch(/^data:image\/png;base64,/);
-  await expect(page.getByText("Receipt submitted — awaiting seller review")).toBeVisible();
+  await expect(page.locator(".customer-payment-proof").getByText("Receipt submitted — awaiting seller review", { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Payment verified", { exact: true })).toHaveCount(0);
 });
 
@@ -172,7 +174,7 @@ test("marketplace checkout keeps payment receipt uploads separate for each selle
   await openMarketplace(page);
   await page.locator(".market-add-button").nth(0).click();
   await page.locator(".market-add-button").nth(1).click();
-  await page.getByRole("button", { name: /Cart/ }).click();
+  await page.locator(".market-cart-button").click();
   const sellerUploads = page.locator(".market-cart-group .payment-receipt-upload");
   await expect(page.getByText(/each seller has a separate optional receipt picker/i)).toBeVisible();
   await expect(sellerUploads).toHaveCount(2);

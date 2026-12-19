@@ -1,5 +1,3 @@
-import { analyzePaymentReceiptImage } from "./payment-receipt-ocr.js";
-
 export const MAX_PAYMENT_RECEIPT_BYTES = 2 * 1024 * 1024;
 
 const PAYMENT_RECEIPT_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -38,6 +36,7 @@ export async function preparePaymentReceiptFile(file, options = {}) {
   const validationError = paymentReceiptFileError(file);
   if (validationError) throw new Error(validationError);
 
+  const { analyzePaymentReceiptImage } = await import("./payment-receipt-ocr.js");
   const ocr = await analyzePaymentReceiptImage(file, options);
   if (!ocr.passed) {
     throw new Error(ocr.reason === "unreadable"

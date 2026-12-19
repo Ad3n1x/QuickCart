@@ -201,9 +201,10 @@ check("Marketplace add and cart controls apply functional, stock-limited quantit
 check("Server order history remains authoritative after reload while preserving local WhatsApp handoff state",
   /const currentById=new Map\(current\.map\(order=>\[String\(order\.id\),order\]\)\)/.test(app) &&
   /result\.orders\s*\.filter\(order=>String\(order\.storeId\)===String\(storeId\)\)/.test(app) &&
-  /whatsappSent:order\.whatsappSent===true\|\|currentById\.get\(String\(order\.id\)\)\?\.whatsappSent===true/.test(app) &&
+  /const currentOrder=currentById\.get\(String\(order\.id\)\)/.test(app) &&
+  /mergeCustomerOrderStatus\(currentOrder\|\|order,order\)/.test(app) &&
   /localStorage\.getItem\("qc_whatsapp_sent:"\+String\(order\.id\)\)==="1"/.test(app) &&
-  /setCustomerOrders\(dedupeCustomerOrders\(updates\)\)/.test(app));
+  /setCustomerOrders\(current=>\{/.test(app));
 check("Customer order quantity changes use idempotent inventory reservations and preserve minimum quantities",
   /\/api\/orders\/:id\/customer-update/.test(api) &&
   /customerConfirmationTokenHash/.test(api) &&
@@ -325,16 +326,18 @@ check("Seller order status changes follow fulfillment-specific transitions and t
   /o\.fulfillment==="delivery"\?\["shipped","cancelled"\]:\["ready","cancelled"\]/.test(app) &&
   /o\.status==="ready"\?\(o\.fulfillment==="delivery"\?\["cancelled"\]:\["picked_up","cancelled"\]\)/.test(app));
 
-check("Customer order refresh results are deduplicated and store-scoped before rendering tracking",
-  /dedupeCustomerOrders\(freshOrders\.orders\.filter\(o=>String\(o\.storeId\)===String\(s\.id\)\)\.map\(o=>/.test(app) &&
-  /current\.find\(c=>String\(c\.id\)===String\(o\.id\)\)/.test(app));
+check("Customer order refresh results are deduplicated, store-scoped, and merged with the latest local state",
+  /dedupeCustomerOrders\(freshOrders\.orders\.filter\(order=>String\(order\.storeId\)===String\(s\.id\)\)/.test(app) &&
+  /const currentById=new Map\(current\.map\(order=>\[String\(order\.id\),order\]\)\)/.test(app) &&
+  /mergeCustomerOrderStatus\(currentById\.get\(String\(order\.id\)\)\|\|order,order\)/.test(app));
 
 check("Order tracking renders exactly once with one unique tracking anchor and no nested duplicate wrapper",
   (app.match(/id="customer-order-tracking"/g)||[]).length===1 &&
   !app.includes('className="panel customer-tracking-auto"><div className="customer-tracking-wrap">') &&
   /className="panel customer-order-status customer-tracking-auto"/.test(app) &&
   !app.includes("trackingExpanded") &&
-  /setCustomerOrders\(dedupeCustomerOrders\(updates\)\)/.test(app));
+  /setCustomerOrders\(current=>dedupeCustomerOrders\(current\.map\(order=>\{/.test(app) &&
+  /mergeCustomerOrderStatus\(order,update\)/.test(app));
 
 check("Removed obsolete customer tracking modal CSS after switching to automatic inline tracking",
   !css.includes("customer-tracking-modal") &&
