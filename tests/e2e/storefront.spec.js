@@ -212,7 +212,7 @@ test("Marketplace monitors a guest order and lets the buyer upload its receipt f
     }) });
   });
   await openMarketplace(page);
-  const orderCard = page.locator(".market-order-monitor-card").filter({ hasText: "qa-market-order" });
+  const orderCard = page.locator(".market-order-monitor-card").filter({ hasText: "Marketplace QA Seller One" });
   await expect(page.getByRole("heading", { name: "My orders & tracking" })).toBeVisible();
   await expect(orderCard.getByText("Processing")).toBeVisible();
   const receiptInput = orderCard.locator(".payment-receipt-upload input[type=file]");
