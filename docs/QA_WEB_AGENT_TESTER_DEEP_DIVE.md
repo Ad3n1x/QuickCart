@@ -61,6 +61,10 @@ This provides a meaningful UI-to-verification regression check without claiming 
 4. Review the exploration report and generated Playwright path. Keep real secrets out of the default artifact-uploading action; the upstream security guide warns that Playwright reports/traces can reveal replayed values.
 5. Replay the generated test in CI against the same isolated environment. Pin third-party GitHub Actions to reviewed commit SHAs before relying on them in a protected workflow.
 
+## Validation result
+
+The new spec was syntax-checked and discovered as four test instances (two scenarios across desktop Chromium and Pixel 7 Chromium). The hosted [QuickCart QA run 50536023059](https://github.com/Ad3n1x/QuickCart/actions/runs/50536023059) passed its static/API job and its browser, mobile, and performance job, which runs the repository's complete Playwright E2E suite against the CI-built app. The read-only remote-preview persona job was skipped because this run intentionally supplied no preview URL. No real signup or email was sent.
+
 ## Current execution limits
 
 - The sandbox has Node 22 and the repository's `@playwright/test`, but no local Playwright browser cache was available; the existing GitHub workflow installs Chromium on its runner.
