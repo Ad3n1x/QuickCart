@@ -256,10 +256,16 @@ for (const persona of personas) {
             contentWidth: root.scrollWidth
           };
         });
-        for (const label of ["Full name", "WhatsApp number", "Email address"]) {
+        for (const label of ["Full name", "Email address"]) {
           if (!(await page.getByLabel(label).isVisible().catch(() => false))) {
             personaResult.issues.push(`/auth/signup: ${label} field was not visible`);
           }
+        }
+        if (!(await page.getByRole("textbox", { name: "WhatsApp number local number" }).isVisible().catch(() => false))) {
+          personaResult.issues.push("/auth/signup: WhatsApp number input was not visible or accessible");
+        }
+        if (!(await page.getByRole("combobox", { name: "WhatsApp number country calling code" }).isVisible().catch(() => false))) {
+          personaResult.issues.push("/auth/signup: WhatsApp country-code selector was not visible or accessible");
         }
         if (signupState.contentWidth > signupState.viewportWidth + 1) {
           personaResult.issues.push(`/auth/signup: horizontal overflow (${signupState.contentWidth}px content in ${signupState.viewportWidth}px viewport)`);
