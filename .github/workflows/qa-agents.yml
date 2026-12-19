@@ -112,3 +112,36 @@ jobs:
           path: preview-web-report/
           if-no-files-found: ignore
           retention-days: 14
+
+  preview-signup-web-agent-replay:
+    name: Mocked signup replay via web-agent-testers
+    if: github.event_name == 'workflow_dispatch' && inputs.preview_url != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6
+        with:
+          node-version: 24
+      - name: Validate QuickCart preview URL
+        env:
+          PREVIEW_URL: ${{ inputs.preview_url }}
+        run: |
+          node --input-type=module <<'NODE'
+          const preview = new URL(process.env.PREVIEW_URL);
+          if (preview.protocol !== "https:" || preview.hostname !== "quick-cart-git-arena-8963dd64-quickcart-ad3n1x.vercel.app" || preview.username || preview.password || preview.search || preview.hash) {
+            throw new Error("preview_url must be the public QuickCart branch preview over HTTPS");
+          }
+          NODE
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Replay mocked signup against the supplied preview
+        uses: pierridotite/web-agent-testers@af8259752a2d8677729275ee9f6a389a05f626a5 # web-agent-testers main
+        with:
+          base-url: ${{ inputs.preview_url }}
+          tests: web-agent-testers/tests
+          browsers: chromium
+          comment: false
+          artifact-name: quickcart-web-agent-signup-replay
