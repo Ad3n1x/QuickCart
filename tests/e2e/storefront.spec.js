@@ -65,6 +65,66 @@ test("storefront renders products and makes sold-out inventory clear", async ({ 
   await expect(page.getByText("Sold out").first()).toBeVisible();
 });
 
+test("category navigation stays below the responsive sticky storefront header", async ({ page }) => {
+  const viewportWidth = await page.evaluate(() => window.innerWidth);
+  await page.setViewportSize({ width: viewportWidth, height: 480 });
+  await page.addInitScript(() => {
+    localStorage.setItem("quickcart_customer_token", "qa-customer-token");
+    localStorage.setItem("quickcart_customer", JSON.stringify({ id: "qa-customer-001", name: "Ada Nix", email: "ada@example.com" }));
+  });
+  await page.route("**/api/customer/orders", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ orders: [{ id: "qa-active-order", storeId: "qa-store-001", status: "processing", fulfillment: "pickup", items: [] }] })
+  }));
+  await openStore(page);
+  await expect(page.getByRole("button", { name: /My Orders/ })).toBeVisible();
+
+  const positions = await page.evaluate(() => {
+    const header = document.querySelector(".public-store-nav");
+    const categories = document.querySelector(".public-category-nav");
+    return {
+      headerHeight: header.getBoundingClientRect().height,
+      stickyTop: Number.parseFloat(getComputedStyle(categories).top)
+    };
+  });
+  expect(positions.stickyTop).toBe(Math.ceil(positions.headerHeight));
+
+  await page.evaluate(() => {
+    const categories = document.querySelector(".public-category-nav");
+    const stickyTop = Number.parseFloat(getComputedStyle(categories).top);
+    const target = window.scrollY + categories.getBoundingClientRect().top - stickyTop + 8;
+    window.scrollTo(0, target);
+  });
+  await expect.poll(() => page.evaluate(() => {
+    const categories = document.querySelector(".public-category-nav");
+    return Math.abs(categories.getBoundingClientRect().top - Number.parseFloat(getComputedStyle(categories).top));
+  }), { timeout: 10_000 }).toBeLessThanOrEqual(1);
+  const afterScroll = await page.evaluate(() => {
+    const header = document.querySelector(".public-store-nav");
+    const categories = document.querySelector(".public-category-nav");
+    return {
+      headerBottom: header.getBoundingClientRect().bottom,
+      categoriesTop: categories.getBoundingClientRect().top,
+      stickyTop: Number.parseFloat(getComputedStyle(categories).top)
+    };
+  });
+  expect(afterScroll.categoriesTop).toBeGreaterThanOrEqual(afterScroll.headerBottom - 1);
+  expect(Math.abs(afterScroll.categoriesTop - afterScroll.stickyTop)).toBeLessThanOrEqual(1);
+});
+
+test("checkout receipt details show the explanation beneath the title", async ({ page }) => {
+  await openStore(page);
+  await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
+  const summary = page.locator(".checkout-receipt > summary");
+  await expect(summary.locator("b")).toContainText("Optional receipt details");
+  await expect(summary.locator("small")).toContainText(/text extraction only/i);
+  const textGap = await summary.evaluate(node =>
+    node.querySelector("small").getBoundingClientRect().top - node.querySelector("b").getBoundingClientRect().bottom
+  );
+  expect(textGap).toBeGreaterThan(0);
+});
+
 test("storefront order tracking opens in an accessible popup and Escape restores focus", async ({ page }) => {
   const order = {
     id: "qa-store-order-001", guestCheckout: true, storeName: "QuickCart QA Store", storeId: "qa-store-001",
@@ -210,8 +270,15 @@ test("marketplace checkout keeps payment receipt uploads separate for each selle
   const sellerUploads = page.locator(".market-cart-group .payment-receipt-upload");
   await expect(page.getByText(/each seller has a separate optional receipt picker/i)).toBeVisible();
   await expect(sellerUploads).toHaveCount(2);
+  const documentScrollBefore = await page.evaluate(() => document.documentElement.scrollTop);
   await page.getByRole("button", { name: "Receipt upload for Marketplace QA Seller Two" }).click();
-  await expect(sellerUploads.nth(1)).toBeInViewport();
+  await expect(sellerUploads.nth(1)).toBeInViewport({ ratio: 0.1 });
+  const cartScroll = await page.evaluate(() => ({
+    document: document.documentElement.scrollTop,
+    panel: document.querySelector(".market-cart-panel").scrollTop
+  }));
+  expect(cartScroll.document).toBe(documentScrollBefore);
+  expect(cartScroll.panel).toBeGreaterThan(0);
   await expect(sellerUploads.nth(0)).toContainText("Your payment receipt for Marketplace QA Seller One");
   await expect(sellerUploads.nth(1)).toContainText("Your payment receipt for Marketplace QA Seller Two");
   await expect(sellerUploads.nth(0)).toContainText("Buyer upload");
@@ -298,4 +365,242 @@ test("storefront has no horizontal page overflow at mobile viewport width", asyn
     content: document.documentElement.scrollWidth
   }));
   expect(dimensions.content).toBeLessThanOrEqual(dimensions.viewport + 1);
+});
+
+test("Marketplace search, category and stock filters, sorting, and saved products work", async ({ page }) => {
+  const store = { id: "market-filter-store", storeName: "Filter Shop", slug: "filter-shop", productCount: 3 };
+  const fixture = {
+    stores: [store],
+    products: [
+      { id: "market-wallet", name: "Leather Wallet", description: "A daily carry essential.", store, category: "Accessories", price: 5000, stock: 3, createdAt: "2026-12-16T00:00:00.000Z" },
+      { id: "market-tote", name: "Canvas Tote", description: "A reusable shopping bag.", store, category: "Accessories", price: 800, stock: 0, createdAt: "2026-12-18T00:00:00.000Z" },
+      { id: "market-vase", name: "Home Vase", description: "A ceramic table accent.", store, category: "Home", price: 1500, stock: 2, createdAt: "2026-12-17T00:00:00.000Z" }
+    ]
+  };
+  await page.route("**/api/marketplace", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(fixture)
+  }));
+  await page.goto("/marketplace");
+
+  const cards = page.locator(".market-product-card");
+  await expect(cards).toHaveCount(3);
+  await page.getByRole("button", { name: "Accessories", exact: true }).click();
+  await expect(cards).toHaveCount(2);
+  await page.getByLabel("Sort marketplace products").selectOption("low");
+  await expect(cards.nth(0).getByRole("heading", { name: "Canvas Tote" })).toBeVisible();
+  await expect(cards.nth(1).getByRole("heading", { name: "Leather Wallet" })).toBeVisible();
+
+  await page.getByRole("button", { name: "In stock only" }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first().getByRole("heading", { name: "Leather Wallet" })).toBeVisible();
+  await page.getByRole("button", { name: "In stock only" }).click();
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await page.getByRole("searchbox", { name: "Search marketplace" }).fill("Home");
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first().getByRole("heading", { name: "Home Vase" })).toBeVisible();
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+
+  await page.getByRole("button", { name: "Save Leather Wallet" }).click();
+  const savedToggle = page.getByRole("button", { name: "Show saved products, 1 saved" });
+  await savedToggle.click();
+  await expect(savedToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first().getByRole("heading", { name: "Leather Wallet" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("qc_marketplace_favorites") || "[]"))).toEqual(["market-wallet"]);
+
+  await page.reload();
+  await expect(cards).toHaveCount(3);
+  await page.getByRole("button", { name: "Show saved products, 1 saved" }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Remove Leather Wallet from saved products" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Marketplace cart is an accessible dialog, persists through sign-in navigation, and restores focus", async ({ page }) => {
+  test.setTimeout(90_000);
+  await openMarketplace(page);
+  await page.locator(".market-add-button").first().click();
+  const cartButton = page.getByRole("button", { name: "Open shopping cart, 1 item" });
+  await expect(cartButton).toHaveAttribute("aria-expanded", "false");
+  await cartButton.click();
+  const cartDialog = page.getByRole("dialog", { name: /Shopping cart/ });
+  await expect(cartDialog).toBeVisible();
+  await expect(cartDialog).toHaveAttribute("aria-modal", "true");
+  const close = cartDialog.getByRole("button", { name: "Close shopping cart" });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(cartDialog).toHaveCount(0);
+  await expect(cartButton).toBeFocused();
+
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("qc_marketplace_cart") || "{}"))).toEqual({ "market-qa-product-1": 1 });
+  await page.reload();
+  const restoredCartButton = page.getByRole("button", { name: "Open shopping cart, 1 item" });
+  await expect(restoredCartButton).toBeVisible();
+  await restoredCartButton.click();
+  await expect(page.getByRole("dialog", { name: /Shopping cart/ }).getByText("Marketplace QA Item 1")).toBeVisible();
+  await page.getByRole("button", { name: "Close shopping cart" }).click();
+
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/marketplace\/auth\/login$/);
+  await expect(page.getByLabel("Email address")).toBeVisible({ timeout: 30_000 });
+  await page.goBack();
+  await expect(page).toHaveURL(/\/marketplace$/);
+  await expect(page.getByRole("button", { name: "Open shopping cart, 1 item" })).toBeVisible();
+});
+
+test("Marketplace catalogue failures show a retry and recover when the API returns", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/api/marketplace", route => {
+    requests += 1;
+    if (requests === 1) return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Catalogue is temporarily unavailable." }) });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(marketplaceFixture) });
+  });
+  await page.goto("/marketplace");
+  await expect(page.getByRole("alert").filter({ hasText: "Marketplace unavailable" })).toBeVisible();
+  await expect(page.getByText("Catalogue is temporarily unavailable.")).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Marketplace QA Item 1" })).toBeVisible();
+  expect(requests).toBe(2);
+});
+
+test("Marketplace multi-seller checkout uses server quotes and uploads each receipt to its own order", async ({ page }) => {
+  test.setTimeout(60_000);
+  await stubPaymentReceiptOcr(page, { passed: true, reason: "likely-receipt", signals: ["payment or transaction wording", "an amount or currency"] });
+  const quoteRequests = [];
+  const orderRequests = [];
+  const receiptUploads = [];
+
+  await page.route("**/api/orders/quote", async route => {
+    const request = route.request().postDataJSON();
+    quoteRequests.push(request);
+    const items = request.items.map(item => {
+      const product = marketplaceFixture.products.find(candidate => candidate.id === item.id);
+      return { id: item.id, name: product.name, price: product.price, quantity: item.quantity };
+    });
+    const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      storeId: request.storeId, currency: "NGN", fulfillment: request.fulfillment, items,
+      subtotal, deliveryFee: 0, discount: 0, total: subtotal, quoteVersion: "qa-quote-" + request.storeId
+    }) });
+  });
+  await page.route("**/api/orders", async route => {
+    const request = route.request().postDataJSON();
+    orderRequests.push(request);
+    const number = orderRequests.length;
+    const total = request.items.reduce((sum, item) => {
+      const product = marketplaceFixture.products.find(candidate => candidate.id === item.id);
+      return sum + product.price * item.quantity;
+    }, 0);
+    await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+      orderId: "qa-market-created-" + number, storeId: request.storeId, total, currency: "NGN",
+      status: "new", paymentMethod: "seller_direct", paymentStatus: "pending", paymentReceiptRequired: true,
+      guestCheckout: true, confirmationToken: "a".repeat(64), createdAt: "2026-12-18T00:00:00.000Z"
+    }) });
+  });
+  await page.route("**/api/orders/*/payment-receipt", async route => {
+    const orderId = new URL(route.request().url()).pathname.split("/").at(-2);
+    const request = route.request().postDataJSON();
+    receiptUploads.push({ orderId, fileName: request.fileName });
+    await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+      uploaded: true, paymentStatus: "pending",
+      paymentReceipt: { id: "receipt-" + orderId, fileName: request.fileName, uploadedAt: "2026-12-18T00:01:00.000Z", uploadedBy: { type: "customer" } }
+    }) });
+  });
+  await page.route("**/api/orders/qa-market-created-*/customer-status", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ status: "new", paymentStatus: "pending" })
+  }));
+
+  await openMarketplace(page);
+  await page.locator(".market-add-button").nth(0).click();
+  await page.locator(".market-add-button").nth(1).click();
+  await page.locator(".market-cart-button").click();
+  await page.getByLabel("Your name").fill("Ada Test");
+  await page.getByLabel("Email for guest order recovery").fill("ada@example.com");
+  await page.getByLabel("WhatsApp phone local number").fill("8012345678");
+
+  const receiptInputs = page.locator(".market-cart-group .payment-receipt-upload input[type=file]");
+  await expect(receiptInputs).toHaveCount(2);
+  await receiptInputs.nth(0).setInputFiles({ name: "seller-one-receipt.png", mimeType: "image/png", buffer: Buffer.from("seller-one-receipt") });
+  await receiptInputs.nth(1).setInputFiles({ name: "seller-two-receipt.png", mimeType: "image/png", buffer: Buffer.from("seller-two-receipt") });
+  await expect(page.getByText("seller-one-receipt.png")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("seller-two-receipt.png")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".market-quote-summary")).toHaveCount(2, { timeout: 20_000 });
+  expect(quoteRequests.map(request => request.storeId).sort()).toEqual(["market-qa-001", "market-qa-002"]);
+  await expect(page.getByRole("button", { name: "Checkout all sellers" })).toBeEnabled({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Checkout all sellers" }).click();
+
+  const orderMonitor = page.getByRole("dialog", { name: "My orders & tracking" });
+  await expect(orderMonitor).toBeVisible();
+  await expect(orderMonitor.locator(".market-order-monitor-card")).toHaveCount(2);
+  await expect.poll(() => orderRequests.length).toBe(2);
+  await expect.poll(() => receiptUploads.length).toBe(2);
+  expect(new Set(orderRequests.map(request => request.storeId)).size).toBe(2);
+  expect(receiptUploads).toEqual([
+    { orderId: "qa-market-created-1", fileName: "seller-one-receipt.png" },
+    { orderId: "qa-market-created-2", fileName: "seller-two-receipt.png" }
+  ]);
+  await expect(page.getByText(/Payment receipt sent to Marketplace QA Seller One for seller review/)).toBeVisible();
+  await expect(page.getByText(/Payment receipt sent to Marketplace QA Seller Two for seller review/)).toBeVisible();
+  await expect(page.getByText("Payment verified", { exact: true })).toHaveCount(0);
+});
+
+test("Marketplace guest recovery requests and one-time links restore secure order monitoring", async ({ page }) => {
+  const recoveryToken = "d".repeat(64);
+  const confirmationToken = "e".repeat(64);
+  let recoveryRequest;
+  let claimRequest;
+  const recoveredOrder = {
+    orderId: "qa-recovered-market-order", storeId: "market-qa-001", storeName: "Marketplace QA Seller One",
+    storeSlug: "market-qa-one", fulfillment: "pickup", paymentMethod: "seller_direct", paymentStatus: "pending",
+    paymentReceiptRequired: true, total: 2500, currency: "NGN", status: "new", createdAt: "2026-12-18T00:00:00.000Z",
+    items: [{ id: "market-qa-product-1", name: "Marketplace QA Item 1", price: 2500, quantity: 1 }], confirmationToken
+  };
+  await page.route("**/api/orders/guest-recovery/request", async route => {
+    recoveryRequest = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ message: "If matching guest orders were found, a recovery link was sent." }) });
+  });
+  await page.route("**/api/orders/guest-recovery/claim", async route => {
+    claimRequest = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ orders: [recoveredOrder] }) });
+  });
+  await page.route("**/api/orders/qa-recovered-market-order/customer-status", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ orderId: recoveredOrder.orderId, status: "processing", paymentStatus: "pending", paymentReceiptRequired: true, updatedAt: "2026-12-18T00:02:00.000Z" })
+  }));
+  await openMarketplace(page);
+  const recoveryForm = page.locator(".market-recovery-form");
+  await recoveryForm.getByLabel("Email used at checkout").fill("ADA@example.com");
+  await recoveryForm.getByLabel("Phone used at checkout local number").fill("8012345678");
+  await recoveryForm.getByRole("button", { name: "Email me a recovery link" }).click();
+  await expect(page.getByText("If matching guest orders were found, a recovery link was sent.")).toBeVisible();
+  expect(recoveryRequest).toEqual({ email: "ada@example.com", phone: "+2348012345678" });
+
+  await page.evaluate(token => { window.location.hash = "recover=" + token; }, recoveryToken);
+  await expect(page.getByText(/Recovered 1 guest order/)).toBeVisible({ timeout: 15_000 });
+  expect(claimRequest).toEqual({ token: recoveryToken });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("qc_order_token:qa-recovered-market-order"))).toBe(confirmationToken);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("qc_guest_orders:market-qa-001") || "[]").map(order => order.id))).toContain("qa-recovered-market-order");
+  await page.getByRole("button", { name: /My orders/ }).click();
+  const orderMonitor = page.getByRole("dialog", { name: "My orders & tracking" });
+  await expect(orderMonitor.locator(".market-order-monitor-card").filter({ hasText: "Marketplace QA Seller One" })).toBeVisible();
+});
+
+test("Marketplace demo keeps checkout local and explains preview-only actions", async ({ page }) => {
+  test.setTimeout(90_000);
+  let orderRequests = 0;
+  await page.route("**/api/orders", async route => {
+    orderRequests += 1;
+    await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Demo must not submit orders." }) });
+  });
+  await page.goto("/ad-demo");
+  await expect(page.getByText("QUICKCART BUYER MARKETPLACE")).toBeVisible();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Sign-in is not part of this preview.");
+  await page.locator(".market-add-button").first().click();
+  const cartButton = page.getByRole("button", { name: "Open shopping cart, 1 item" });
+  await expect(cartButton).toBeVisible();
+  await cartButton.click();
+  const cartDialog = page.getByRole("dialog", { name: /Shopping cart/ });
+  await expect(cartDialog.getByText(/Preview cart only/)).toBeVisible();
+  await cartDialog.getByRole("button", { name: "Preview checkout" }).click();
+  await expect(cartDialog.getByRole("status")).toContainText("Demo checkout only");
+  expect(orderRequests).toBe(0);
 });

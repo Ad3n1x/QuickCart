@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useRef,useState} from "react";
+import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import { createPortal } from "react-dom";
 import "../../styles/storefront-polish.css";
 import "../../styles/storefront-effects.css";
@@ -128,6 +128,20 @@ function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onWhatsAppS
 function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
  const[q,setQ]=useState(""),[activeCategory,setActiveCategory]=useState("All"),[sortBy,setSortBy]=useState("featured"),[cart,setCart]=useState({}),[cartOwner,setCartOwner]=useState(""),[customerForm,setCustomerForm]=useState({name:customer?.name||"",email:customer?.email||"",phone:"",address:""}),[ful,setFul]=useState("pickup"),[pay,setPay]=useState("pay_on_delivery"),[code,setCode]=useState(""),[disc,setDisc]=useState(null),[receiptData,setReceiptData]=useState({merchant:"",date:"",total:"",tax:"",receiptNo:""}),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[orderEditBusy,setOrderEditBusy]=useState(""),[customerOrders,setCustomerOrders]=useState([]),[customerOrdersHydrated,setCustomerOrdersHydrated]=useState(false),[focusCartAfterAdd,setFocusCartAfterAdd]=useState(false),[trackingVisible,setTrackingVisible]=useState(false),[expandedProductImage,setExpandedProductImage]=useState(null),[whatsAppFallback,setWhatsAppFallback]=useState(null),[orderQuote,setOrderQuote]=useState(null),[quoteLoading,setQuoteLoading]=useState(false),[quoteError,setQuoteError]=useState(""),[quoteRefresh,setQuoteRefresh]=useState(0),[guestRecoveryEmail,setGuestRecoveryEmail]=useState(customer?.email||""),[guestRecoveryPhone,setGuestRecoveryPhone]=useState(""),[guestRecoveryBusy,setGuestRecoveryBusy]=useState(false),[guestRecoveryMessage,setGuestRecoveryMessage]=useState("");
  const[paymentReceipt,setPaymentReceipt]=useState(null),[receiptPreparing,setReceiptPreparing]=useState(false),[receiptUploadFailedOrderId,setReceiptUploadFailedOrderId]=useState(""),[checkoutReceiptError,setCheckoutReceiptError]=useState("");
+ const publicNavRef=useRef(null);
+ useLayoutEffect(()=>{
+  const nav=publicNavRef.current,page=nav?.closest(".public-store-page");
+  if(!nav||!page)return;
+  const syncStickyOffset=()=>page.style.setProperty("--public-store-sticky-nav-height",`${Math.ceil(nav.getBoundingClientRect().height)}px`);
+  syncStickyOffset();
+  if(typeof ResizeObserver==="undefined"){
+   window.addEventListener("resize",syncStickyOffset);
+   return()=>{window.removeEventListener("resize",syncStickyOffset);page.style.removeProperty("--public-store-sticky-nav-height")};
+  }
+  const observer=new ResizeObserver(syncStickyOffset);
+  observer.observe(nav);
+  return()=>{observer.disconnect();page.style.removeProperty("--public-store-sticky-nav-height")};
+ },[]);
  useEffect(()=>{if(!msg)return;const timer=window.setTimeout(()=>setMsg(""),120000);return()=>window.clearTimeout(timer)},[msg]);
 
  useEffect(()=>{if(customer?.name||customer?.email)setCustomerForm(v=>({...v,name:customer?.name||v.name,email:customer?.email||v.email}));},[customer?.id,customer?.name,customer?.email]);
@@ -534,7 +548,7 @@ function PublicStore({data,customer,onLogin,onStoreRefresh,onSignOut}){
  return <>
  <main className="public-store-page">
   <div className="public-store-announcement">Welcome to {s.storeName} <span>·</span> Shop directly from this store</div>
-  <header className="public-store-nav">
+  <header ref={publicNavRef} className="public-store-nav">
     <div className="public-brand">
       <Logo size={40}/>
       <div><b>{s.storeName}</b><small>{s.tagline||"Your online store"}</small></div>
