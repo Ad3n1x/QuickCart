@@ -187,12 +187,13 @@ check("Storefront order tracking opens on demand in an accessible modal while pr
   /aria-haspopup="dialog" aria-expanded=\{trackingVisible\}/.test(app) &&
   /trackingOrders=customerOrders\.filter/.test(app));
 
-check("Marketplace order tracking selects one order through SPA navigation and can return to multi-order tracking",
+check("Marketplace order tracking selects one order through SPA navigation from monitor and recovery links",
   /trackingOrderId:new URLSearchParams\(window\.location\.search\)/.test(app) &&
   /displayedTrackingOrders=trackingOrderId\?trackingOrders\.filter/.test(app) &&
-  /trackingHref=storeSlug&&orderId/.test(marketplace) &&
-  /event\.preventDefault\(\);go\("\/store\/"/.test(marketplace) &&
-  /trackingOrderId=/.test(marketplace) &&
+  /const orderTrackingPath=.*trackingOrderId=/.test(marketplace) &&
+  /onClick=\{event=>openOrderTracking\(event,storeSlug,orderId\)\}/.test(marketplace) &&
+  /orderTrackingHref\(order\.storeSlug,orderId\)/.test(marketplace) &&
+  /onClick=\{event=>openOrderTracking\(event,order\.storeSlug,orderId\)\}/.test(marketplace) &&
   /go\("\/store\/"\+encodeURIComponent\(slug\),true\)/.test(app));
 
 check("Every in-stock product card has accessible plus and minus quantity controls without remove-one wording",

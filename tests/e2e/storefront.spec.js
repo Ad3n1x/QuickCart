@@ -606,16 +606,28 @@ test("Marketplace guest recovery requests and one-time links restore secure orde
     paymentReceiptRequired: true, total: 2500, currency: "NGN", status: "new", createdAt: "2026-12-18T00:00:00.000Z",
     items: [{ id: "market-qa-product-1", name: "Marketplace QA Item 1", price: 2500, quantity: 1 }], confirmationToken
   };
+  const secondRecoveredOrder = {
+    ...recoveredOrder, orderId: "qa-recovered-market-order-two", total: 3500, status: "confirmed",
+    createdAt: "2026-12-18T00:01:00.000Z", confirmationToken: "f".repeat(64),
+    items: [{ id: "market-qa-product-1", name: "Second recovered item", price: 3500, quantity: 1 }]
+  };
   await page.route("**/api/orders/guest-recovery/request", async route => {
     recoveryRequest = route.request().postDataJSON();
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ message: "If matching guest orders were found, a recovery link was sent." }) });
   });
   await page.route("**/api/orders/guest-recovery/claim", async route => {
     claimRequest = route.request().postDataJSON();
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ orders: [recoveredOrder] }) });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ orders: [recoveredOrder, secondRecoveredOrder] }) });
   });
   await page.route("**/api/orders/qa-recovered-market-order/customer-status", route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify({ orderId: recoveredOrder.orderId, status: "processing", paymentStatus: "pending", paymentReceiptRequired: true, updatedAt: "2026-12-18T00:02:00.000Z" })
+  }));
+  await page.route("**/api/orders/qa-recovered-market-order-two/customer-status", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ orderId: secondRecoveredOrder.orderId, status: secondRecoveredOrder.status, paymentStatus: "pending", paymentReceiptRequired: true, updatedAt: secondRecoveredOrder.createdAt })
+  }));
+  await page.route("**/api/storefront/market-qa-one", route => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ store: marketplaceFixture.stores[0], products: marketplaceFixture.products.filter(product => product.store.id === "market-qa-001") })
   }));
   await openMarketplace(page);
   const recoveryForm = page.locator(".market-recovery-form");
@@ -626,13 +638,27 @@ test("Marketplace guest recovery requests and one-time links restore secure orde
   expect(recoveryRequest).toEqual({ email: "ada@example.com", phone: "+2348012345678" });
 
   await page.evaluate(token => { window.location.hash = "recover=" + token; }, recoveryToken);
-  await expect(page.getByText(/Recovered 1 guest order/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Recovered 2 guest orders/)).toBeVisible({ timeout: 15_000 });
   expect(claimRequest).toEqual({ token: recoveryToken });
   await expect.poll(() => page.evaluate(() => localStorage.getItem("qc_order_token:qa-recovered-market-order"))).toBe(confirmationToken);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("qc_guest_orders:market-qa-001") || "[]").map(order => order.id))).toContain("qa-recovered-market-order");
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("qc_guest_orders:market-qa-001") || "[]").map(order => order.id))).toContain("qa-recovered-market-order-two");
   await page.getByRole("button", { name: /My orders/ }).click();
   const orderMonitor = page.getByRole("dialog", { name: "My orders & tracking" });
-  await expect(orderMonitor.locator(".market-order-monitor-card").filter({ hasText: "Marketplace QA Seller One" })).toBeVisible();
+  await expect(orderMonitor.locator(".market-order-monitor-card")).toHaveCount(2);
+  await orderMonitor.getByRole("button", { name: "Close order monitoring" }).click();
+  let documentNavigations = 0;
+  page.on("request", request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documentNavigations++;
+  });
+  const navigationCountBefore = documentNavigations;
+  await page.locator(".market-recovery .market-checkout-results a[href$='qa-recovered-market-order']").click();
+  await expect(page).toHaveURL(/\/store\/market-qa-one\?trackingOrderId=qa-recovered-market-order$/);
+  expect(documentNavigations).toBe(navigationCountBefore);
+  const selectedOrderDialog = page.getByRole("dialog", { name: "My orders & updates" });
+  await expect(selectedOrderDialog.locator(".customer-order-status-card")).toHaveCount(1);
+  await expect(selectedOrderDialog.locator(".customer-order-status-card")).toContainText("Marketplace QA Item 1");
+  await expect(selectedOrderDialog.getByText("Second recovered item")).toHaveCount(0);
 });
 
 test("Marketplace demo keeps checkout local and explains preview-only actions", async ({ page }) => {
