@@ -46,19 +46,6 @@ const BUYER_SCOPE_OPTIONS=[
  ["quickcart:buyer:checkout:prepare","Prepare checkout","Create a read-only quote; you still place the order yourself."]
 ];
 
-const capabilityText=buyer?[
- "Read your buyer profile and order history; private delivery and contact details stay excluded.",
- "Update your display name, phone number and saved delivery addresses.",
- "Cancel your own new or confirmed unpaid orders; no refund is initiated.",
- "Search active marketplace products and prepare a read-only checkout quote."
-]:[
- "Read store profile, product catalogue, order summaries and sales.",
- "Create, update and delete products; adjust inventory and manage discounts.",
- "Review order details and update allowed fulfilment statuses.",
- "Manage invoices, expenses, suppliers, purchase orders and deliveries.",
- "Review customers, referrals, abandoned checkouts and business recommendations."
-];
-
 function capabilityDisclaimer(buyer){
  return buyer
   ?"Buyer permissions are selected per connection. Write tools require confirm=true. Order cancellation is limited to your own new or confirmed unpaid orders and does not initiate refunds. Checkout preparation is quote-only: it cannot place orders, reserve stock, send messages or initiate or approve payments."
@@ -67,6 +54,18 @@ function capabilityDisclaimer(buyer){
 
 export default function QuickCartConnect({audience="seller",store,customer}){
  const buyer=audience==="buyer";
+ const capabilityText=buyer?[
+  "Read your buyer profile and order history; private delivery and contact details stay excluded.",
+  "Update your display name, phone number and saved delivery addresses.",
+  "Cancel your own new or confirmed unpaid orders; no refund is initiated.",
+  "Search active marketplace products and prepare a read-only checkout quote."
+ ]:[
+  "Read store profile, product catalogue, order summaries and sales.",
+  "Create, update and delete products; adjust inventory and manage discounts.",
+  "Review order details and update allowed fulfilment statuses.",
+  "Manage invoices, expenses, suppliers, purchase orders and deliveries.",
+  "Review customers, referrals, abandoned checkouts and business recommendations."
+ ];
  const [open,setOpen]=useState(!buyer);
  const [tokens,setTokens]=useState([]);
  const [loading,setLoading]=useState(false);

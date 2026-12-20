@@ -54,7 +54,7 @@ test("guest buyers can find language and appearance controls in the Marketplace 
   await language.selectOption("fr");
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
   await expect(page.getByRole("heading", { name: "Trouvez votre prochain coup de cœur." })).toBeVisible();
-  await expect(page.locator(".market-appearance-button")).toHaveAttribute("aria-label", "Modifier l’apparence de la marketplace");
+  await expect(page.locator(".market-appearance-button")).toHaveAttribute("aria-label", "Modifier l'apparence de la marketplace");
 });
 
 test("seller workspace exposes language controls and keeps its store theme picker", async ({ page }) => {

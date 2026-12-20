@@ -195,5 +195,5 @@ html[data-theme="contrast"] .marketplace-page :is(.market-add-button,.market-che
   .marketplace-page .market-signin{width:34px;height:38px;padding:7px;gap:0;font-size:0;justify-content:center}
   .marketplace-page .market-signin svg{flex:0 0 16px}
 }
-@media(max-width:380px){.marketplace-page .market-brand>span{display:none}}
+@media(max-width:380px){.marketplace-page .market-brand>span:not(.qc-logo){display:none}}
 @media(max-width:350px){.marketplace-page .market-nav-actions>.qc-language-inline select{max-width:44px}}

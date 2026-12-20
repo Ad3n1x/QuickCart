@@ -11,10 +11,14 @@ const sellerStore = {
 
 async function seedSellerSession(page) {
   await page.addInitScript(() => {
+    // addInitScript also runs on reload; seed only the first document so reload tests
+    // exercise the credentials left by the app rather than silently restoring them.
+    if (sessionStorage.getItem("qc_e2e_signout_seller_seeded") === "1") return;
     localStorage.setItem("quickcart_token", "seller-session-token");
     localStorage.setItem("quickcart_store_id", "signout-seller-store");
     localStorage.setItem("quickcart_login_at", String(Date.now()));
     sessionStorage.setItem("qc_landing_y", "920");
+    sessionStorage.setItem("qc_e2e_signout_seller_seeded", "1");
   });
   await page.route("**/api/me", route => route.fulfill({
     status: 200,

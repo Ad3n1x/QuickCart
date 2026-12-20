@@ -99,7 +99,7 @@ test("category navigation stays below the responsive sticky storefront header", 
     const categories = document.querySelector(".public-category-nav");
     const stickyTop = Number.parseFloat(getComputedStyle(categories).top);
     const target = window.scrollY + categories.getBoundingClientRect().top - stickyTop + 8;
-    window.scrollTo(0, target);
+    window.scrollTo({ top: target, behavior: "instant" });
   });
   await expect.poll(() => page.evaluate(() => {
     const categories = document.querySelector(".public-category-nav");
@@ -269,7 +269,7 @@ test("Marketplace buyer confirms cancellation from the expanded tracking panel",
   expect(cancellationRequests[0]).toMatchObject({ confirmationToken, action: "cancel" });
   expect(cancellationRequests[0].changeId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   await expect(details.locator(".market-order-tracking-current strong")).toHaveText("Cancelled");
-  await expect(details.getByText("Order cancelled. The seller’s stock has been restored.", { exact: true })).toBeVisible();
+  await expect(details.getByText("Order cancelled. The seller's stock has been restored.", { exact: true })).toBeVisible();
   await expect(details.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
   await expect.poll(() => page.evaluate(({ storeId, id }) => {
     const orders = JSON.parse(localStorage.getItem("qc_guest_orders:" + storeId) || "[]");
