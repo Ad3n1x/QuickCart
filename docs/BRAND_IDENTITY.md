@@ -6,7 +6,7 @@
 - Full attribution form: **QuickCart by AD3N1X**
 - Creator: **Adeniran Victor Adebowale**
 - Creator's publishing identity: **AD3N1X**
-- Official product website and live application: https://quick-cart-three-chi.vercel.app/
+- Official product website and live application: https://quick-cart-ad3n1x.vercel.app/
 - Source repository: https://github.com/Ad3n1x/QuickCart
 - Audience: shoppers, independent sellers and businesses of every size worldwide; small businesses remain an important audience
 
@@ -60,11 +60,11 @@ Creator attribution:
 
 ## Canonical public references
 
-- Product homepage and live application: https://quick-cart-three-chi.vercel.app/
-- About page: https://quick-cart-three-chi.vercel.app/about.html
-- FAQ: https://quick-cart-three-chi.vercel.app/faq.html
-- AI-readable reference: https://quick-cart-three-chi.vercel.app/llms.txt
-- Sitemap: https://quick-cart-three-chi.vercel.app/sitemap.xml
+- Product homepage and live application: https://quick-cart-ad3n1x.vercel.app/
+- About page: https://quick-cart-ad3n1x.vercel.app/about.html
+- FAQ: https://quick-cart-ad3n1x.vercel.app/faq.html
+- AI-readable reference: https://quick-cart-ad3n1x.vercel.app/llms.txt
+- Sitemap: https://quick-cart-ad3n1x.vercel.app/sitemap.xml
 - Source repository: https://github.com/Ad3n1x/QuickCart
 - Creator portfolio: https://ad3n1x.github.io/Portfolio/
 
