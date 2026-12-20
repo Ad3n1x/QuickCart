@@ -65,6 +65,11 @@ test("storefront renders products and makes sold-out inventory clear", async ({ 
   await expect(page.getByText("Sold out").first()).toBeVisible();
 });
 
+test("guest storefront does not show a duplicate floating homepage shortcut", async ({ page }) => {
+  await openStore(page);
+  await expect(page.getByRole("button", { name: "Back to QuickCart homepage" })).toHaveCount(0);
+});
+
 test("public storefront applies the seller's saved accent color", async ({ page }) => {
   await openStore(page);
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim())).toBe("#b44526");

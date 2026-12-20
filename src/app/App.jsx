@@ -83,7 +83,6 @@ function readStoredSignOutNotice(){
 }
 function getRoute(){const path=cleanPath();if(/^\/app(?:\/|$)/.test(path)&&hasCustomerCredentials()){const home=(BASE||"")+"/";if(window.location.pathname!==home)history.replaceState({}, "", home);return{type:"landing"}}for(const route of routeMatchers){const match=path.match(route.pattern);if(match){const resolved=route.resolve(match);if(resolved.type==="store")return{...resolved,trackingOrderId:new URLSearchParams(window.location.search).get("trackingOrderId")||""};return resolved}}return{type:"landing"}}
 function useRoute(){const[r,setR]=useState(getRoute());useEffect(()=>{const f=()=>setR(getRoute());window.addEventListener("popstate",f);return()=>window.removeEventListener("popstate",f)},[]);return r}
-function UnsignedHomeLink({onClick}){return <button type="button" onClick={onClick} aria-label="Back to QuickCart homepage" style={{position:"fixed",top:"16px",left:"16px",zIndex:1000,display:"inline-flex",alignItems:"center",gap:"8px",padding:"10px 14px",border:"1px solid rgba(20,35,28,.14)",borderRadius:"999px",background:"rgba(255,255,255,.94)",color:"#17382c",fontSize:"13px",fontWeight:600,boxShadow:"0 4px 18px rgba(0,0,0,.08)",cursor:"pointer",backdropFilter:"blur(8px)"}}>← Homepage</button>}
 
 function AppContent(){
  const {locale,t}=useI18n();
@@ -273,24 +272,24 @@ function AppContent(){
  if(boot)return <Loading/>;
   // Public/unknown routes always stay on the landing page, even if a seller token exists.
   // This also prevents browser Back from exposing the seller dashboard to a customer session.
-  if(route.type==="admin-login")return <><UnsignedHomeLink onClick={goHome}/><AdminAuth/><Notice value={notice} onClose={clearNotice}/></>;
-  if(route.type==="admin-forgot-password")return <><UnsignedHomeLink onClick={goHome}/><AdminPasswordRecovery mode="forgot"/></>;
-  if(route.type==="admin-reset-password")return <><UnsignedHomeLink onClick={goHome}/><AdminPasswordRecovery mode="reset"/></>;
-  if(route.type==="admin-accept-invitation")return <><UnsignedHomeLink onClick={goHome}/><AdminAcceptInvitation/></>;
-  if(route.type==="admin-passkey-setup")return <><UnsignedHomeLink onClick={goHome}/><AdminPasskeySetup/></>;
+  if(route.type==="admin-login")return <><AdminAuth/><Notice value={notice} onClose={clearNotice}/></>;
+  if(route.type==="admin-forgot-password")return <AdminPasswordRecovery mode="forgot"/>;
+  if(route.type==="admin-reset-password")return <AdminPasswordRecovery mode="reset"/>;
+  if(route.type==="admin-accept-invitation")return <AdminAcceptInvitation/>;
+  if(route.type==="admin-passkey-setup")return <AdminPasskeySetup/>;
   if(route.type==="admin")return <AdminDashboard onSignOut={signoutAdmin}/>;
    if(route.type==="account-recovery")return <PasswordRecovery accountType={route.accountType} mode={route.mode} onBack={()=>go(route.accountType==="buyer"?"/marketplace/auth/login":"/auth/login")} onHome={goHome}/>;
-  if(route.type==="demo-hub")return <><UnsignedHomeLink onClick={goHome}/><DemoHub/></>;
+  if(route.type==="demo-hub")return <DemoHub/>;
   if(route.type==="story-feature")return <StoryFeaturePage slug={route.slug}/>;
    if(route.type==="story-demo")return <StoryExperience/>;
-  if(route.type==="seller-demo")return <><UnsignedHomeLink onClick={goHome}/><SellerDemo/></>;
+  if(route.type==="seller-demo")return <SellerDemo/>;
   if(route.type==="landing")return <><Landing onAuth={m=>go("/auth/"+m)} onMarketplace={()=>go("/marketplace")} canInstall={Boolean(install)} onInstall={async()=>{try{await install?.prompt();await install?.userChoice}catch{}setInstall(null)}}/><Notice value={notice} onClose={clearNotice}/></>;
   // Customer credentials must never render seller workspace routes, even for one render before effects run.
   if(route.type==="app"&&(customerSession||localStorage.getItem("quickcart_customer_token")))return <Landing onAuth={m=>go("/auth/"+m)} onMarketplace={()=>go("/marketplace")} canInstall={Boolean(install)} onInstall={async()=>{try{await install?.prompt();await install?.userChoice}catch{}setInstall(null)}}/>;
  if(route.type==="marketplace-auth")return <CustomerAuth mode={route.mode} slug="" onHome={goHome} onMode={m=>go("/marketplace/auth/"+m)} onForgotPassword={()=>go("/marketplace/auth/forgot-password")} onSellerAuth={m=>go("/auth/"+m)} onSuccess={c=>{setCustomerSession(c);go("/marketplace",true)}}/>;
  if(route.type==="marketplace"||route.type==="marketplace-demo")return <><Marketplace customer={route.type==="marketplace-demo"?null:customerSession} demoMode={route.type==="marketplace-demo"} onLogin={m=>go("/marketplace/auth/"+m)} onSignOut={signoutCustomer}/><Notice value={notice} onClose={clearNotice}/></>;
  if(route.type==="store-auth")return <CustomerAuth mode={route.mode} slug={route.slug} onHome={goHome} onMode={m=>go("/store/"+encodeURIComponent(route.slug)+"/auth/"+m)} onForgotPassword={()=>go("/marketplace/auth/forgot-password")} onSellerAuth={m=>go("/auth/"+m)} onSuccess={c=>{setCustomerSession(c);go("/store/"+encodeURIComponent(route.slug),true)}}/>;
- if(route.type==="store")return <>{!customerSession&&<UnsignedHomeLink onClick={goHome}/>} {publicError?<main className="public-store-page"><div className="public-store-error"><Logo size={48}/><h1>Storefront unavailable</h1><p>{publicError}</p><button className="primary-button" onClick={()=>window.location.reload()}>Try again</button></div></main>:<><PublicStore data={publicData} customer={customerSession} storeSlug={route.slug} trackingOrderId={route.trackingOrderId} onStoreRefresh={setPublicData} onLogin={m=>go("/store/"+encodeURIComponent(route.slug)+"/auth/"+m)} onSignOut={signoutCustomer}/><Notice value={notice} onClose={clearNotice}/></>}</>;
+ if(route.type==="store")return <>{publicError?<main className="public-store-page"><div className="public-store-error"><Logo size={48}/><h1>Storefront unavailable</h1><p>{publicError}</p><button className="primary-button" onClick={()=>window.location.reload()}>Try again</button></div></main>:<><PublicStore data={publicData} customer={customerSession} storeSlug={route.slug} trackingOrderId={route.trackingOrderId} onStoreRefresh={setPublicData} onLogin={m=>go("/store/"+encodeURIComponent(route.slug)+"/auth/"+m)} onSignOut={signoutCustomer}/><Notice value={notice} onClose={clearNotice}/></>}</>;
  if(route.type==="auth")return <><Auth mode={authMode} onHome={goHome} onMode={m=>{setAuthError("");go("/auth/"+m)}} onForgotPassword={()=>go("/auth/forgot-password")} onBuyerAuth={m=>go("/marketplace/auth/"+m)} onSubmit={submit} form={auth} setForm={setAuth} error={authError} loading={authLoading}/>{otpOpen&&<Modal title="Verify your email" subtitle={"Enter the 6-digit code sent to "+emailOf(otpEmail)} onClose={()=>setOtpOpen(false)}><form className="stack" onSubmit={verify}><Field label="Verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,"").slice(0,6))}/>{otpMessage&&<div className="form-success">{otpMessage}</div>}{otpError&&<div className="form-error">{otpError}</div>}<button className="primary-button big" disabled={otpLoading||otp.length!==6}>{otpLoading?"Verifying…":"Verify email"} <Check size={16}/></button><button type="button" className="ghost-button" disabled={otpLoading||otpCooldown>0} onClick={resend}>{otpCooldown?"Resend in "+otpCooldown+"s":"Resend code"}</button></form></Modal>}{/* AUTH */}</>;
  if(!user)return <Landing onAuth={m=>go("/auth/"+m)} onMarketplace={()=>go("/marketplace")} canInstall={Boolean(install)} onInstall={async()=>{try{await install?.prompt();await install?.userChoice}catch{}setInstall(null)}}/>;
  if(!store)return <><div className="empty-app"><Logo size={50}/><h1>Create your first store.</h1><p>Set up your storefront before adding products and orders.</p><button className="primary-button big" onClick={()=>setSetup(true)}><Store size={17}/> Create store</button><button type="button" className="ghost-button" onClick={signout}><LogOut size={16}/> Sign out</button></div>{setup&&<StoreSetup loading={busy} onCreate={createStore} onClose={()=>setSetup(false)}/>}</>;

@@ -209,6 +209,7 @@ test("admin sign-out clears the private session and returns to admin sign-in", a
 
   await expect(page).toHaveURL(/\/admin\/login$/);
   await expect(page.getByRole("heading", { name: "Administrator sign in" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back to QuickCart homepage" })).toHaveCount(0);
   await expect(page.locator(".qc-notice")).toContainText("Signed out");
   await expect(page.locator(".qc-notice")).toContainText("Control Centre");
   await expect.poll(() => page.evaluate(() => ({
