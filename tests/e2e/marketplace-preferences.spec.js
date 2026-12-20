@@ -27,13 +27,14 @@ async function openMarketplace(page) {
   await page.goto("/marketplace");
 }
 
-test("guest buyers can find language and appearance controls in the Marketplace header", async ({ page }) => {
+test("guest buyers can change language without crowding Marketplace header actions", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openMarketplace(page);
 
-  const language = page.locator(".market-nav .qc-language-inline select");
-  await expect(language).toBeVisible();
-  await expect(page.locator(".qc-language-control--floating")).toBeHidden();
+  const languageTrigger = page.getByRole("button", { name: "Change language: English" });
+  await expect(languageTrigger).toBeVisible();
+  await expect(page.locator(".qc-language-control--floating")).toBeVisible();
+  await expect(page.locator(".market-nav .qc-language-inline")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Change marketplace appearance" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
@@ -51,7 +52,10 @@ test("guest buyers can find language and appearance controls in the Marketplace 
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
 
-  await language.selectOption("fr");
+  await languageTrigger.click();
+  const languageDialog = page.getByRole("dialog", { name: "Choose your language" });
+  await expect(languageDialog).toBeVisible();
+  await languageDialog.getByLabel("Language").selectOption("fr");
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
   await expect(page.getByRole("heading", { name: "Trouvez votre prochain coup de cœur." })).toBeVisible();
   await expect(page.locator(".market-appearance-button")).toHaveAttribute("aria-label", "Modifier l'apparence de la marketplace");

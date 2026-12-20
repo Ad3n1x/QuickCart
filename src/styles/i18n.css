@@ -85,9 +85,14 @@
 html[dir="rtl"] .qc-language-control{right:auto;left:max(14px,env(safe-area-inset-left))}
 html[dir="rtl"] .qc-language-popover{text-align:right}
 html:has(.app-shell) .qc-language-control--floating,
-html:has(.marketplace-page) .qc-language-control--floating,
 html:has(.public-store-page) .qc-language-control--floating,
 html:has(.admin-page) .qc-language-control--floating{display:none}
+html:has(.marketplace-page) .qc-language-control--floating{
+ display:flex;
+ left:max(14px,env(safe-area-inset-left));
+ right:auto;
+ align-items:flex-start;
+}
 .topbar-leading{grid-column:1;display:flex;align-items:center;gap:8px;min-width:0}
 .topbar-inner>.dashboard-brand{grid-column:2}
 .topbar-inner>.account-wrap{grid-column:3}
