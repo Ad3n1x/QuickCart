@@ -8,7 +8,7 @@ const storeFixture = {
     tagline: "A storefront used for automated quality checks.",
     deliveryEnabled: true,
     deliveryFee: 300,
-    primaryColor: "#12392d"
+    primaryColor: "#b44526"
   },
   products: [
     { id: "qa-shirt", name: "Classic Test Shirt", description: "A test catalogue item", price: 2500, stock: 5, active: true, emoji: "👕", category: "Clothing", imageUrl: "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" },
@@ -63,6 +63,11 @@ test("storefront renders products and makes sold-out inventory clear", async ({ 
   await expect(page.getByText("Classic Test Shirt")).toBeVisible();
   await expect(page.getByText("Canvas Test Bag")).toBeVisible();
   await expect(page.getByText("Sold out").first()).toBeVisible();
+});
+
+test("public storefront applies the seller's saved accent color", async ({ page }) => {
+  await openStore(page);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim())).toBe("#b44526");
 });
 
 test("category navigation stays below the responsive sticky storefront header", async ({ page }) => {

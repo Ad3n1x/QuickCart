@@ -1,11 +1,12 @@
 import React,{useCallback,useEffect,useMemo,useState} from "react";
 import { MessageCircle,RefreshCw,Send,Search,Clock3,ShieldCheck } from "lucide-react";
 import { api } from "../../lib/api.js";
+import {formatDateTime} from "../../lib/format.js";
 import "../../styles/whatsapp-inbox.css";
 
 function timeLabel(value){
   const date=new Date(value);
-  return Number.isFinite(date.getTime())?date.toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}):"";
+  return Number.isFinite(date.getTime())?formatDateTime(date,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}):"";
 }
 
 export default function WhatsAppInbox(){

@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from "react";
 import { Check,ChevronLeft,Download,Menu,Package,Settings,ShoppingBag,Store,Tag,TrendingUp,X } from "lucide-react";
 import { Logo } from "../../components/common/SharedUI.jsx";
 import { BASE } from "../../lib/navigation.js";
+import {fmt} from "../../lib/format.js";
 import "../../styles/landing-navigation.css";
 
 const LANDING_SCROLL_KEY="qc_landing_y";
@@ -139,8 +140,8 @@ function Landing({onAuth,onMarketplace,canInstall,onInstall}){
         <span className="eyebrow">ILLUSTRATIVE DASHBOARD PREVIEW</span>
         <h3>Good to see you.</h3>
         <p>Sample interface preview. Figures shown here are illustrative, not live customer or sales data.</p>
-        <div className="preview-stats"><div><small>Revenue</small><strong>₦128,500</strong></div><div><small>Orders</small><strong>42</strong></div><div><small>Products</small><strong>18</strong></div></div>
-        <div className="preview-order"><b>Recent orders</b><span>View all</span><div><strong>Amaka</strong><span>₦18,000</span></div><div><strong>David</strong><span>₦24,500</span></div></div>
+        <div className="preview-stats"><div><small>Revenue</small><strong>{fmt(128500)}</strong></div><div><small>Orders</small><strong>42</strong></div><div><small>Products</small><strong>18</strong></div></div>
+        <div className="preview-order"><b>Recent orders</b><span>View all</span><div><strong>Amaka</strong><span>{fmt(18000)}</span></div><div><strong>David</strong><span>{fmt(24500)}</span></div></div>
        </div>
       </div>
      </div>

@@ -148,3 +148,52 @@
   .marketplace-page .market-search,
   .marketplace-page .market-favorite-button { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* Buyer appearance controls and live accent-color coverage. */
+.marketplace-page .market-appearance-button{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  min-height:42px;
+  padding:9px 12px;
+  border:1px solid color-mix(in srgb,var(--accent) 24%,var(--border));
+  border-radius:12px;
+  background:color-mix(in srgb,var(--accent) 7%,var(--surface));
+  color:var(--accent);
+  font-size:12px;
+  font-weight:800;
+  white-space:nowrap;
+  transition:background .16s,border-color .16s,transform .16s;
+}
+.marketplace-page .market-appearance-button:hover{background:color-mix(in srgb,var(--accent) 13%,var(--surface));border-color:var(--accent);transform:translateY(-1px)}
+.marketplace-page :is(.market-kicker,.market-seller-name,.market-store-toggle,.market-search button,.market-footer a,.market-results article a){color:var(--accent)!important}
+.marketplace-page .market-art-one{background:var(--accent)!important}
+.marketplace-page :is(.market-cart-button b,.market-orders-button b){background:var(--accent)!important;color:var(--accent-contrast,#fff)!important}
+.marketplace-page :is(.market-add-button,.market-checkout-button,.market-checkout-all,.market-categories button.active){border-color:var(--accent)!important;background:var(--accent)!important;color:var(--accent-contrast,#fff)!important}
+.marketplace-page :is(.market-stock-toggle.active,.market-saved-toggle.active){border-color:color-mix(in srgb,var(--accent) 38%,var(--border))!important;background:color-mix(in srgb,var(--accent) 12%,var(--surface))!important;color:var(--accent)!important}
+.marketplace-page .market-message{border:1px solid color-mix(in srgb,var(--accent) 18%,var(--border));background:color-mix(in srgb,var(--accent) 8%,var(--surface));color:var(--accent)}
+.marketplace-page :is(button,a,input,select):focus-visible{outline-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+html[data-theme="dark"] .marketplace-page .market-appearance-button{border-color:var(--border);background:var(--surface-2);color:var(--accent)}
+html[data-theme="contrast"] .marketplace-page .market-appearance-button{border:2px solid #000;background:#fff;color:#000}
+html[data-theme="contrast"] .marketplace-page .market-hero{border-bottom:2px solid #000;background:#fff!important;color:#000}
+html[data-theme="contrast"] .marketplace-page :is(.market-hero h1,.market-section-head h2,.market-results h2,.market-product-info h3){color:#000}
+html[data-theme="contrast"] .marketplace-page :is(.market-add-button,.market-checkout-button,.market-checkout-all,.market-categories button.active,.market-art-one){border:2px solid #000!important;background:#000!important;color:#fff!important}
+@media(max-width:760px){.marketplace-page .market-appearance-button{min-height:40px;padding:8px 9px;font-size:11px}}
+@media(max-width:420px){
+  .marketplace-page .market-nav{gap:5px;padding-inline:8px}
+  .marketplace-page .market-brand{gap:5px;font-size:14px}
+  .marketplace-page .market-nav-actions{gap:2px}
+  .marketplace-page .market-nav-actions>.qc-language-inline{gap:3px;padding-inline:4px}
+  .marketplace-page .market-nav-actions>.qc-language-inline select{max-width:48px;padding-right:13px}
+  .marketplace-page .market-appearance-button{width:34px;min-width:34px;height:38px;min-height:38px;padding:6px}
+  .marketplace-page .market-appearance-button span,.marketplace-page .market-cart-button>span{display:none}
+  .marketplace-page .market-orders-button{gap:3px;padding:7px}
+  .marketplace-page .market-orders-button b{min-width:16px;padding:2px 3px}
+  .marketplace-page .market-cart-button{gap:3px;padding:6px}
+  .marketplace-page .market-cart-button b{padding:2px 4px}
+  .marketplace-page .market-signin{width:34px;height:38px;padding:7px;gap:0;font-size:0;justify-content:center}
+  .marketplace-page .market-signin svg{flex:0 0 16px}
+}
+@media(max-width:380px){.marketplace-page .market-brand>span{display:none}}
+@media(max-width:350px){.marketplace-page .market-nav-actions>.qc-language-inline select{max-width:44px}}

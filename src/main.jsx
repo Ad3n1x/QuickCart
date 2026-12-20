@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import "./index.css";
 import "./styles/ui-responsiveness.css";
+import "./styles/i18n.css";
 
 const root = document.getElementById("root");
 

@@ -5,6 +5,8 @@ import { body } from "../lib/json.js";
 import { emailOf } from "../lib/identity.js";
 import { BASE,go } from "../lib/navigation.js";
 import { validateRegistration } from "../lib/registration-validation.js";
+import { getOpenGraphLocale,LanguageProvider,useI18n } from "../lib/i18n.js";
+import LanguageSelector from "../components/common/LanguageSelector.jsx";
 import { Logo,Field,Password,Loading,Empty,Notice,Modal } from "../components/common/SharedUI.jsx";
 import {BarChart3,Check,ChevronDown,ChevronLeft,Copy,Crown,Download,Edit3,ExternalLink,Eye,EyeOff,FileText,LogIn,LogOut,Menu,MessageCircle,Package,Plus,Save,Search,Settings,Share2,ShoppingBag,Store,Tag,Trash2,TrendingUp,Truck,Upload,UserRound,Users,X,Image as ImageIcon} from "lucide-react";
 
@@ -84,7 +86,9 @@ function useRoute(){const[r,setR]=useState(getRoute());useEffect(()=>{const f=()
 function UnsignedHomeLink({onClick}){return <button type="button" onClick={onClick} aria-label="Back to QuickCart homepage" style={{position:"fixed",top:"16px",left:"16px",zIndex:1000,display:"inline-flex",alignItems:"center",gap:"8px",padding:"10px 14px",border:"1px solid rgba(20,35,28,.14)",borderRadius:"999px",background:"rgba(255,255,255,.94)",color:"#17382c",fontSize:"13px",fontWeight:600,boxShadow:"0 4px 18px rgba(0,0,0,.08)",cursor:"pointer",backdropFilter:"blur(8px)"}}>← Homepage</button>}
 
 function AppContent(){
+ const {locale,t}=useI18n();
  const route=useRoute();
+ useEffect(()=>{document.documentElement.dataset.language=locale},[locale]);
  const goHome=()=>{try{sessionStorage.removeItem("qc_landing_y")}catch{};go("/",true)};
  useEffect(()=>{try{localStorage.setItem("qc_order_reset_v1","done")}catch{}},[]);const[boot,setBoot]=useState(true),[user,setUser]=useState(null),[stores,setStores]=useState([]),[store,setStore]=useState(null),[products,setProducts]=useState([]),[orders,setOrders]=useState([]),[plan,setPlan]=useState({plan:"Free"}),[discounts,setDiscounts]=useState([]),[notice,setNotice]=useState(readStoredSignOutNotice),[busy,setBusy]=useState(false),[setup,setSetup]=useState(false),[productModal,setProductModal]=useState(null),[share,setShare]=useState(false),[otpOpen,setOtpOpen]=useState(false),[otp,setOtp]=useState(""),[otpEmail,setOtpEmail]=useState(""),[otpError,setOtpError]=useState(""),[otpMessage,setOtpMessage]=useState(""),[otpLoading,setOtpLoading]=useState(false),[otpCooldown,setOtpCooldown]=useState(0),[receiptOrder,setReceiptOrder]=useState(null),[auth,setAuth]=useState({name:"",email:"",phone:"",password:"",confirmPassword:""}),[authError,setAuthError]=useState(""),[authLoading,setAuthLoading]=useState(false),[payment,setPayment]=useState(null),[paymentError,setPaymentError]=useState(""),[paymentLoading,setPaymentLoading]=useState(false),[discountForm,setDiscountForm]=useState({code:"",type:"percent",value:10,expiresAt:""}),[install,setInstall]=useState(null),[customerSession,setCustomerSession]=useState(()=>{try{return JSON.parse(localStorage.getItem("quickcart_customer")||"null")}catch{return null}});
  const publicStore=route.type==="store"||route.type==="store-auth";const publicMarketplace=route.type==="marketplace"||route.type==="marketplace-auth"||route.type==="marketplace-demo";const shareUrl=store?"https://quick-cart-ad3n1x.vercel.app/store/"+encodeURIComponent(store.slug):"";
@@ -106,7 +110,7 @@ function AppContent(){
    const isPublic=isHome||isMarketplace||isStore;
    const storeData=publicData?.store||publicData?.storefront||{};
    const storeName=String(storeData.storeName||storeData.name||route.slug?.replace(/-/g," ")||"").trim();
-   const storeDescription=String(storeData.description||storeData.tagline||("Browse products and contact "+storeName+" through its QuickCart online storefront.")).trim().slice(0,160);
+   const storeDescription=String(storeData.description||storeData.tagline||t("Browse products and contact {storeName} through its QuickCart online storefront.",{storeName})).trim().slice(0,160);
    const sellerPageNames={dashboard:"Overview",products:"Products",orders:"Orders",customers:"Customers",business:"Business OS",whatsapp:"WhatsApp Inbox",analytics:"Analytics",discounts:"Discounts",receipts:"Receipt Scanner",settings:"Store Settings",premium:"Plans & Features"};
    const internalPage=route.type==="admin"?{title:"QC Admin | QuickCart by AD3N1X",description:"Private QuickCart administrator console for platform operations, account oversight, diagnostics and developer tools."}
      :route.type==="admin-login"?{title:"QC Admin Sign In | QuickCart by AD3N1X",description:"Sign in to the private QuickCart administrator console."}
@@ -123,8 +127,11 @@ function AppContent(){
      :route.type==="seller-demo"?{title:"QuickCart Seller Demo | QuickCart by AD3N1X",description:"Explore the QuickCart seller workspace demonstration."}
      :route.type==="marketplace-demo"?{title:"QuickCart Marketplace Demo | QuickCart by AD3N1X",description:"Explore a demonstration of the QuickCart marketplace."}
      :null;
-   const title=isHome?"QuickCart by AD3N1X — Global commerce platform":isMarketplace?"QuickCart Marketplace by AD3N1X — Independent stores and products":isStore?storeName+" — Online Store | QuickCart by AD3N1X":internalPage?.title||"QuickCart by AD3N1X";
-   const description=isHome?"QuickCart by AD3N1X is an independent global commerce platform created by AD3N1X for shoppers, independent sellers and businesses of every size. It is separate from the website quickcart.ng.":isMarketplace?"Discover products from participating independent sellers on QuickCart by AD3N1X. Browse storefronts, compare products, create orders and continue checkout with sellers on WhatsApp.":isStore?storeDescription:internalPage?.description||"QuickCart by AD3N1X.";
+   const brand="QuickCart by AD3N1X";
+   const localizeTitle=value=>{const divider=value.indexOf(" | ");return divider<0?t(value):t(value.slice(0,divider))+" | "+value.slice(divider+3)};
+   const title=isHome?brand+" — "+t("Global commerce platform"):isMarketplace?"QuickCart Marketplace by AD3N1X — "+t("Independent stores and products"):isStore?storeName+" — "+t("Online Store")+" | "+brand:localizeTitle(internalPage?.title||brand);
+   const rawDescription=isHome?"QuickCart by AD3N1X is an independent global commerce platform created by AD3N1X for shoppers, independent sellers and businesses of every size. It is separate from the website quickcart.ng.":isMarketplace?"Discover products from participating independent sellers on QuickCart by AD3N1X. Browse storefronts, compare products, create orders and continue checkout with sellers on WhatsApp.":isStore?storeDescription:internalPage?.description||"QuickCart account area.";
+   const description=isStore?rawDescription:t(rawDescription);
    // GitHub Pages is both the canonical website and the live application host.
    const canonical=isHome?origin+"/":isMarketplace?origin+"/marketplace/":isStore?origin+"/store/"+encodeURIComponent(route.slug)+"/":"";
    document.title=title;
@@ -140,8 +147,8 @@ function AppContent(){
    setMeta('meta[property="og:site_name"]',"content","QuickCart by AD3N1X");
    setMeta('meta[property="og:title"]',"content",title);
    setMeta('meta[property="og:description"]',"content",description||"QuickCart account area.");
-   setMeta('meta[property="og:locale"]',"content","en_US");
-   setMeta('meta[property="og:locale:alternate"]',"content","en_US");
+   setMeta('meta[property="og:locale"]',"content",getOpenGraphLocale(locale));
+   setMeta('meta[property="og:locale:alternate"]',"content","en_NG");
    setMeta('meta[property="og:image"]',"content",origin+"/quickcart-social.svg");
    setMeta('meta[property="og:image:secure_url"]',"content",origin+"/quickcart-social.svg");
    setMeta('meta[property="og:image:type"]',"content","image/svg+xml");
@@ -179,9 +186,9 @@ function AppContent(){
          ["Does QuickCart arrange delivery?","Delivery and pickup options are configured by each seller. Buyers should confirm delivery availability, fees and timing with the seller before completing an order."],
          ["Can I start using QuickCart for free?","QuickCart currently presents a free-to-start experience. Available features and any future plan terms should be checked in the product before making a purchasing decision."]
        ];
-       graph=[{"@type":"WebPage","@id":canonical+"#webpage","url":canonical,"name":title,"description":description,"inLanguage":"en","isPartOf":{"@id":origin+"/#website"}},{"@type":"FAQPage","@id":canonical+"#faq","url":canonical,"mainEntity":faqs.map(([q,a])=>({"@type":"Question","name":q,"acceptedAnswer":{"@type":"Answer","text":a}}))}];
+       graph=[{"@type":"WebPage","@id":canonical+"#webpage","url":canonical,"name":title,"description":description,"inLanguage":locale,"isPartOf":{"@id":origin+"/#website"}},{"@type":"FAQPage","@id":canonical+"#faq","url":canonical,"mainEntity":faqs.map(([q,a])=>({"@type":"Question","name":q,"acceptedAnswer":{"@type":"Answer","text":a}}))}];
      }else if(isMarketplace){
-       graph=[{"@type":"CollectionPage","@id":canonical+"#webpage","url":canonical,"name":title,"description":description,"inLanguage":"en","isPartOf":{"@id":origin+"/#website"},"about":{"@type":"Thing","name":"Online shopping from independent sellers"}},{"@type":"FAQPage","@id":canonical+"#faq","mainEntity":[["What is the QuickCart Marketplace?","It is a place to discover products from participating independent sellers. Each seller has a public storefront with its own product catalogue."],["Can I shop without creating an account?","Guest checkout is available. You can enter your name and WhatsApp phone number to create an order without signing in."],["How do payments work?","Payment is arranged directly with the seller. Check the seller’s payment instructions and confirm the amount before paying."],["What if my cart contains products from multiple sellers?","QuickCart creates a separate order for each seller, because each business manages its own products, payment arrangements and fulfilment."],["Who handles delivery?","Each seller controls whether pickup or delivery is available. Confirm delivery coverage, fees and estimated timing with the seller."]].map(([q,a])=>({"@type":"Question","name":q,"acceptedAnswer":{"@type":"Answer","text":a}}))}];
+       graph=[{"@type":"CollectionPage","@id":canonical+"#webpage","url":canonical,"name":title,"description":description,"inLanguage":locale,"isPartOf":{"@id":origin+"/#website"},"about":{"@type":"Thing","name":"Online shopping from independent sellers"}},{"@type":"FAQPage","@id":canonical+"#faq","mainEntity":[["What is the QuickCart Marketplace?","It is a place to discover products from participating independent sellers. Each seller has a public storefront with its own product catalogue."],["Can I shop without creating an account?","Guest checkout is available. You can enter your name and WhatsApp phone number to create an order without signing in."],["How do payments work?","Payment is arranged directly with the seller. Check the seller’s payment instructions and confirm the amount before paying."],["What if my cart contains products from multiple sellers?","QuickCart creates a separate order for each seller, because each business manages its own products, payment arrangements and fulfilment."],["Who handles delivery?","Each seller controls whether pickup or delivery is available. Confirm delivery coverage, fees and estimated timing with the seller."]].map(([q,a])=>({"@type":"Question","name":q,"acceptedAnswer":{"@type":"Answer","text":a}}))}];
      }else{
        const products=Array.isArray(publicData?.products)?publicData.products:[];
        const offers=products.filter(p=>p&&p.name).map(p=>{const item={"@type":"Product","name":String(p.name),"description":String(p.description||"").slice(0,500)};const price=Number(p.price);if(Number.isFinite(price)&&price>=0)item.offers={"@type":"Offer","priceCurrency":"NGN","price":price,"availability":Number(p.stock)>0?"https://schema.org/InStock":"https://schema.org/OutOfStock","url":canonical};return item;});
@@ -189,7 +196,7 @@ function AppContent(){
      }
      const script=document.createElement("script");script.id="quickcart-route-jsonld";script.type="application/ld+json";script.textContent=JSON.stringify({"@context":"https://schema.org","@graph":graph});document.head.appendChild(script);
    }
- },[route.type,route.slug,route.view,route.mode,publicData]);
+ },[route.type,route.slug,route.view,route.mode,publicData,locale]);
  useEffect(()=>{if(route.type==="app"&&!boot&&!user&&!customerSession)go("/auth/login",true);if(route.type==="auth"&&!boot&&!user){}else if(route.type==="auth"&&!boot&&user)go("/app/overview",true)},[route.type,boot,user,customerSession]);
  useEffect(()=>{if(route.type!=="app"||!(customerSession||localStorage.getItem("quickcart_customer_token")))return;localStorage.removeItem("quickcart_token");localStorage.removeItem("quickcart_store_id");localStorage.removeItem("quickcart_login_at");setUser(null);setStore(null);setStores([]);setProducts([]);setOrders([]);go("/",true)},[route.type,customerSession]);
  useEffect(()=>{if(!store)return;const apply=()=>{const c=localStorage.getItem("quickcart_ui_color:"+store.id)||store.primaryColor||"#12392d";document.documentElement.style.setProperty("--accent",c);document.documentElement.style.setProperty("--accent-2",c);document.documentElement.dataset.theme=localStorage.getItem("quickcart_theme_mode:"+store.id)||"light"};apply();addEventListener("qc-theme",apply);return()=>removeEventListener("qc-theme",apply)},[store?.id,store?.primaryColor]);
@@ -292,5 +299,5 @@ function AppContent(){
 }
 
 export default function App(){
- return <Suspense fallback={<Loading/>}><AppContent/></Suspense>;
+ return <LanguageProvider><><Suspense fallback={<Loading/>}><AppContent/></Suspense><LanguageSelector/></></LanguageProvider>;
 }
