@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { expectFloatingLanguageControl } from "./helpers/language-control.js";
 
 const sellerStore = {
   id: "signout-seller-store",
@@ -205,10 +206,13 @@ test("admin sign-out clears the private session and returns to admin sign-in", a
   await page.goto("/admin");
 
   await expect(page.getByRole("heading", { name: "Good to see you, QA Administrator." })).toBeVisible();
+  await expectFloatingLanguageControl(page);
+  await expect(page.locator(".admin-header-actions .qc-language-inline")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign out of admin" }).click();
 
   await expect(page).toHaveURL(/\/admin\/login$/);
   await expect(page.getByRole("heading", { name: "Administrator sign in" })).toBeVisible();
+  await expectFloatingLanguageControl(page);
   await expect(page.getByRole("button", { name: "Back to QuickCart homepage" })).toHaveCount(0);
   await expect(page.locator(".qc-notice")).toContainText("Signed out");
   await expect(page.locator(".qc-notice")).toContainText("Control Centre");
