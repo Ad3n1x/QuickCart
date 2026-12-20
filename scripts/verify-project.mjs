@@ -201,8 +201,8 @@ check("Marketplace My orders expands one tracking dropdown at a time without rou
 check("Every in-stock product card has accessible plus and minus quantity controls without remove-one wording",
   !app.includes("Remove one") &&
   app.includes("qc-shop-stepper") &&
-  app.includes('aria-label={"Decrease "+x.name+" quantity"}') &&
-  app.includes('aria-label={"Increase "+x.name+" quantity"}') &&
+  app.includes('aria-label={t("Decrease {productName} quantity",{productName:x.name})}') &&
+  app.includes('aria-label={t("Increase {productName} quantity",{productName:x.name})}') &&
   app.includes('disabled={qty<=0}') &&
   app.includes('disabled={qty>=stock}'));
 
@@ -314,7 +314,7 @@ check("Service worker refreshes cached shell and fetches JS/CSS assets network-f
 check("WhatsApp checkout uses the shared QuickCart number with an encoded order-routing reference",
   /const whatsappUrl="https:\/\/wa\.me\/"\+phoneDigits\+"\?text="\+encodeURIComponent\(text\)/.test(app) &&
   /const whatsappConfig=await api\("\/api\/whatsapp\/public-config"\)/.test(app) &&
-  /"Order ID: "\+order\.orderId/.test(app) &&
+  /t\("Order ID"\)\+": "\+order\.orderId/.test(app) &&
   /app\.get\('\/api\/whatsapp\/public-config'/.test(api) &&
   !app.includes("https://api.whatsapp.com/send?phone="));
 

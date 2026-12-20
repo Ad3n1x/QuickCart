@@ -8,7 +8,7 @@ const storeFixture = {
     tagline: "A storefront used for automated quality checks.",
     deliveryEnabled: true,
     deliveryFee: 300,
-    primaryColor: "#12392d"
+    primaryColor: "#b44526"
   },
   products: [
     { id: "qa-shirt", name: "Classic Test Shirt", description: "A test catalogue item", price: 2500, stock: 5, active: true, emoji: "👕", category: "Clothing", imageUrl: "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" },
@@ -65,6 +65,16 @@ test("storefront renders products and makes sold-out inventory clear", async ({ 
   await expect(page.getByText("Sold out").first()).toBeVisible();
 });
 
+test("guest storefront does not show a duplicate floating homepage shortcut", async ({ page }) => {
+  await openStore(page);
+  await expect(page.getByRole("button", { name: "Back to QuickCart homepage" })).toHaveCount(0);
+});
+
+test("public storefront applies the seller's saved accent color", async ({ page }) => {
+  await openStore(page);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim())).toBe("#b44526");
+});
+
 test("category navigation stays below the responsive sticky storefront header", async ({ page }) => {
   const viewportWidth = await page.evaluate(() => window.innerWidth);
   await page.setViewportSize({ width: viewportWidth, height: 480 });
@@ -94,7 +104,7 @@ test("category navigation stays below the responsive sticky storefront header", 
     const categories = document.querySelector(".public-category-nav");
     const stickyTop = Number.parseFloat(getComputedStyle(categories).top);
     const target = window.scrollY + categories.getBoundingClientRect().top - stickyTop + 8;
-    window.scrollTo(0, target);
+    window.scrollTo({ top: target, behavior: "instant" });
   });
   await expect.poll(() => page.evaluate(() => {
     const categories = document.querySelector(".public-category-nav");
@@ -264,7 +274,7 @@ test("Marketplace buyer confirms cancellation from the expanded tracking panel",
   expect(cancellationRequests[0]).toMatchObject({ confirmationToken, action: "cancel" });
   expect(cancellationRequests[0].changeId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   await expect(details.locator(".market-order-tracking-current strong")).toHaveText("Cancelled");
-  await expect(details.getByText("Order cancelled. The seller’s stock has been restored.", { exact: true })).toBeVisible();
+  await expect(details.getByText("Order cancelled. The seller's stock has been restored.", { exact: true })).toBeVisible();
   await expect(details.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
   await expect.poll(() => page.evaluate(({ storeId, id }) => {
     const orders = JSON.parse(localStorage.getItem("qc_guest_orders:" + storeId) || "[]");
