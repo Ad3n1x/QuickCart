@@ -184,8 +184,6 @@ html[data-theme="contrast"] .marketplace-page :is(.market-add-button,.market-che
   .marketplace-page .market-nav{gap:5px;padding-inline:8px}
   .marketplace-page .market-brand{gap:5px;font-size:14px}
   .marketplace-page .market-nav-actions{gap:2px}
-  .marketplace-page .market-nav-actions>.qc-language-inline{gap:3px;padding-inline:4px}
-  .marketplace-page .market-nav-actions>.qc-language-inline select{max-width:48px;padding-right:13px}
   .marketplace-page .market-appearance-button{width:34px;min-width:34px;height:38px;min-height:38px;padding:6px}
   .marketplace-page .market-appearance-button span,.marketplace-page .market-cart-button>span{display:none}
   .marketplace-page .market-orders-button{gap:3px;padding:7px}
@@ -196,4 +194,3 @@ html[data-theme="contrast"] .marketplace-page :is(.market-add-button,.market-che
   .marketplace-page .market-signin svg{flex:0 0 16px}
 }
 @media(max-width:380px){.marketplace-page .market-brand>span:not(.qc-logo){display:none}}
-@media(max-width:350px){.marketplace-page .market-nav-actions>.qc-language-inline select{max-width:44px}}

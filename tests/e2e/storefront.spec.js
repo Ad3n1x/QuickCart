@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { expectFloatingLanguageControl } from "./helpers/language-control.js";
 
 const storeFixture = {
   store: {
@@ -57,12 +58,28 @@ async function stubPaymentReceiptOcr(page, result) {
   }));
 }
 
-test("storefront renders products and makes sold-out inventory clear", async ({ page }) => {
+test("storefront renders products and keeps language selection out of its header", async ({ page }) => {
   await openStore(page);
   await expect(page.getByRole("heading", { name: /find something/i })).toBeVisible();
   await expect(page.getByText("Classic Test Shirt")).toBeVisible();
   await expect(page.getByText("Canvas Test Bag")).toBeVisible();
   await expect(page.getByText("Sold out").first()).toBeVisible();
+  await expectFloatingLanguageControl(page);
+  await expect(page.locator(".public-nav-actions .qc-language-inline")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change language: English" })).toBeVisible();
+});
+
+test("language selection remains available when a public storefront fails to load", async ({ page }) => {
+  await page.route("**/api/storefront/unavailable-language-store", route => route.fulfill({
+    status: 404,
+    contentType: "application/json",
+    body: JSON.stringify({ error: "Storefront not found." })
+  }));
+  await page.goto("/store/unavailable-language-store");
+
+  await expect(page.getByRole("heading", { name: "Storefront unavailable" })).toBeVisible();
+  await expectFloatingLanguageControl(page);
+  await expect(page.getByRole("button", { name: "Change language: English" })).toBeVisible();
 });
 
 test("guest storefront does not show a duplicate floating homepage shortcut", async ({ page }) => {

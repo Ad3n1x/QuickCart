@@ -2,7 +2,7 @@
  position:fixed;
  right:max(14px,env(safe-area-inset-right));
  bottom:max(14px,env(safe-area-inset-bottom));
- z-index:4500;
+ z-index:90;
  display:flex;
  flex-direction:column;
  align-items:flex-end;
@@ -28,7 +28,7 @@
 }
 .qc-language-trigger:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(16,43,33,.2)}
 .qc-language-trigger b{display:grid;place-items:center;min-width:25px;height:25px;padding:0 5px;border-radius:8px;background:var(--accent-soft,#e8f2ed);color:var(--accent,#12392d);font-size:10px}
-.qc-language-trigger:focus-visible,.qc-language-close:focus-visible,.qc-language-popover select:focus-visible,.qc-language-inline:focus-within{outline:3px solid color-mix(in srgb,var(--accent,#12392d) 35%,transparent);outline-offset:2px}
+.qc-language-trigger:focus-visible,.qc-language-close:focus-visible,.qc-language-popover select:focus-visible{outline:3px solid color-mix(in srgb,var(--accent,#12392d) 35%,transparent);outline-offset:2px}
 .qc-language-popover{
  width:min(310px,calc(100vw - 28px));
  padding:17px;
@@ -47,52 +47,8 @@
 .qc-language-popover label{display:block;margin-bottom:6px;font-size:12px;font-weight:750}
 .qc-language-popover select{min-height:45px;margin-bottom:7px}
 .qc-language-current{display:block}
-.qc-language-inline{
- display:inline-flex;
- align-items:center;
- justify-content:center;
- gap:7px;
- flex:0 0 auto;
- width:auto;
- min-width:0;
- min-height:40px;
- padding:4px 9px;
- border:1px solid var(--line,#dce6e0);
- border-radius:11px;
- background:var(--surface,#fff);
- color:var(--ink,#102b21);
- box-shadow:0 3px 10px rgba(16,43,33,.06);
- white-space:nowrap;
-}
-.qc-language-inline>svg{flex:0 0 auto;color:var(--accent,#12392d)}
-.qc-language-inline-caption{font-size:11px;font-weight:750}
-.qc-language-inline select{
- width:auto;
- min-width:0;
- max-width:150px;
- min-height:30px;
- margin:0;
- padding:3px 20px 3px 4px;
- border:0;
- border-radius:7px;
- background:transparent;
- color:inherit;
- box-shadow:none;
- font-size:11px;
- font-weight:800;
-}
-.qc-language-inline select:focus{border:0;box-shadow:none;outline:0}
-html[dir="rtl"] .qc-language-control{right:auto;left:max(14px,env(safe-area-inset-left))}
+html[dir="rtl"] .qc-language-control{right:auto;left:max(14px,env(safe-area-inset-left));align-items:flex-start}
 html[dir="rtl"] .qc-language-popover{text-align:right}
-html:has(.app-shell) .qc-language-control--floating,
-html:has(.public-store-page) .qc-language-control--floating,
-html:has(.admin-page) .qc-language-control--floating{display:none}
-html:has(.marketplace-page) .qc-language-control--floating{
- display:flex;
- left:max(14px,env(safe-area-inset-left));
- right:auto;
- align-items:flex-start;
-}
 .topbar-leading{grid-column:1;display:flex;align-items:center;gap:8px;min-width:0}
 .topbar-inner>.dashboard-brand{grid-column:2}
 .topbar-inner>.account-wrap{grid-column:3}
@@ -101,21 +57,13 @@ html:has(.marketplace-page) .qc-language-control--floating{
 @media(max-width:640px){
  .qc-language-control{right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom))}
  .qc-language-trigger{min-height:44px;padding:0 11px;font-size:11px}
- .qc-language-inline{gap:5px;padding:3px 6px;min-height:38px}
- .qc-language-inline select{max-width:92px;font-size:10px}
  .topbar-inner{grid-template-columns:minmax(0,1fr) auto auto!important;gap:7px}
  .topbar-leading{gap:5px}
- .topbar-leading .qc-language-inline-caption{display:none}
- .topbar-leading .qc-language-inline>svg{width:14px;height:14px}
  .topbar-inner>.dashboard-brand{grid-column:2;justify-self:center}
  .topbar-inner>.account-wrap{grid-column:3}
- .marketplace-page .qc-language-inline-caption,.public-store-page .qc-language-inline-caption{display:none}
 }
 @media(max-width:360px){
  .topbar-leading{gap:4px}
  .topbar-leading .menu-button{width:36px;height:36px}
- .topbar-leading .qc-language-inline{padding-inline:4px}
- .topbar-leading .qc-language-inline select{max-width:72px;padding-right:15px}
- .marketplace-page .qc-language-inline select,.public-store-page .qc-language-inline select{max-width:78px}
 }
 @media(prefers-reduced-motion:reduce){.qc-language-trigger,.qc-language-popover{animation:none;transition:none}}

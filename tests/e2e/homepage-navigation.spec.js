@@ -1,9 +1,11 @@
 import { test, expect } from "@playwright/test";
+import { expectFloatingLanguageControl } from "./helpers/language-control.js";
 
 test.describe("homepage navigation", () => {
   test("desktop navigation exposes direct destinations and in-page section links", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/");
+    await expectFloatingLanguageControl(page);
 
     const navigation = page.getByRole("navigation", { name: "Primary navigation" });
     await expect(navigation).toBeVisible();
@@ -27,6 +29,7 @@ test.describe("homepage navigation", () => {
   test("mobile navigation stays compact and its disclosure is keyboard accessible", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
     await page.goto("/");
+    await expectFloatingLanguageControl(page);
 
     const navigation = page.getByRole("navigation", { name: "Primary navigation" });
     const menuToggle = navigation.getByRole("button", { name: /navigation menu/ });
@@ -68,6 +71,7 @@ test.describe("homepage navigation", () => {
 
     await navigation.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/auth\/login$/);
+    await expectFloatingLanguageControl(page);
 
     await page.goto("/");
     await navigation.getByRole("button", { name: "Get started" }).click();

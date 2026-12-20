@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { expectFloatingLanguageControl } from "./helpers/language-control.js";
 
 const marketplace = {
   stores: [{ id: "appearance-store", storeName: "Appearance QA Store", slug: "appearance-qa", tagline: "A theme test store", deliveryEnabled: true, productCount: 1 }],
@@ -32,9 +33,9 @@ test("guest buyers can change language without crowding Marketplace header actio
   await openMarketplace(page);
 
   const languageTrigger = page.getByRole("button", { name: "Change language: English" });
+  await expectFloatingLanguageControl(page);
   await expect(languageTrigger).toBeVisible();
-  await expect(page.locator(".qc-language-control--floating")).toBeVisible();
-  await expect(page.locator(".market-nav .qc-language-inline")).toHaveCount(0);
+  await expect(page.locator(".market-nav-actions .qc-language-inline")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Change marketplace appearance" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
@@ -59,6 +60,11 @@ test("guest buyers can change language without crowding Marketplace header actio
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
   await expect(page.getByRole("heading", { name: "Trouvez votre prochain coup de cœur." })).toBeVisible();
   await expect(page.locator(".market-appearance-button")).toHaveAttribute("aria-label", "Modifier l'apparence de la marketplace");
+
+  await page.locator(".qc-language-trigger").click();
+  await page.locator(".qc-language-popover select").selectOption("ar");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expectFloatingLanguageControl(page);
 });
 
 test("seller workspace exposes language controls and keeps its store theme picker", async ({ page }) => {
@@ -95,13 +101,16 @@ test("seller workspace exposes language controls and keeps its store theme picke
   await page.route("**/api/discounts", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ discounts: [] }) }));
 
   await page.goto("/app/overview");
-  const language = page.locator(".topbar-leading .qc-language-inline select");
-  await expect(language).toBeVisible();
-  await expect(page.locator(".qc-language-control--floating")).toBeHidden();
-  await language.selectOption("es");
+  await expectFloatingLanguageControl(page);
+  await expect(page.locator(".topbar-leading .qc-language-inline")).toHaveCount(0);
+  const languageTrigger = page.locator(".qc-language-trigger");
+  await languageTrigger.click();
+  await page.locator(".qc-language-popover select").selectOption("es");
   await expect(page.locator("html")).toHaveAttribute("lang", "es");
-  await language.selectOption("en-NG");
+  await languageTrigger.click();
+  await page.locator(".qc-language-popover select").selectOption("en-NG");
   await page.goto("/app/settings");
+  await expectFloatingLanguageControl(page);
 
   const picker = page.locator(".interface-theme-picker");
   await expect(picker).toBeVisible();

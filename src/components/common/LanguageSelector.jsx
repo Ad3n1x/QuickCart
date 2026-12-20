@@ -2,7 +2,7 @@ import React,{useEffect,useId,useRef,useState} from "react";
 import {Languages,X} from "lucide-react";
 import {useI18n} from "../../lib/i18n.js";
 
-export default function LanguageSelector({variant="floating"}){
+export default function LanguageSelector(){
  const {locale,setLocale,languages,t}=useI18n();
  const [open,setOpen]=useState(false),container=useRef(null),selectId=useId();
  useEffect(()=>{
@@ -15,14 +15,6 @@ export default function LanguageSelector({variant="floating"}){
  },[open]);
  const selected=languages.find(language=>language.code===locale)||languages[0];
  const selectLanguage=event=>setLocale(event.target.value);
-
- if(variant==="inline")return <label className="qc-language-inline" title={t("Choose your language")}>
-  <Languages size={16} aria-hidden="true"/>
-  <span className="qc-language-inline-caption">{t("Language")}</span>
-  <select id={selectId} aria-label={t("Language")+": "+selected.nativeName} value={locale} onChange={selectLanguage}>
-   {languages.map(language=><option key={language.code} value={language.code}>{language.nativeName}</option>)}
-  </select>
- </label>;
 
  return <div className="qc-language-control qc-language-control--floating" ref={container}>
   {open&&<section className="qc-language-popover" role="dialog" aria-label={t("Choose your language")}>

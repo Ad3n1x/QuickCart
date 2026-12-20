@@ -4,7 +4,6 @@ import { Logo,Loading } from "../../components/common/SharedUI.jsx";
 import { go } from "../../lib/navigation.js";
 import { fmt,formatDate,formatDateTime,formatNumber } from "../../lib/format.js";
 import { useI18n } from "../../lib/i18n.js";
-import LanguageSelector from "../../components/common/LanguageSelector.jsx";
 import { Users,Store,Package,ShoppingBag,RefreshCw,LogOut,ShieldCheck,ArrowUpRight,KeyRound,Copy,Activity,Play,RotateCw,LifeBuoy,Send } from "lucide-react";
 import "../../styles/admin.css";
 
@@ -63,7 +62,7 @@ export default function AdminDashboard({onSignOut}) {
  const identity=admin||data?.admin||{};
  const cards=data?[["Buyers",data.metrics.buyers,Users],["Sellers",data.metrics.sellers,Users],["Stores",data.metrics.stores,Store],["Products",data.metrics.products,Package],["Orders",data.metrics.orders,ShoppingBag]]:[];
  return <main className="admin-page">
-  <header className="admin-header"><div className="admin-brand"><Logo size={36}/><span>QuickCart <small>ADMIN</small></span></div><div className="admin-header-actions"><LanguageSelector variant="inline"/><span><ShieldCheck size={15}/> Private admin session</span><button onClick={load} aria-label="Refresh overview"><RefreshCw size={16}/> Refresh</button><button type="button" onClick={onSignOut} aria-label="Sign out of admin" title="Sign out"><LogOut size={16}/> Sign out</button></div></header>
+  <header className="admin-header"><div className="admin-brand"><Logo size={36}/><span>QuickCart <small>ADMIN</small></span></div><div className="admin-header-actions"><span><ShieldCheck size={15}/> Private admin session</span><button onClick={load} aria-label="Refresh overview"><RefreshCw size={16}/> Refresh</button><button type="button" onClick={onSignOut} aria-label="Sign out of admin" title="Sign out"><LogOut size={16}/> Sign out</button></div></header>
   <section className="admin-welcome"><div><span className="admin-eyebrow">PLATFORM OPERATIONS</span><h1>Good to see you, {identity.name||"Admin"}.</h1><p>{canReadOverview?"Monitor QuickCart marketplace activity from one place.":"Work assigned buyer and order support cases within your role scope."}</p></div><span className="admin-secure-label"><i/> {String(identity.role||"owner").replaceAll("_"," ")} workspace</span></section>
   {error&&<p className="admin-access-message" role="alert">{error}</p>}{data&&<section className="admin-metrics">{cards.map(([label,value,Icon])=><article key={label}><span><Icon size={18}/>{label}</span><strong>{formatNumber(Number(value||0))}</strong><small>All-time platform total</small></article>)}</section>}
   {data&&<section className="admin-columns"><article className="admin-panel"><div className="admin-panel-heading"><div><span className="admin-eyebrow">MARKETPLACE</span><h2>Recently created stores</h2></div><Store size={19}/></div>{data.recentStores.length?data.recentStores.map(store=><div className="admin-list-row" key={store.id}><span className="admin-list-icon"><Store size={16}/></span><span className="admin-row-main"><b>{store.name}</b><small>{store.owner.name} · {store.owner.email||"No owner email"}</small></span><span className="admin-row-date">{date(store.createdAt)}</span></div>):<p className="admin-empty">No stores have been created yet.</p>}</article>
