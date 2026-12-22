@@ -15,7 +15,7 @@ const COEXISTENCE_SETUP_CODES = new Set([
 function sendSetupError(res, error) {
   const code = String(error?.code || "");
   if (code === "WHATSAPP_ENCRYPTION_NOT_CONFIGURED") return res.status(503).json({ error: "WhatsApp credential encryption is not configured on the API service.", code });
-  if (code === "WHATSAPP_EMBEDDED_SIGNUP_NOT_CONFIGURED") return res.status(503).json({ error: "Meta Embedded Signup is not configured on the API service.", code });
+  if (code === "WHATSAPP_EMBEDDED_SIGNUP_NOT_CONFIGURED") return res.status(503).json({ error: "The WhatsApp sender setup service is unavailable. Contact QuickCart support.", code });
   if (COEXISTENCE_SETUP_CODES.has(code)) return res.status(400).json({ error: error.message || "WhatsApp setup details could not be verified.", code });
   if (code === "WHATSAPP_CONNECTION_ALREADY_USED") return res.status(409).json({ error: "This WhatsApp number is already connected to another QuickCart store.", code });
   if (code === "WHATSAPP_CONNECTION_EXPIRED") return res.status(409).json({ error: error.message, code });

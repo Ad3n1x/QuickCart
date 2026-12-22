@@ -232,10 +232,10 @@ export function SettingsPage({store,onSave,onDelete}){
      <Field label="Store slug" value={details.slug||""} onChange={event=>setDetails({...details,slug:slugify(event.target.value)})}/>
      <Field label="Tagline" value={details.tagline||""} onChange={event=>setDetails({...details,tagline:event.target.value})}/>
      <PhoneField label="Store contact phone (optional)" value={details.vendorPhone||""} onChange={value=>setDetails({...details,vendorPhone:value})}/>
-     <p className="muted">This contact number enables direct WhatsApp handoff only. It does not connect the seller inbox; connect a WhatsApp Business app number below.</p>
+     <p className="muted">This number is for buyer-initiated WhatsApp handoff only. QuickCart API messages use the shared QuickCart sender shown below.</p>
      <label className="choice-block" style={{display:"flex",alignItems:"flex-start",gap:10,padding:14}}>
       <input type="checkbox" checked={details.whatsappOrderNotificationsEnabled===true} onChange={event=>setDetails({...details,whatsappOrderNotificationsEnabled:event.target.checked})}/>
-      <span><b>WhatsApp new-order alerts</b><small className="muted" style={{display:"block"}}>Allow QuickCart to send order notifications to your store contact number. This requires an approved WhatsApp message template and your explicit opt-in.</small></span>
+      <span><b>WhatsApp new-order alerts</b><small className="muted" style={{display:"block"}}>Allow QuickCart to send approved new-order template alerts to your store contact number from the shared QuickCart sender. This is optional and separate from buyer WhatsApp handoffs.</small></span>
      </label>
      <div className="choice-block delivery-setting">
       <b>Delivery</b><p className="muted">Turn this on only if you offer customer delivery.</p>
