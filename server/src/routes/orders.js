@@ -175,7 +175,7 @@ const notifyOrderUpdate=async(database,order,storeName)=>{
    const sentAt=new Date(outbox.sentAt||timestamp());
    await database.collection("whatsapp_webhook_events").updateOne(
     {eventKey},
-    {$setOnInsert:{eventKey,eventType:"outbound",phoneNumberId:process.env.WHATSAPP_PHONE_NUMBER_ID||"",messageId:providerResult.messageId,recipient:providerResult.recipient||optedInCustomer.phone,storeId:order.storeId,content:{type:"template",templateName,status:order.status},sentAt,createdAt:sentAt,deliveryStatus:"sent",expiresAt:new Date(sentAt.getTime()+30*24*60*60*1000)}},
+      {$setOnInsert:{eventKey,eventType:"outbound",phoneNumberId:providerResult.phoneNumberId||process.env.WHATSAPP_PHONE_NUMBER_ID||"",messageId:providerResult.messageId,recipient:providerResult.recipient||optedInCustomer.phone,storeId:order.storeId,content:{type:"template",templateName,status:order.status},sentAt,createdAt:sentAt,deliveryStatus:"sent",expiresAt:new Date(sentAt.getTime()+30*24*60*60*1000)}},
     {upsert:true}
    );
   }
@@ -198,13 +198,14 @@ const notifySellerOfNewOrder=async(database,order,store)=>{
   try{
    const result=await sendWhatsAppTemplate({
     storeId:store.id,
+    useSharedSender:true,
     to:recipient,
     name:templateName,
     languageCode:process.env.WHATSAPP_TEMPLATE_LANGUAGE||"en_US",
     parameters:[String(store.storeName||"QuickCart Store").slice(0,160),String(order.id||"").slice(0,64),String(order.customerName||"Customer").slice(0,160),String(order.total??0).slice(0,64)]
    });
    const sentAt=new Date(now());
-   await events.updateOne({eventKey},{$set:{messageId:result.messageId,recipient:result.recipient||recipient,deliveryStatus:"sent",sentAt,updatedAt:sentAt}});
+   await events.updateOne({eventKey},{$set:{phoneNumberId:result.phoneNumberId||process.env.WHATSAPP_PHONE_NUMBER_ID||"",messageId:result.messageId,recipient:result.recipient||recipient,deliveryStatus:"sent",sentAt,updatedAt:sentAt}});
   }catch(error){
    await events.updateOne({eventKey},{$set:{deliveryStatus:"failed",failureCode:String(error?.code||"WHATSAPP_SEND_FAILED"),updatedAt:new Date(now())}});
    throw error;

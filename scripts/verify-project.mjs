@@ -32,8 +32,10 @@ check("Product modal CSS uses real line breaks and does not contain escaped newl
   !css.includes("\\n") &&
   css.includes("/* Product add/edit modal polish */") &&
   css.includes(".product-modal{width:min(620px,calc(100vw - 24px));"));
-check("Vercel CSP permits OCR WebAssembly without enabling JavaScript eval",
-  vercelCsp.includes("script-src 'self' 'wasm-unsafe-eval'") && !vercelCsp.includes("'unsafe-eval'"));
+check("Vercel CSP permits OCR WebAssembly and Meta Embedded Signup without enabling JavaScript eval",
+  vercelCsp.includes("script-src 'self' 'wasm-unsafe-eval' https://connect.facebook.net") &&
+  vercelCsp.includes("frame-src https://www.facebook.com https://business.facebook.com https://connect.facebook.net") &&
+  !vercelCsp.includes("'unsafe-eval'"));
 
 check("Vite HTML entry exists and points to the JavaScript React entrypoint",
   existsSync("src/main.jsx") && !existsSync("src/main.tsx") && !existsSync("src/App.tsx") && /src\/main\.jsx/.test(html) && !/src\/main\.tsx/.test(html));
@@ -311,17 +313,20 @@ check("Service worker refreshes cached shell and fetches JS/CSS assets network-f
   serviceWorker.includes("const isAsset = /\\.(?:js|css)(?:$|\\?)/i") &&
   serviceWorker.includes("fetch(request, { cache: 'no-store' })"));
 
-check("WhatsApp checkout uses the shared QuickCart number with an encoded order-routing reference",
+check("WhatsApp checkout uses each store's connected or contact number, with an explicit shared fallback and order reference",
   /const whatsappUrl="https:\/\/wa\.me\/"\+phoneDigits\+"\?text="\+encodeURIComponent\(text\)/.test(app) &&
-  /const whatsappConfig=await api\("\/api\/whatsapp\/public-config"\)/.test(app) &&
-  /t\("Order ID"\)\+": "\+order\.orderId/.test(app) &&
+  /const whatsappConfig=await api\("\/api\/whatsapp\/public-config\?storeSlug="\+encodeURIComponent\(s\.slug\|\|storeSlug\)\)/.test(app) &&
+  /"QuickCart Order Reference: "\+order\.orderId/.test(app) &&
+  /const connectedNumber\s*=\s*connectionStatus\.connected\s*\?\s*normalizeWhatsAppPhone\(connection\?\.displayPhoneNumber\)\s*:\s*''/.test(api) &&
+  /const contactNumber\s*=\s*normalizeWhatsAppPhone\(store\.vendorPhone\)/.test(api) &&
+  /sharedNumber\s*:\s*true/.test(api) &&
   /app\.get\('\/api\/whatsapp\/public-config'/.test(api) &&
   !app.includes("https://api.whatsapp.com/send?phone="));
 
-check("Checkout opens WhatsApp safely and validates the central number before creating an order",
+check("Checkout opens WhatsApp safely and validates the selected store number before creating an order",
   app.indexOf('whatsappWindow=window.open("about:blank","_blank")') >= 0 &&
-  app.indexOf('whatsappWindow=window.open("about:blank","_blank")') < app.indexOf('const whatsappConfig=await api("/api/whatsapp/public-config")') &&
-  app.indexOf('const whatsappConfig=await api("/api/whatsapp/public-config")') < app.indexOf('if(phoneDigits.length<8||phoneDigits.length>15)') &&
+  app.indexOf('whatsappWindow=window.open("about:blank","_blank")') < app.indexOf('const whatsappConfig=await api("/api/whatsapp/public-config?storeSlug="+encodeURIComponent(s.slug||storeSlug))') &&
+  app.indexOf('const whatsappConfig=await api("/api/whatsapp/public-config?storeSlug="+encodeURIComponent(s.slug||storeSlug))') < app.indexOf('if(phoneDigits.length<8||phoneDigits.length>15)') &&
   app.indexOf('if(phoneDigits.length<8||phoneDigits.length>15)') < app.indexOf('order=await api("/api/orders"'));
 check("Checkout has a per-store duplicate-submit lock and stable retry idempotency key",
   /quickcart_checkout_lock:/.test(app) &&
