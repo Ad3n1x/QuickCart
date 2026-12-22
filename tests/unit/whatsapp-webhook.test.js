@@ -14,45 +14,71 @@ function response() {
   };
 }
 
-function fakeDatabase(customerRecords = [], orderRecords = []) {
+function getPath(object, path) {
+  return path.split('.').reduce((value, key) => value?.[key], object);
+}
+function setPath(object, path, value) {
+  const keys = path.split('.');
+  let current = object;
+  for (const key of keys.slice(0, -1)) current = current[key] ||= {};
+  current[keys.at(-1)] = value;
+}
+function matches(record, filter = {}) {
+  return Object.entries(filter).every(([key, expected]) => {
+    if (key === '$or') return expected.some(alternative => matches(record, alternative));
+    const actual = getPath(record, key);
+    if (expected && typeof expected === 'object' && !Array.isArray(expected)) {
+      if ('$in' in expected) return expected.$in.includes(actual);
+      if ('$ne' in expected) return actual !== expected.$ne;
+      if ('$gte' in expected && !(actual >= expected.$gte)) return false;
+      if ('$lte' in expected && !(actual <= expected.$lte)) return false;
+      if ('$lt' in expected && !(actual < expected.$lt)) return false;
+      if ('$exists' in expected && (actual !== undefined) !== expected.$exists) return false;
+      if ('$gte' in expected || '$lte' in expected || '$lt' in expected || '$exists' in expected) return true;
+    }
+    return actual === expected;
+  });
+}
+function fakeDatabase(customerRecords = [], orderRecords = [], connectionRecords = []) {
   const documents = new Map();
   const routeRecords = new Map();
+  const whatsappConnections = new Map(connectionRecords.map(record => [String(record.storeId), { ...record }]));
+  const whatsappNumberOwners = new Map();
+  const whatsappContacts = [];
   return {
     documents,
     customerRecords,
     orderRecords,
     routeRecords,
+    whatsappConnections,
+    whatsappNumberOwners,
+    whatsappContacts,
     collection(name) {
       if (name === 'customers') {
         return {
           find(filter) {
-            const matches = customerRecords.filter(customer => filter.phone.$in.includes(customer.phone));
-            return { limit() { return this; }, async toArray() { return matches; } };
+            const matchesFilter = customerRecords.filter(customer => matches(customer, filter));
+            return { limit() { return this; }, async toArray() { return matchesFilter; } };
           },
-          async findOne(filter) {
-            return customerRecords.find(customer => customer.storeId === filter.storeId && filter.phone.$in.includes(customer.phone)) || null;
-          },
+          async findOne(filter) { return customerRecords.find(customer => matches(customer, filter)) || null; },
           async updateOne(filter, update) {
-            let customer = customerRecords.find(item => item.storeId === filter.storeId && item.phone === filter.phone);
+            let customer = customerRecords.find(item => matches(item, filter));
             if (!customer && update.$setOnInsert) {
               customer = { ...update.$setOnInsert };
               customerRecords.push(customer);
-            } else if (customer) Object.assign(customer, update.$set || {});
-            return { modifiedCount: customer ? 1 : 0 };
+            }
+            if (customer) Object.assign(customer, update.$set || {});
+            return { modifiedCount: customer ? 1 : 0, matchedCount: customer ? 1 : 0 };
           },
           async updateMany(filter, update) {
-            const matches = customerRecords.filter(item => filter.phone.$in.includes(item.phone));
-            for (const customer of matches) Object.assign(customer, update.$set || {});
-            return { modifiedCount: matches.length };
+            const matched = customerRecords.filter(item => matches(item, filter));
+            for (const customer of matched) Object.assign(customer, update.$set || {});
+            return { modifiedCount: matched.length, matchedCount: matched.length };
           }
         };
       }
       if (name === 'orders') {
-        return {
-          async findOne(filter) {
-            return orderRecords.find(order => order.id === filter.id && filter.customerPhone.$in.includes(order.customerPhone)) || null;
-          }
-        };
+        return { async findOne(filter) { return orderRecords.find(order => matches(order, filter)) || null; } };
       }
       if (name === 'whatsapp_conversation_routes') {
         return {
@@ -64,30 +90,102 @@ function fakeDatabase(customerRecords = [], orderRecords = []) {
             const key = filter.phoneNumberId + ':' + filter.sender;
             const current = routeRecords.get(key) || {};
             routeRecords.set(key, { ...current, ...(update.$set || {}) });
-            return { modifiedCount: 1 };
+            return { modifiedCount: 1, matchedCount: 1 };
+          },
+          async deleteMany(filter) {
+            let deletedCount = 0;
+            for (const [key, route] of routeRecords) if (route.phoneNumberId === filter.phoneNumberId) { routeRecords.delete(key); deletedCount += 1; }
+            return { deletedCount };
+          }
+        };
+      }
+      if (name === 'whatsapp_connections') {
+        const list = () => [...whatsappConnections.values()];
+        return {
+          async findOne(filter) { return list().find(record => matches(record, filter)) || null; },
+          async updateOne(filter, update) {
+            let record = list().find(item => matches(item, filter));
+            const inserting = !record;
+            if (!record && update.$setOnInsert) {
+              record = { ...update.$setOnInsert, ...(update.$set || {}) };
+              whatsappConnections.set(String(record.storeId), record);
+            }
+            if (record && !inserting) {
+              for (const [key, value] of Object.entries(update.$set || {})) setPath(record, key, value);
+              for (const [key, value] of Object.entries(update.$max || {})) if (getPath(record, key) == null || getPath(record, key) < value) setPath(record, key, value);
+              for (const key of Object.keys(update.$unset || {})) { const parts = key.split('.'); const parent = parts.slice(0, -1).reduce((obj, part) => obj?.[part], record); if (parent) delete parent[parts.at(-1)]; }
+            }
+            return { modifiedCount: record ? 1 : 0, matchedCount: record ? 1 : 0, upsertedCount: inserting && record ? 1 : 0 };
+          },
+          async updateMany(filter, update) {
+            const found = list().filter(record => matches(record, filter));
+            for (const record of found) {
+              for (const [key, value] of Object.entries(update.$set || {})) setPath(record, key, value);
+              for (const key of Object.keys(update.$unset || {})) { const parts = key.split('.'); const parent = parts.slice(0, -1).reduce((obj, part) => obj?.[part], record); if (parent) delete parent[parts.at(-1)]; }
+            }
+            return { modifiedCount: found.length, matchedCount: found.length };
+          }
+        };
+      }
+      if (name === 'whatsapp_phone_number_owners') {
+        const list = () => [...whatsappNumberOwners.values()];
+        return {
+          async findOne(filter) { return list().find(record => matches(record, filter)) || null; },
+          async updateOne(filter, update, options = {}) {
+            let record = list().find(item => matches(item, filter));
+            const inserting = !record;
+            if (!record && options.upsert) {
+              record = { ...(update.$setOnInsert || {}), ...(update.$set || {}) };
+              whatsappNumberOwners.set(String(record.phoneNumberId), record);
+            } else if (record) {
+              for (const [key, value] of Object.entries(update.$set || {})) setPath(record, key, value);
+            }
+            return { modifiedCount: record && !inserting ? 1 : 0, matchedCount: record && !inserting ? 1 : 0, upsertedCount: inserting && record ? 1 : 0 };
+          },
+          async updateMany(filter, update) {
+            const found = list().filter(record => matches(record, filter));
+            for (const record of found) {
+              for (const [key, value] of Object.entries(update.$set || {})) setPath(record, key, value);
+              for (const key of Object.keys(update.$unset || {})) { const parts = key.split('.'); const parent = parts.slice(0, -1).reduce((obj, part) => obj?.[part], record); if (parent) delete parent[parts.at(-1)]; }
+            }
+            return { modifiedCount: found.length, matchedCount: found.length };
+          }
+        };
+      }
+      if (name === 'whatsapp_contacts') {
+        return {
+          async findOne(filter) { return whatsappContacts.find(item => matches(item, filter)) || null; },
+          async updateOne(filter, update) {
+            let contact = whatsappContacts.find(item => matches(item, filter));
+            if (!contact && update.$setOnInsert) { contact = { ...update.$setOnInsert }; whatsappContacts.push(contact); }
+            if (contact) Object.assign(contact, update.$set || {});
+            return { modifiedCount: contact ? 1 : 0, matchedCount: contact ? 1 : 0 };
+          },
+          async deleteOne(filter) {
+            const index = whatsappContacts.findIndex(item => matches(item, filter));
+            if (index < 0) return { deletedCount: 0 };
+            whatsappContacts.splice(index, 1); return { deletedCount: 1 };
           }
         };
       }
       assert.equal(name, 'whatsapp_webhook_events');
       return {
-        async findOne(filter) {
-          return [...documents.values()].find(document => Object.entries(filter).every(([key, value]) => document[key] === value)) || null;
-        },
+        async findOne(filter) { return [...documents.values()].find(document => matches(document, filter)) || null; },
         async updateOne(filter, update) {
-          if (!documents.has(filter.eventKey)) documents.set(filter.eventKey, update.$setOnInsert);
-          return { upsertedCount: documents.has(filter.eventKey) ? 1 : 0 };
+          let document = documents.get(filter.eventKey);
+          if (!document) { document = { ...(update.$setOnInsert || {}) }; documents.set(filter.eventKey, document); }
+          Object.assign(document, update.$set || {});
+          return { upsertedCount: document ? 1 : 0, modifiedCount: 1 };
         },
         async updateMany(filter, update) {
-          for (const document of documents.values()) {
-            if (document.eventType === filter.eventType && document.phoneNumberId === filter.phoneNumberId && document.messageId === filter.messageId) Object.assign(document, update.$set || {});
-          }
-          return { modifiedCount: 0 };
+          const matched = [...documents.values()].filter(document => matches(document, filter));
+          for (const document of matched) Object.assign(document, update.$set || {});
+          return { modifiedCount: matched.length };
         }
       };
     }
   };
 }
-
 function signedRequest(payload, secret = 'test-app-secret') {
   const rawBody = Buffer.from(JSON.stringify(payload));
   const signature = 'sha256=' + createHmac('sha256', secret).update(rawBody).digest('hex');
@@ -200,7 +298,9 @@ test('POST returns a retryable error when persistence fails', async () => {
     db: async () => ({
       collection: name => name === 'customers'
         ? { find: () => ({ limit() { return this; }, async toArray() { return []; } }) }
-        : { updateOne: async () => { throw new Error('database unavailable'); }, updateMany: async () => ({ modifiedCount: 0 }) }
+        : name === 'whatsapp_connections'
+          ? { findOne: async () => null }
+          : { updateOne: async () => { throw new Error('database unavailable'); }, updateMany: async () => ({ modifiedCount: 0 }), findOne: async () => null }
     })
   });
   const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
@@ -323,4 +423,270 @@ test('routes a reply to the store of the original outbound WhatsApp message', as
   await handlers.receive(signedRequest(payload), res);
   assert.equal(res.statusCode, 200);
   assert.equal(database.documents.get('message:phone-123:wamid.reply').storeId, 'store-2');
+});
+
+test('seller phone-number ID is authoritative even when the sender matches other stores and a stale order', async () => {
+  const connection = { storeId: 'store-2', phoneNumberId: 'seller-number-2', wabaId: 'waba-12345', displayPhoneNumber: '+2348012345678', status: 'connected' };
+  const database = fakeDatabase([
+    { storeId: 'store-1', phone: '2348012345678', name: 'Other Store Buyer' },
+    { storeId: 'store-2', phone: '2348012345678', name: 'Seller Buyer' }
+  ], [
+    { id: 'order-12345', storeId: 'store-1', customerPhone: '2348012345678', customerName: 'Stale Order Buyer' }
+  ], [connection]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'seller-number-2' },
+    messages: [{ id: 'wamid.seller.inbound', from: '2348012345678', type: 'text', text: { body: 'QuickCart Order Reference: order-12345' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.documents.get('message:seller-number-2:wamid.seller.inbound').storeId, 'store-2');
+  assert.equal(database.routeRecords.get('seller-number-2:2348012345678').storeId, 'store-2');
+});
+
+test('does not fall back to shared-number routing for a locally disconnected seller number', async () => {
+  const database = fakeDatabase([{ storeId: 'store-1', phone: '2348012345678', name: 'Shared Route Customer' }], [], [
+    { storeId: 'store-2', phoneNumberId: 'seller-number-2', wabaId: 'waba-12345', displayPhoneNumber: '+2348012345678', status: 'locally_disconnected' }
+  ]);
+  database.routeRecords.set('seller-number-2:2348012345678', { phoneNumberId: 'seller-number-2', sender: '2348012345678', storeId: 'store-1', updatedAt: new Date() });
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'seller-number-2' },
+    messages: [{ id: 'wamid.inactive.inbound', from: '2348012345678', type: 'text', text: { body: 'STOP' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.documents.get('message:seller-number-2:wamid.inactive.inbound').storeId, undefined);
+  assert.equal(database.customerRecords[0].whatsappOptIn, undefined);
+});
+
+test('ingests Business app contacts, history and message echoes without implying customer opt-in', async () => {
+  const connection = { storeId: 'store-1', phoneNumberId: 'seller-number-1', wabaId: 'waba-12345', displayPhoneNumber: '+234 801 234 5678', status: 'connected' };
+  const database = fakeDatabase([], [], [connection]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ id: 'waba-12345', changes: [
+    { field: 'smb_app_state_sync', value: { metadata: { phone_number_id: 'seller-number-1' }, state_sync: [{ type: 'contact', action: 'add', contact: { full_name: 'Buyer Contact', phone_number: '16505550100', user_id: 'bsuid-1' } }] } },
+    { field: 'smb_message_echoes', value: { metadata: { phone_number_id: 'seller-number-1' }, message_echoes: [{ id: 'wamid.app.echo', from: '2348012345678', to: '16505550100', timestamp: '1766000000', type: 'text', text: { body: 'Sent from the Business app' } }] } },
+    { field: 'history', value: { metadata: { phone_number_id: 'seller-number-1' }, history: [{ metadata: { phase: 1, chunk_order: 2, progress: 55 }, threads: [{ id: '16505550100', messages: [
+      { id: 'wamid.history.out', from: '2348012345678', to: '16505550100', timestamp: '1765900000', type: 'text', text: { body: 'Old seller message' }, history_context: { status: 'read' } },
+      { id: 'wamid.history.in', from: '16505550100', timestamp: '1765900100', type: 'text', text: { body: 'Old buyer message' }, history_context: { status: 'delivered' } }
+    ] }] }] } }
+  ] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.whatsappContacts[0].name, 'Buyer Contact');
+  assert.equal(database.whatsappContacts[0].phone, '16505550100');
+  assert.equal(database.customerRecords.length, 0, 'synced contacts do not create customer consent records');
+  assert.equal(database.documents.get('outbound:wamid.app.echo').source, 'whatsapp-business-app');
+  assert.equal(database.documents.get('outbound:wamid.app.echo').customerName, 'Buyer Contact');
+  assert.equal(database.documents.get('outbound:wamid.history.out').history, true);
+  assert.equal(database.documents.get('outbound:wamid.history.out').recipient, '16505550100');
+  assert.equal(database.documents.get('message:seller-number-1:wamid.history.in').history, true);
+  assert.equal(database.whatsappConnections.get('store-1').historyProgress, 55);
+});
+
+test('account_update partner removal disables the sender and erases the encrypted credential', async () => {
+  const database = fakeDatabase([], [], [{
+    storeId: 'store-1', phoneNumberId: 'seller-number-1', wabaId: 'waba-12345', status: 'connected',
+    accessTokenEncryption: 'aes-256-gcm-v1', accessTokenCiphertext: 'ciphertext', accessTokenIv: 'iv', accessTokenTag: 'tag'
+  }]);
+  database.whatsappNumberOwners.set('seller-number-1', { phoneNumberId: 'seller-number-1', storeId: 'store-1', wabaId: 'waba-12345', status: 'connected' });
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ id: 'partner-business', changes: [{ field: 'account_update', value: {
+    event: 'PARTNER_REMOVED', waba_info: { waba_id: 'waba-12345', owner_business_id: 'seller-business' },
+    disconnection_info: { reason: 'ACCOUNT_DISCONNECTED', initiated_by: 'USER' }
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  const connection = database.whatsappConnections.get('store-1');
+  assert.equal(res.statusCode, 200);
+  assert.equal(connection.status, 'partner_removed');
+  assert.equal(connection.accountUpdateInitiatedBy, 'USER');
+  assert.equal('accessTokenCiphertext' in connection, false);
+  assert.equal(database.whatsappNumberOwners.get('seller-number-1').status, 'partner_removed');
+});
+
+test('uses the locale-independent order marker on legacy shared-number checkouts', async () => {
+  const database = fakeDatabase([], [{ id: 'order-12345', storeId: 'store-2', customerPhone: '2348012345678', customerName: 'Buyer Two' }]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-shared' },
+    messages: [{ id: 'wamid.order.marker', from: '2348012345678', type: 'text', text: { body: 'Referencia QuickCart\nQuickCart Order Reference: order-12345' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(database.documents.get('message:phone-shared:wamid.order.marker').storeId, 'store-2');
+});
+
+test('routes coexistence messages to the seller inbox when Meta exposes only business-scoped user IDs', async () => {
+  const connection = { storeId: 'store-1', phoneNumberId: 'seller-number-1', wabaId: 'waba-12345', displayPhoneNumber: '+234 801 234 5678', status: 'connected' };
+  const database = fakeDatabase([], [], [connection]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ id: 'waba-12345', changes: [{
+    field: 'messages', value: {
+      metadata: { phone_number_id: 'seller-number-1' },
+      contacts: [{ profile: { username: 'buyer_handle' }, user_id: 'bsuid-buyer-1' }],
+      messages: [{ id: 'wamid.bsuid.inbound', from_user_id: 'bsuid-buyer-1', timestamp: '1766000000', type: 'text', text: { body: 'Hello from a private number' } }]
+    }
+  }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  const event = database.documents.get('message:seller-number-1:wamid.bsuid.inbound');
+  assert.equal(res.statusCode, 200);
+  assert.equal(event.storeId, 'store-1');
+  assert.equal(event.senderUserId, 'bsuid-buyer-1');
+  assert.equal(event.sender, undefined);
+  assert.equal(event.conversationId, 'user:bsuid-buyer-1');
+  assert.equal(event.senderUsername, 'buyer_handle');
+  assert.equal(event.messageTimestamp instanceof Date, true);
+  assert.equal(database.customerRecords.length, 0, 'a hidden phone number does not create a fake customer record');
+  assert.equal(database.whatsappContacts[0].userId, 'bsuid-buyer-1');
+  assert.equal(database.whatsappContacts[0].phone, undefined);
+});
+
+test('routes private-number Business app echoes and history to read-only seller conversations', async () => {
+  const connection = { storeId: 'store-1', phoneNumberId: 'seller-number-1', wabaId: 'waba-12345', displayPhoneNumber: '+234 801 234 5678', status: 'connected' };
+  const database = fakeDatabase([], [], [connection]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ id: 'waba-12345', changes: [
+    { field: 'smb_message_echoes', value: {
+      metadata: { phone_number_id: 'seller-number-1' },
+      contacts: [{ profile: { username: 'buyer_handle' }, user_id: 'bsuid-buyer-1' }],
+      message_echoes: [{ id: 'wamid.bsuid.echo', to_user_id: 'bsuid-buyer-1', timestamp: '1766000000', type: 'text', text: { body: 'Sent in the Business app' } }]
+    } },
+    { field: 'history', value: {
+      metadata: { phone_number_id: 'seller-number-1' },
+      message_echoes: [{ id: 'wamid.bsuid.history-media', to_user_id: 'bsuid-buyer-1', timestamp: '1765900000', type: 'image', image: { id: 'media-123', mime_type: 'image/jpeg' } }],
+      history: [{ metadata: { phase: 0, chunk_order: 1, progress: 100 }, threads: [{
+        context: { user_id: 'bsuid-private-history', username: 'private_history' },
+        messages: [{ id: 'wamid.bsuid.history-in', from_user_id: 'bsuid-private-history', timestamp: '1739230955', type: 'text', text: { body: 'Historical message without a phone number' }, history_context: { status: 'read' } }]
+      }] }]
+    } },
+    { field: 'smb_app_state_sync', value: {
+      metadata: { phone_number_id: 'seller-number-1' },
+      state_sync: [{ type: 'contact', action: 'add', contact: { user_id: 'bsuid-contact-only', username: 'contact_handle' } }]
+    } }
+  ] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  const echo = database.documents.get('outbound:wamid.bsuid.echo');
+  const historicalEcho = database.documents.get('outbound:wamid.bsuid.history-media');
+  const historicalInbound = database.documents.get('message:seller-number-1:wamid.bsuid.history-in');
+  const storedConnection = database.whatsappConnections.get('store-1');
+  assert.equal(res.statusCode, 200);
+  assert.equal(echo.storeId, 'store-1');
+  assert.equal(echo.recipientUserId, 'bsuid-buyer-1');
+  assert.equal(echo.recipient, undefined);
+  assert.equal(echo.conversationId, 'user:bsuid-buyer-1');
+  assert.equal(echo.source, 'whatsapp-business-app');
+  assert.equal(historicalEcho.history, true);
+  assert.equal(historicalEcho.source, 'whatsapp-business-app-history');
+  assert.equal(historicalEcho.recipientUserId, 'bsuid-buyer-1');
+  assert.equal(historicalInbound.storeId, 'store-1');
+  assert.equal(historicalInbound.senderUserId, 'bsuid-private-history');
+  assert.equal(historicalInbound.sender, undefined);
+  assert.equal(historicalInbound.history, true);
+  assert.equal(historicalInbound.conversationId, 'user:bsuid-private-history');
+  assert.equal(storedConnection.historyProgress, 100);
+  assert.equal(storedConnection.dataSync.history.status, 'completed');
+  assert.equal(storedConnection.dataSync.contacts.status, 'received');
+  assert.equal(database.customerRecords.length, 0, 'Business app contacts/history do not imply customer consent');
+});
+
+test('marks declined history sharing and sync state without opening a replyable conversation', async () => {
+  const connection = { storeId: 'store-1', phoneNumberId: 'seller-number-1', wabaId: 'waba-12345', displayPhoneNumber: '+234 801 234 5678', status: 'connected', dataSync: { history: { status: 'requested' } } };
+  const database = fakeDatabase([], [], [connection]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ id: 'waba-12345', changes: [{ field: 'history', value: {
+    metadata: { phone_number_id: 'seller-number-1' },
+    history: [{ errors: [{ code: 2593109, title: 'History sync is turned off by the business from the WhatsApp Business App' }] }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  const saved = database.whatsappConnections.get('store-1');
+  assert.equal(res.statusCode, 200);
+  assert.equal(saved.historySharingStatus, 'declined');
+  assert.equal(saved.dataSync.history.status, 'declined');
+  assert.equal(database.documents.size, 0);
+});
+
+test('a superseded seller number remains a no-fallback routing tombstone after the store connects a new number', async () => {
+  const database = fakeDatabase([{ storeId: 'store-2', phone: '16505550100', name: 'Other Store Buyer' }], [], [
+    { storeId: 'store-1', phoneNumberId: 'seller-phone-new', wabaId: 'waba-new', displayPhoneNumber: '+2348012345678', status: 'connected' }
+  ]);
+  database.whatsappNumberOwners.set('seller-phone-old', {
+    phoneNumberId: 'seller-phone-old', storeId: 'store-1', wabaId: 'waba-old', status: 'superseded'
+  });
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ id: 'waba-old', changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'seller-phone-old' },
+    messages: [{ id: 'wamid.old-number.message', from: '16505550100', type: 'text', text: { body: 'Message sent to the previous seller number' } }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  const event = database.documents.get('message:seller-phone-old:wamid.old-number.message');
+  assert.equal(res.statusCode, 200);
+  assert.equal(event.storeId, undefined, 'a superseded number is not assigned through shared-number matching');
+  assert.equal(database.routeRecords.has('seller-phone-old:16505550100'), false);
+});
+
+test('numeric BSUIDs in history thread IDs are never persisted or promoted to phone numbers', async () => {
+  const userId = '123456789012345';
+  const connection = { storeId: 'store-1', phoneNumberId: 'seller-number-1', wabaId: 'waba-12345', displayPhoneNumber: '+234 801 234 5678', status: 'connected' };
+  const database = fakeDatabase([], [], [connection]);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ id: 'waba-12345', changes: [
+    { field: 'history', value: {
+      metadata: { phone_number_id: 'seller-number-1' },
+      history: [{ metadata: { progress: 100 }, threads: [{
+        id: userId,
+        context: { user_id: userId, username: 'private_numeric_id' },
+        messages: [{ id: 'wamid.numeric.history', from_user_id: userId, timestamp: '1739230955', type: 'text', text: { body: 'Historical message' } }]
+      }] }]
+    } },
+    { field: 'smb_message_echoes', value: {
+      metadata: { phone_number_id: 'seller-number-1' },
+      contacts: [{ user_id: userId, wa_id: userId, profile: { username: 'private_numeric_id' } }],
+      message_echoes: [{ id: 'wamid.numeric.echo', to: userId, to_user_id: userId, timestamp: '1739230960', type: 'text', text: { body: 'Business app echo' } }]
+    } },
+    { field: 'smb_app_state_sync', value: {
+      metadata: { phone_number_id: 'seller-number-1' },
+      state_sync: [
+        { type: 'contact', action: 'add', contact: { user_id: userId, phone_number: userId, username: 'private_numeric_id' } },
+        { type: 'contact', action: 'add', contact: { user_id: 'bsuid-contact-12345678', phone_number: 'bsuid-contact-12345678', username: 'private_alphanumeric_id' } }
+      ]
+    } },
+    { field: 'messages', value: {
+      metadata: { phone_number_id: 'seller-number-1' },
+      contacts: [{ user_id: userId, wa_id: userId, profile: { username: 'private_numeric_id' } }],
+      messages: [
+        { id: 'wamid.numeric.live', from_user_id: userId, timestamp: String(Math.floor(Date.now() / 1000)), type: 'text', text: { body: 'A live message with a private number' } },
+        { id: 'wamid.numeric.raw-id', from: userId, timestamp: String(Math.floor(Date.now() / 1000)), type: 'text', text: { body: 'A private identifier in the legacy sender field' } }
+      ]
+    } }
+  ] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  const history = database.documents.get('message:seller-number-1:wamid.numeric.history');
+  const echo = database.documents.get('outbound:wamid.numeric.echo');
+  const live = database.documents.get('message:seller-number-1:wamid.numeric.live');
+  const legacyField = database.documents.get('message:seller-number-1:wamid.numeric.raw-id');
+  assert.equal(res.statusCode, 200);
+  assert.equal(history.senderUserId, userId);
+  assert.equal(history.sender, undefined);
+  assert.equal(echo.recipientUserId, userId);
+  assert.equal(echo.recipient, undefined);
+  assert.equal(live.senderUserId, userId);
+  assert.equal(live.sender, undefined);
+  assert.equal(legacyField.senderUserId, userId);
+  assert.equal(legacyField.sender, undefined);
+  assert.equal(legacyField.conversationId, 'user:' + userId);
+  assert.equal(database.customerRecords.length, 0, 'a numeric BSUID must not create a customer with a fabricated phone');
+  assert.equal(database.whatsappContacts.some(contact => contact.phone === userId), false);
+  assert.equal(database.whatsappContacts.find(contact => contact.userId === userId)?.phone, undefined, 'contact sync fields that repeat the numeric BSUID are not phone numbers');
+  assert.equal(database.whatsappContacts.find(contact => contact.userId === 'bsuid-contact-12345678')?.phone, undefined, 'alphanumeric BSUIDs are not stripped into fake phone numbers');
 });

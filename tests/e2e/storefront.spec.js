@@ -457,7 +457,7 @@ test("storefront checkout uploads buyer payment proof only after creating the or
       subtotal, deliveryFee: 0, discount: 0, total: subtotal, quoteVersion: "qa-quote-v1"
     }) });
   });
-  await page.route("**/api/whatsapp/public-config", route =>
+  await page.route("**/api/whatsapp/public-config**", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phoneNumber: "2348012345678" }) })
   );
   await page.route("**/api/orders", async route => {

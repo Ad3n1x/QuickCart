@@ -10,6 +10,7 @@ import { BASE,go } from "../../lib/navigation.js";
 import { Logo,Field,Password,Loading,Empty,Notice,Modal } from "../../components/common/SharedUI.jsx";
 import PhoneField from "../../components/forms/PhoneField.jsx";
 import QuickCartConnect from "../integrations/QuickCartConnect.jsx";
+import WhatsAppConnectionSettings from "./WhatsAppConnectionSettings.jsx";
 import InterfaceThemePicker from "../../components/common/InterfaceThemePicker.jsx";
 
 export function DashboardShell({user,store,stores,view,plan,ordersPendingReview=0,onSignOut,onSelectStore,onNewStore,onAvatarChange,children}){
@@ -231,7 +232,7 @@ export function SettingsPage({store,onSave,onDelete}){
      <Field label="Store slug" value={details.slug||""} onChange={event=>setDetails({...details,slug:slugify(event.target.value)})}/>
      <Field label="Tagline" value={details.tagline||""} onChange={event=>setDetails({...details,tagline:event.target.value})}/>
      <PhoneField label="Store contact phone (optional)" value={details.vendorPhone||""} onChange={value=>setDetails({...details,vendorPhone:value})}/>
-     <p className="muted">Customer WhatsApp checkout and seller replies use the shared QuickCart WhatsApp number.</p>
+     <p className="muted">This contact number enables direct WhatsApp handoff only. It does not connect the seller inbox; connect a WhatsApp Business app number below.</p>
      <label className="choice-block" style={{display:"flex",alignItems:"flex-start",gap:10,padding:14}}>
       <input type="checkbox" checked={details.whatsappOrderNotificationsEnabled===true} onChange={event=>setDetails({...details,whatsappOrderNotificationsEnabled:event.target.checked})}/>
       <span><b>WhatsApp new-order alerts</b><small className="muted" style={{display:"block"}}>Allow QuickCart to send order notifications to your store contact number. This requires an approved WhatsApp message template and your explicit opt-in.</small></span>
@@ -250,6 +251,7 @@ export function SettingsPage({store,onSave,onDelete}){
    </section>
    <InterfaceThemePicker scope={store.id} fallbackColor={store.primaryColor||"#12392d"} onColorChange={color=>{setDetails(current=>({...current,primaryColor:color}));return onSave?.({primaryColor:color})}}/>
   </div>
+  <WhatsAppConnectionSettings/>
   <QuickCartConnect audience="seller" store={store}/>
  </div>;
 }

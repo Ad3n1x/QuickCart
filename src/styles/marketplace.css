@@ -511,3 +511,5 @@
 .market-empty .ghost-button{margin-top:12px}
 .market-demo-notice{position:relative;z-index:2;padding:9px 18px;background:#edf5ed;color:#285537;text-align:center;font-size:12px;font-weight:700}
 @media(max-width:760px){.market-saved-toggle{align-self:flex-start}}
+
+.market-checkout-results article .market-whatsapp-inbox-note{flex-basis:100%;display:block;color:#8b5c16;line-height:1.5}

@@ -1,4 +1,4 @@
-const DEFAULT_GRAPH_VERSION = 'v23.0';
+const DEFAULT_GRAPH_VERSION = 'v27.0';
 
 export function normalizeWhatsAppPhone(value) {
   let digits = String(value || '').replace(/\D/g, '');
@@ -55,7 +55,7 @@ export function createWhatsAppMessageSender({
       type: 'text',
       text: { preview_url: false, body: message }
     });
-    return { ...result, recipient };
+    return { ...result, recipient, phoneNumberId };
   };
   sendTextMessage.sendTemplateMessage = async ({ to, name, languageCode = process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'en_US', parameters = [] }) => {
     const recipient = normalizeWhatsAppPhone(to);
@@ -72,7 +72,7 @@ export function createWhatsAppMessageSender({
         ...(parameters.length ? { components: [{ type: 'body', parameters: parameters.map(text => ({ type: 'text', text })) }] } : {})
       }
     });
-    return { ...result, recipient };
+    return { ...result, recipient, phoneNumberId };
   };
   return sendTextMessage;
 }
