@@ -4,6 +4,7 @@ import { isValidEmail } from "../utils/email.js";
 import { calculateOrderQuote, canonicalOrderRequest, fingerprintOrderRequest, fromMinorUnits, normalizeEmail, normalizePhone, normalizePaymentMethod, toMinorUnits, CheckoutError } from "../services/order-pricing.js";
 import { commitOrderInventory, ensureLegacyOrderInventoryReservations, releaseAdditionalInventory, releaseOrderInventory, reserveAdditionalInventory, reserveOrderInventory } from "../services/inventory.js";
 import { dispatchNotification, skipNotification } from "../services/notification-outbox.js";
+import { normalizeWhatsAppPhone } from "../services/whatsapp.js";
 import { CUSTOMER_CANCELABLE_ORDER_STATUSES, CUSTOMER_CANCELLATION_LOCKED_PAYMENT_STATUSES, hasActiveCustomerPaymentInitialization, isCustomerCancellationPaymentLocked, isCustomerOrderCancellationEligible } from "../utils/order-cancellation-policy.js";
 
 const routeGuard=rateLimit({windowMs:60000,limit:1200,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
@@ -12,6 +13,16 @@ const buyerMutationLimit=rateLimit({windowMs:60000,limit:60,standardHeaders:true
 const recoveryLimit=rateLimit({windowMs:15*60_000,limit:5,standardHeaders:true,legacyHeaders:false,message:{error:"Too many order-recovery requests. Please wait before trying again.",code:"ORDER_RECOVERY_RATE_LIMITED"}});
 const UUID_V4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const internalOrderProjection={customerConfirmationTokenHash:0,checkoutOwnerKey:0,orderFingerprint:0,paymentInitializationLockId:0,paymentInitializationLockExpiresAt:0};
+
+async function recordSharedWhatsAppRoute(database,{phoneNumberId,recipient,storeId,orderId,updatedAt}){
+ const sender=normalizeWhatsAppPhone(recipient);
+ if(!phoneNumberId||!sender||!storeId)return;
+ await database.collection("whatsapp_conversation_routes").updateOne(
+  {phoneNumberId,sender},
+  {$set:{phoneNumberId,sender,storeId:String(storeId),...(orderId?{lastOrderId:String(orderId)}:{}),updatedAt}},
+  {upsert:true}
+ );
+}
 
 function safeLog(prefix,error){console.error(prefix,String(error?.code||error?.name||"REQUEST_FAILED").slice(0,80))}
 function validClientRequestId(value){return typeof value==="string"&&UUID_V4.test(value)}
@@ -173,11 +184,14 @@ const notifyOrderUpdate=async(database,order,storeName)=>{
   const providerResult=outbox?.state==="sent"?outbox.result:null;
   if(providerResult?.messageId){
    const sentAt=new Date(outbox.sentAt||timestamp());
+   const phoneNumberId=providerResult.phoneNumberId||process.env.WHATSAPP_PHONE_NUMBER_ID||"";
+   const recipient=normalizeWhatsAppPhone(providerResult.recipient||optedInCustomer.phone);
    await database.collection("whatsapp_webhook_events").updateOne(
     {eventKey},
-      {$setOnInsert:{eventKey,eventType:"outbound",phoneNumberId:providerResult.phoneNumberId||process.env.WHATSAPP_PHONE_NUMBER_ID||"",messageId:providerResult.messageId,recipient:providerResult.recipient||optedInCustomer.phone,storeId:order.storeId,content:{type:"template",templateName,status:order.status},sentAt,createdAt:sentAt,deliveryStatus:"sent",expiresAt:new Date(sentAt.getTime()+30*24*60*60*1000)}},
+      {$setOnInsert:{eventKey,eventType:"outbound",phoneNumberId,messageId:providerResult.messageId,recipient,storeId:String(order.storeId),content:{type:"template",templateName,status:order.status},sentAt,createdAt:sentAt,deliveryStatus:"sent",expiresAt:new Date(sentAt.getTime()+30*24*60*60*1000)}},
     {upsert:true}
    );
+   await recordSharedWhatsAppRoute(database,{phoneNumberId,recipient,storeId:order.storeId,orderId:order.id,updatedAt:sentAt});
   }
  }catch(error){safeLog("Outbound WhatsApp reply-correlation record could not be saved:",error)}
 };

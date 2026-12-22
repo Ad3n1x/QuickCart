@@ -16,6 +16,7 @@ test('sends a WhatsApp text message through the Cloud API', async () => {
   const result = await send({ to: '+234 703 345 5023', body: 'Hello from QuickCart' });
   assert.equal(result.messageId, 'wamid.test');
   assert.equal(result.recipient, '2347033455023');
+  assert.equal(result.phoneNumberId, 'phone-id');
   assert.equal(request.url, 'https://graph.facebook.com/v23.0/phone-id/messages');
   assert.equal(request.options.headers.Authorization, 'Bearer test-token');
   assert.deepEqual(JSON.parse(request.options.body), {
@@ -68,6 +69,7 @@ test('sends approved WhatsApp templates with validated body parameters', async (
     parameters: ['Adenix', 'order-123', 'confirmed', 'Adenix Store']
   });
   assert.equal(result.messageId, 'wamid.template');
+  assert.equal(result.phoneNumberId, 'phone-id');
   const body = JSON.parse(request.options.body);
   assert.equal(body.type, 'template');
   assert.equal(body.template.name, 'quickcart_order_update');

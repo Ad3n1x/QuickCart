@@ -1,18 +1,29 @@
 import { createHash } from "node:crypto";
 import { normalizeWhatsAppPhone } from "../services/whatsapp.js";
-import { getWhatsAppConnection, publicWhatsAppConnection } from "../services/whatsapp-connections.js";
+import { getWhatsAppConnection } from "../services/whatsapp-connections.js";
 
-export function registerWhatsAppInboxRoutes(app, { db, auth, getUserStore, sendWhatsAppText, whatsappMessageRateLimit }) {
+export function registerWhatsAppInboxRoutes(app, {
+  db,
+  auth,
+  getUserStore,
+  sendWhatsAppText,
+  whatsappMessageRateLimit,
+  sharedPhoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || "",
+  sharedSenderConfigured = Boolean(process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID)
+}) {
 app.get('/api/whatsapp/conversations', auth, async (req, res) => {
   try {
     const database = await db();
     const store = await getUserStore(database, req);
     if (!store) return res.status(404).json({ error: 'Store not found.' });
     const connectionRecord = await getWhatsAppConnection(database, store.id);
+    const senderPhoneNumberIds = [...new Set([sharedPhoneNumberId, connectionRecord?.phoneNumberId].map(value => String(value || "").trim()).filter(Boolean))];
     const eventFilter = { storeId: store.id, eventType: { $in: ['message', 'outbound'] } };
-    if (connectionRecord?.phoneNumberId) eventFilter.phoneNumberId = connectionRecord.phoneNumberId;
-    const events = await database.collection('whatsapp_webhook_events')
-      .find(eventFilter).sort({ createdAt: -1 }).limit(250).toArray();
+    if (senderPhoneNumberIds.length === 1) eventFilter.phoneNumberId = senderPhoneNumberIds[0];
+    else if (senderPhoneNumberIds.length > 1) eventFilter.phoneNumberId = { $in: senderPhoneNumberIds };
+    const events = senderPhoneNumberIds.length
+      ? await database.collection('whatsapp_webhook_events').find(eventFilter).sort({ createdAt: -1 }).limit(250).toArray()
+      : [];
     const grouped = new Map();
     const eventTime = event => {
       if (event?.messageTimestamp) {
@@ -32,10 +43,12 @@ app.get('/api/whatsapp/conversations', auth, async (req, res) => {
       const eventUserId = String(inbound ? event.senderUserId || '' : event.recipientUserId || '');
       const storedConversationId = String(event.conversationId || '');
       const userId = eventUserId || (storedConversationId.startsWith('user:') ? storedConversationId.slice(5) : '');
-      const id = userId
-        ? 'user:' + createHash('sha256').update(String(store.id) + ':' + userId).digest('hex')
-        : String(storedConversationId || (phone ? 'phone:' + phone : 'message:' + String(event.messageId || 'unknown')));
-      if (!grouped.has(id)) grouped.set(id, { id, phone: '', userId: '', username: '', name: '', messages: [] });
+      const sourcePhoneNumberId = String(event.phoneNumberId || '');
+      const conversationId = userId
+        ? 'user:' + createHash('sha256').update(String(store.id) + ':' + sourcePhoneNumberId + ':' + userId).digest('hex')
+        : sourcePhoneNumberId + ':' + String(storedConversationId || (phone ? 'phone:' + phone : 'message:' + String(event.messageId || 'unknown')));
+      const id = conversationId;
+      if (!grouped.has(id)) grouped.set(id, { id, phoneNumberId: sourcePhoneNumberId, phone: '', userId: '', username: '', name: '', messages: [] });
       const conversation = grouped.get(id);
       if (phone) conversation.phone = phone;
       if (userId) conversation.userId = userId;
@@ -77,13 +90,14 @@ app.get('/api/whatsapp/conversations', auth, async (req, res) => {
         name: conversation.name,
         whatsappOptIn: customer?.whatsappOptIn === true,
         replyWindowOpen,
-        replyable: Boolean(conversation.phone && publicWhatsAppConnection(connectionRecord).connected && replyWindowOpen),
+        replyable: Boolean(conversation.phone && sharedSenderConfigured && sharedPhoneNumberId && conversation.phoneNumberId === sharedPhoneNumberId && replyWindowOpen),
         messages: conversation.messages.slice(-80),
+        sender: sharedPhoneNumberId && conversation.phoneNumberId === sharedPhoneNumberId ? "quickcart_shared" : "legacy_seller_number",
         lastMessageAt: conversation.messages[conversation.messages.length - 1]?.timestamp || null
       });
     }
     conversations.sort((a, b) => new Date(b.lastMessageAt || 0) - new Date(a.lastMessageAt || 0));
-    return res.json({ conversations, connection: publicWhatsAppConnection(connectionRecord) });
+    return res.json({ conversations, sharedSender: { configured: Boolean(sharedSenderConfigured && sharedPhoneNumberId) } });
   } catch (error) {
     console.error('WhatsApp inbox load failed:', error?.message || error);
     return res.status(500).json({ error: 'Unable to load WhatsApp conversations.' });
@@ -95,9 +109,7 @@ app.post('/api/whatsapp/messages', auth, whatsappMessageRateLimit, async (req, r
     const database = await db();
     const store = await getUserStore(database, req);
     if (!store) return res.status(404).json({ error: 'Store not found.' });
-    const sellerConnection = await getWhatsAppConnection(database, store.id);
-    const sellerConnectionStatus = publicWhatsAppConnection(sellerConnection);
-    if (!sellerConnectionStatus.connected) return res.status(409).json({ error: 'Connect or reconnect a WhatsApp Business app number in Store settings before replying from the seller inbox.', code: 'WHATSAPP_SELLER_CONNECTION_REQUIRED' });
+    if (!sharedSenderConfigured || !sharedPhoneNumberId) return res.status(503).json({ error: 'QuickCart shared WhatsApp sending is not configured.', code: 'WHATSAPP_NOT_CONFIGURED' });
     const rawPhone = String(req.body?.to || '').trim();
     const phone = normalizeWhatsAppPhone(rawPhone);
     const message = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
@@ -113,7 +125,7 @@ app.post('/api/whatsapp/messages', auth, whatsappMessageRateLimit, async (req, r
     const recentInbound = await database.collection('whatsapp_webhook_events').findOne({
       storeId: store.id,
       eventType: 'message',
-      phoneNumberId: sellerConnection.phoneNumberId,
+      phoneNumberId: sharedPhoneNumberId,
       sender: phone,
       history: { $ne: true },
       messageTimestamp: { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000), $lte: now }
@@ -121,24 +133,26 @@ app.post('/api/whatsapp/messages', auth, whatsappMessageRateLimit, async (req, r
     if (!recentInbound) {
       return res.status(403).json({ error: 'Free-form replies are only available within 24 hours of the customer\'s latest message. Order notifications use the approved order-update template.', code: 'WHATSAPP_SERVICE_WINDOW_CLOSED' });
     }
-    const result = await sendWhatsAppText({ storeId: store.id, to: customer.phone, body: message });
+    const result = await sendWhatsAppText({ to: customer.phone, body: message });
+    const senderPhoneNumberId = String(result?.phoneNumberId || sharedPhoneNumberId);
+    if (senderPhoneNumberId !== sharedPhoneNumberId) throw Object.assign(new Error('WhatsApp message sender did not match the QuickCart shared number.'), { code: 'WHATSAPP_SHARED_SENDER_MISMATCH' });
     const outboundType = 'text';
     const sentAt = new Date();
-    const recipient = result.recipient || phone;
+    const recipient = normalizeWhatsAppPhone(result?.recipient || phone) || phone;
     const recipientUserId = String(whatsappContact?.userId || '');
     await database.collection('whatsapp_webhook_events').updateOne(
       { eventKey: 'outbound:' + result.messageId },
       { $setOnInsert: {
         eventKey: 'outbound:' + result.messageId,
         eventType: 'outbound',
-        source: 'quickcart-cloud-api',
-        phoneNumberId: result.phoneNumberId || '',
+        source: 'quickcart-shared-cloud-api',
+        phoneNumberId: senderPhoneNumberId,
         messageId: result.messageId,
         recipient,
         ...(recipientUserId ? { recipientUserId } : {}),
         ...(whatsappContact?.username ? { recipientUsername: String(whatsappContact.username).slice(0, 160) } : {}),
         conversationId: recipientUserId ? 'user:' + recipientUserId : 'phone:' + recipient,
-        storeId: store.id,
+        storeId: String(store.id),
         content: { type: outboundType, text: message },
         messageTimestamp: sentAt,
         sentAt,
@@ -148,12 +162,15 @@ app.post('/api/whatsapp/messages', auth, whatsappMessageRateLimit, async (req, r
       } },
       { upsert: true }
     );
-    return res.status(202).json({ sent: true, messageId: result.messageId });
+    await database.collection('whatsapp_conversation_routes').updateOne(
+      { phoneNumberId: senderPhoneNumberId, sender: recipient },
+      { $set: { phoneNumberId: senderPhoneNumberId, sender: recipient, storeId: String(store.id), updatedAt: sentAt } },
+      { upsert: true }
+    );
+    return res.status(202).json({ sent: true, messageId: result.messageId, sender: 'QuickCart' });
   } catch (error) {
-    if (error?.code === 'WHATSAPP_NOT_CONFIGURED') return res.status(503).json({ error: 'WhatsApp Cloud API credentials are not configured.' });
-    if (error?.code === 'WHATSAPP_SELLER_CONNECTION_REQUIRED') return res.status(409).json({ error: error.message, code: error.code });
-    if (error?.code === 'WHATSAPP_CONNECTION_EXPIRED') return res.status(503).json({ error: error.message, code: error.code });
-    if (error?.code === 'WHATSAPP_CREDENTIAL_DECRYPT_FAILED' || error?.code === 'WHATSAPP_ENCRYPTION_NOT_CONFIGURED') return res.status(503).json({ error: 'WhatsApp connection needs to be reset in Store settings.', code: error.code });
+    if (error?.code === 'WHATSAPP_NOT_CONFIGURED') return res.status(503).json({ error: 'QuickCart shared WhatsApp sending is not configured.', code: error.code });
+    if (error?.code === 'WHATSAPP_SHARED_SENDER_MISMATCH') return res.status(502).json({ error: 'WhatsApp could not confirm QuickCart as the configured sender.', code: error.code });
     if (error?.code === 'WHATSAPP_PROVIDER_ERROR') return res.status(502).json({ error: 'Meta rejected the WhatsApp message.', providerCode: error.providerCode || undefined });
     console.error('WhatsApp message send failed:', error?.message || error);
     return res.status(502).json({ error: 'Unable to send the WhatsApp message.' });

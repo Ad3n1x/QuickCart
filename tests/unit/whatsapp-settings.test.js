@@ -89,14 +89,15 @@ function fakeDatabase(initialConnections = []) {
     }
   };
 }
-function register(database, embeddedSignupService, storeForRequest = store) {
+function register(database, embeddedSignupService, storeForRequest = store, allowNewConnections = true) {
   const routes = new Map();
   const app = { get(path, ...handlers) { routes.set("GET " + path, handlers.at(-1)); }, post(path, ...handlers) { routes.set("POST " + path, handlers.at(-1)); }, delete(path, ...handlers) { routes.set("DELETE " + path, handlers.at(-1)); } };
   registerWhatsAppSettingsRoutes(app, {
     db: database.db,
     auth: (_req, _res, next) => next(),
     getUserStore: async (_db, req) => storeForRequest ? { ...storeForRequest, userId: req.user.sub } : null,
-    embeddedSignupService
+    embeddedSignupService,
+    allowNewConnections
   });
   return routes;
 }
@@ -118,6 +119,18 @@ const signupResult = {
   connectedAt: new Date("2026-12-18T00:00:00.000Z"),
   tokenExpiresAt: new Date("2027-02-16T00:00:00.000Z")
 };
+
+test("shared-sender-only mode disables seller authorization without touching connection data", async () => {
+  const database = fakeDatabase();
+  const routes = register(database, null, store, false);
+  const config = await request(routes.get("GET /api/whatsapp/embedded-signup/config"), { user: { sub: "seller-user" } });
+  const connect = await request(routes.get("POST /api/whatsapp/connection"), { user: { sub: "seller-user" }, body: { code: "should-not-be-used" } });
+  assert.equal(config.statusCode, 410);
+  assert.equal(config.body.code, "WHATSAPP_SELLER_CONNECTIONS_DISABLED");
+  assert.equal(connect.statusCode, 410);
+  assert.equal(connect.body.code, "WHATSAPP_SELLER_CONNECTIONS_DISABLED");
+  assert.equal(database.connections.length, 0);
+});
 
 test("connect route stores an encrypted tenant connection and requests one-time app-data sync", async t => {
   const previousKey = process.env.WHATSAPP_CREDENTIAL_ENCRYPTION_KEY;

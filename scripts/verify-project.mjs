@@ -32,9 +32,10 @@ check("Product modal CSS uses real line breaks and does not contain escaped newl
   !css.includes("\\n") &&
   css.includes("/* Product add/edit modal polish */") &&
   css.includes(".product-modal{width:min(620px,calc(100vw - 24px));"));
-check("Vercel CSP permits OCR WebAssembly and Meta Embedded Signup without enabling JavaScript eval",
-  vercelCsp.includes("script-src 'self' 'wasm-unsafe-eval' https://connect.facebook.net") &&
-  vercelCsp.includes("frame-src https://www.facebook.com https://business.facebook.com https://connect.facebook.net") &&
+check("Vercel CSP permits OCR WebAssembly without enabling third-party Meta signup",
+  vercelCsp.includes("script-src 'self' 'wasm-unsafe-eval'") &&
+  vercelCsp.includes("frame-src 'self'") &&
+  !vercelCsp.includes("facebook.net") && !vercelCsp.includes("facebook.com") &&
   !vercelCsp.includes("'unsafe-eval'"));
 
 check("Vite HTML entry exists and points to the JavaScript React entrypoint",

@@ -10,7 +10,7 @@ import { BASE,go } from "../../lib/navigation.js";
 import { Logo,Field,Password,Loading,Empty,Notice,Modal } from "../../components/common/SharedUI.jsx";
 import PhoneField from "../../components/forms/PhoneField.jsx";
 import QuickCartConnect from "../integrations/QuickCartConnect.jsx";
-import WhatsAppConnectionSettings from "./WhatsAppConnectionSettings.jsx";
+import WhatsAppSharedSenderSettings from "./WhatsAppConnectionSettings.jsx";
 import InterfaceThemePicker from "../../components/common/InterfaceThemePicker.jsx";
 
 export function DashboardShell({user,store,stores,view,plan,ordersPendingReview=0,onSignOut,onSelectStore,onNewStore,onAvatarChange,children}){
@@ -251,7 +251,7 @@ export function SettingsPage({store,onSave,onDelete}){
    </section>
    <InterfaceThemePicker scope={store.id} fallbackColor={store.primaryColor||"#12392d"} onColorChange={color=>{setDetails(current=>({...current,primaryColor:color}));return onSave?.({primaryColor:color})}}/>
   </div>
-  <WhatsAppConnectionSettings/>
+  <WhatsAppSharedSenderSettings/>
   <QuickCartConnect audience="seller" store={store}/>
  </div>;
 }
