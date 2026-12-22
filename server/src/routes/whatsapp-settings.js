@@ -69,10 +69,11 @@ async function initiateInitialSync({ database, connections, connection, embedded
   })));
 }
 
-export function registerWhatsAppSettingsRoutes(app, { db, auth, getUserStore, embeddedSignupService }) {
-  if (!embeddedSignupService) throw new TypeError("WhatsApp Embedded Signup service is required.");
+export function registerWhatsAppSettingsRoutes(app, { db, auth, getUserStore, embeddedSignupService, allowNewConnections = false }) {
+  if (allowNewConnections && !embeddedSignupService) throw new TypeError("WhatsApp Embedded Signup service is required when seller connections are enabled.");
 
   app.get("/api/whatsapp/embedded-signup/config", auth, async (req, res) => {
+    if (!allowNewConnections) return res.status(410).json({ error: "QuickCart uses a shared WhatsApp sender; sellers do not need to connect a WhatsApp Business account.", code: "WHATSAPP_SELLER_CONNECTIONS_DISABLED" });
     try {
       const database = await db();
       const store = await getUserStore(database, req);
@@ -98,6 +99,7 @@ export function registerWhatsAppSettingsRoutes(app, { db, auth, getUserStore, em
   });
 
   app.post("/api/whatsapp/connection", auth, async (req, res) => {
+    if (!allowNewConnections) return res.status(410).json({ error: "QuickCart uses a shared WhatsApp sender; sellers do not need to connect a WhatsApp Business account.", code: "WHATSAPP_SELLER_CONNECTIONS_DISABLED" });
     try {
       const database = await db();
       const store = await getUserStore(database, req);

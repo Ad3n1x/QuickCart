@@ -248,6 +248,30 @@ test("customer delivery confirmation requires the seller to have shipped the ord
 });
 
 
+test("opted-in customer order updates use the shared sender result and establish a store-scoped reply route",async()=>{
+ const originalTemplate=process.env.WHATSAPP_ORDER_UPDATE_TEMPLATE;
+ process.env.WHATSAPP_ORDER_UPDATE_TEMPLATE="quickcart_order_update";
+ const sent=[];
+ const h=createHarness({sendWhatsAppTemplate:async payload=>{sent.push(payload);return {messageId:"wamid.customer-update",recipient:"2348012345678",phoneNumberId:"quickcart-shared-id"}}});
+ try{
+  const response=await postCheckout(h,{
+   storeId:"store-1",clientOrderId:"00000000-0000-4000-8000-000000000094",customerName:"Ada",customerPhone:"08012345678",whatsappOptIn:true,fulfillment:"pickup",items:[{id:"p-1",quantity:1}]
+  });
+  assert.equal(response.status,201);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].name,"quickcart_order_update");
+  assert.equal(sent[0].to,"+2348012345678");
+  assert.equal(sent[0].storeId,"store-1");
+  const event=h.state.whatsapp_webhook_events.find(item=>item.messageId==="wamid.customer-update");
+  assert.equal(event.phoneNumberId,"quickcart-shared-id");
+  assert.equal(event.storeId,"store-1");
+  assert.equal(event.recipient,"2348012345678");
+  assert.deepEqual(h.state.whatsapp_conversation_routes[0],{
+   phoneNumberId:"quickcart-shared-id",sender:"2348012345678",storeId:"store-1",lastOrderId:h.state.orders[0].id,updatedAt:event.sentAt
+  });
+ }finally{h.server.close();if(originalTemplate===undefined)delete process.env.WHATSAPP_ORDER_UPDATE_TEMPLATE;else process.env.WHATSAPP_ORDER_UPDATE_TEMPLATE=originalTemplate}
+});
+
 test("marketplace checkout sends an approved WhatsApp order template to an opted-in seller",async()=>{
  const originalTemplate=process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;
  process.env.WHATSAPP_SELLER_ORDER_TEMPLATE="quickcart_seller_new_order";

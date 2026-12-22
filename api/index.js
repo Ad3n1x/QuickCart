@@ -32,8 +32,7 @@ import { createPaymentServices } from "../server/src/services/payments.js";
 import { getUserStore } from "../server/src/services/stores.js";
 import { describeWebAuthnConfig } from "../server/src/services/webauthn-config.js";
 import { createWhatsAppMessageSender, normalizeWhatsAppPhone } from "../server/src/services/whatsapp.js";
-import { createWhatsAppEmbeddedSignupService } from "../server/src/services/whatsapp-embedded-signup.js";
-import { createStoreScopedWhatsAppSender, getWhatsAppConnection, publicWhatsAppConnection } from "../server/src/services/whatsapp-connections.js";
+import { getWhatsAppConnection, publicWhatsAppConnection } from "../server/src/services/whatsapp-connections.js";
 import { registerWhatsAppSettingsRoutes } from "../server/src/routes/whatsapp-settings.js";
 import { registerWhatsAppInboxRoutes } from "../server/src/routes/whatsapp-inbox.js";
 
@@ -102,13 +101,21 @@ const whatsappWebhook = createWhatsAppWebhookHandlers({ db });
 app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
 app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
 
-// Inbox replies are strict: they must use the seller's own connected number.
-// Approved notifications may retain the legacy platform sender when no seller number is connected.
+// Every API-originated WhatsApp message is sent from QuickCart's centrally configured number.
+// Store IDs are used for inbox/consent routing only; sellers do not authorize their own senders.
 const platformWhatsAppSender = createWhatsAppMessageSender();
-const sendWhatsAppText = createStoreScopedWhatsAppSender({ db, legacySender: platformWhatsAppSender, requireConnection: true });
-const sendWhatsAppTemplate = createStoreScopedWhatsAppSender({ db, legacySender: platformWhatsAppSender }).sendTemplateMessage;
-const whatsappEmbeddedSignup = createWhatsAppEmbeddedSignupService();
+const sharedWhatsAppPhoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || "";
+const sharedWhatsAppSenderConfigured = Boolean(process.env.WHATSAPP_ACCESS_TOKEN && sharedWhatsAppPhoneNumberId);
+const requireQuickCartSharedSender = result => {
+  if (!sharedWhatsAppPhoneNumberId || String(result?.phoneNumberId || "") !== sharedWhatsAppPhoneNumberId) {
+    throw Object.assign(new Error("WhatsApp did not confirm QuickCart's shared sender."), { code: "WHATSAPP_SHARED_SENDER_MISMATCH" });
+  }
+  return result;
+};
+const sendWhatsAppText = async payload => requireQuickCartSharedSender(await platformWhatsAppSender(payload));
+const sendWhatsAppTemplate = async payload => requireQuickCartSharedSender(await platformWhatsAppSender.sendTemplateMessage(payload));
 
+// Browser click-to-chat may use a store contact or the shared fallback. This lookup is not used to select API senders.
 async function sharedWhatsAppPublicConfig() {
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -140,7 +147,7 @@ app.get('/api/whatsapp/public-config', async (req, res) => {
       if (contactNumber) return res.json({ phoneNumber: contactNumber, displayPhoneNumber: store.vendorPhone, inboxConnected: false, sharedNumber: false });
       const shared = await sharedWhatsAppPublicConfig();
       if (shared) return res.json({ ...shared, inboxConnected: false, sharedNumber: true });
-      return res.status(503).json({ error: 'This store has not connected a WhatsApp number yet.', code: 'STORE_WHATSAPP_NOT_CONFIGURED' });
+      return res.status(503).json({ error: "No WhatsApp contact or QuickCart shared fallback is available for this store yet.", code: 'STORE_WHATSAPP_NOT_CONFIGURED' });
     }
     const shared = await sharedWhatsAppPublicConfig();
     if (!shared) return res.status(503).json({ error: 'QuickCart WhatsApp is not configured yet.' });
@@ -151,7 +158,7 @@ app.get('/api/whatsapp/public-config', async (req, res) => {
   }
 });
 const whatsappMessageRateLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many WhatsApp messages. Try again shortly.', code: 'WHATSAPP_RATE_LIMITED' } });
-registerWhatsAppInboxRoutes(app, { db, auth, getUserStore, sendWhatsAppText, whatsappMessageRateLimit });
+registerWhatsAppInboxRoutes(app, { db, auth, getUserStore, sendWhatsAppText, whatsappMessageRateLimit, sharedPhoneNumberId: sharedWhatsAppPhoneNumberId, sharedSenderConfigured: sharedWhatsAppSenderConfigured });
 
 // Public, immutable image delivery for product and storefront images stored in MongoDB GridFS.
 app.get('/api/media/:id', async (req,res) => {
@@ -201,7 +208,7 @@ registerCustomerAuthRoutes(app, routeDependencies);
 registerSellerAuthRoutes(app, routeDependencies);
 registerAccountPasswordRecoveryRoutes(app, { db, hashToken, randomBytes, bcrypt, sendAccountPasswordResetEmail });
 registerStoreRoutes(app, routeDependencies);
-registerWhatsAppSettingsRoutes(app, { db, auth, getUserStore, embeddedSignupService: whatsappEmbeddedSignup });
+registerWhatsAppSettingsRoutes(app, { db, auth, getUserStore, allowNewConnections: false });
 registerPaymentRoutes(app, routeDependencies);
 registerDiscountRoutes(app, routeDependencies);
 registerOrderRoutes(app, routeDependencies);
