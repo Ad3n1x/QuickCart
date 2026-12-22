@@ -150,6 +150,10 @@ check("Marketplace offers receipt uploads and auto-refreshed order monitoring in
   /customer-status/.test(marketplace) &&
   /window\.setInterval\(refreshNow,12000\)/.test(marketplace) &&
   /uploadMarketplaceOrderReceipt/.test(marketplace));
+check("Seller settings separate buyer WhatsApp handoff from QuickCart's shared API sender",
+  /This number is for buyer-initiated WhatsApp handoff only/.test(sellerDashboard) &&
+  /QuickCart API messages use the shared QuickCart sender shown below/.test(sellerDashboard) &&
+  /WhatsAppSharedSenderSettings/.test(sellerDashboard));
 check("Shared modal supports labeled dialogs, focus management, keyboard dismissal, and optional closed state",
   /export function Modal\(\{open=true/.test(sharedUI) &&
   /aria-modal="true" aria-labelledby=\{titleId\}/.test(sharedUI) &&
