@@ -21,6 +21,12 @@ const api = [read("api/index.js"), read("server/src/config/database.js"), read("
 const workflow = read(".github/workflows/deploy-pages.yml");
 const vercel = JSON.parse(read("vercel.json"));
 const vercelCsp = vercel.headers.flatMap(rule => rule.headers || []).find(header => header.key === "Content-Security-Policy")?.value || "";
+const cspDirectives = new Map(vercelCsp.split(";").map(directive => {
+  const [name, ...sources] = directive.trim().split(/\s+/);
+  return [name, sources];
+}));
+const scriptSources = cspDirectives.get("script-src") || [];
+const frameSources = cspDirectives.get("frame-src") || [];
 const marketplace = read("src/features/marketplace/Marketplace.jsx");
 const sharedUI = read("src/components/common/SharedUI.jsx");
 const paymentReceiptUpload = read("src/components/forms/PaymentReceiptUpload.jsx");
@@ -33,10 +39,8 @@ check("Product modal CSS uses real line breaks and does not contain escaped newl
   css.includes("/* Product add/edit modal polish */") &&
   css.includes(".product-modal{width:min(620px,calc(100vw - 24px));"));
 check("Vercel CSP permits OCR WebAssembly without enabling third-party Meta signup",
-  vercelCsp.includes("script-src 'self' 'wasm-unsafe-eval'") &&
-  vercelCsp.includes("frame-src 'self'") &&
-  !vercelCsp.includes("facebook.net") && !vercelCsp.includes("facebook.com") &&
-  !vercelCsp.includes("'unsafe-eval'"));
+  scriptSources.join(" ") === "'self' 'wasm-unsafe-eval'" &&
+  frameSources.join(" ") === "'self'");
 
 check("Vite HTML entry exists and points to the JavaScript React entrypoint",
   existsSync("src/main.jsx") && !existsSync("src/main.tsx") && !existsSync("src/App.tsx") && /src\/main\.jsx/.test(html) && !/src\/main\.tsx/.test(html));
