@@ -61,7 +61,16 @@ test("conversations are store- and sender-scoped; hidden phone users are read-on
   });
   const wrongNumberMessage = baseInbound({ phoneNumberId: "another-phone", sender: "16505550101", messageId: "wamid.other-number" });
   const wrongStoreMessage = baseInbound({ storeId: "other-store", sender: "16505550102", messageId: "wamid.other-store" });
-  const allEvents = [phoneMessage, privateMessage, numericPrivateMessage, wrongNumberMessage, wrongStoreMessage];
+  const sellerOrderAlert = baseInbound({
+    eventKey: "seller-order-created:order-1",
+    eventType: "outbound",
+    notificationType: "seller_new_order",
+    recipient: "2347033455023",
+    sender: undefined,
+    messageId: "wamid.seller-alert",
+    content: { type: "template", templateName: "quickcart_seller_new_order" }
+  });
+  const allEvents = [phoneMessage, privateMessage, numericPrivateMessage, wrongNumberMessage, wrongStoreMessage, sellerOrderAlert];
   const legacyConnection = { storeId: store.id, phoneNumberId: "seller-phone", status: "connected", displayPhoneNumber: "+1 234 555 6789" };
   let usedFilter;
   const database = { collection(name) {
@@ -69,7 +78,7 @@ test("conversations are store- and sender-scoped; hidden phone users are read-on
     if (name === "whatsapp_webhook_events") return { find(filter) {
       usedFilter = filter;
       const ids = filter.phoneNumberId?.$in || [filter.phoneNumberId];
-      const rows = allEvents.filter(event => event.storeId === filter.storeId && ids.includes(event.phoneNumberId) && filter.eventType.$in.includes(event.eventType));
+      const rows = allEvents.filter(event => event.storeId === filter.storeId && ids.includes(event.phoneNumberId) && filter.eventType.$in.includes(event.eventType) && event.notificationType !== filter.notificationType?.$ne);
       return { sort() { return this; }, limit() { return this; }, async toArray() { return rows; } };
     } };
     if (name === "customers") return { async findOne() { return null; } };
@@ -88,6 +97,7 @@ test("conversations are store- and sender-scoped; hidden phone users are read-on
   const res = await call(routes.get("GET /api/whatsapp/conversations"), { user: { sub: "seller-user" } });
   assert.equal(res.statusCode, 200);
   assert.equal(usedFilter.storeId, store.id);
+  assert.equal(usedFilter.notificationType.$ne, "seller_new_order");
   assert.deepEqual(usedFilter.phoneNumberId.$in.sort(), ["quickcart-phone", "seller-phone"]);
   assert.equal(res.body.sharedSender.configured, true);
   assert.equal(res.body.conversations.length, 3);

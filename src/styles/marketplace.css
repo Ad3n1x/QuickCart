@@ -512,4 +512,51 @@
 .market-demo-notice{position:relative;z-index:2;padding:9px 18px;background:#edf5ed;color:#285537;text-align:center;font-size:12px;font-weight:700}
 @media(max-width:760px){.market-saved-toggle{align-self:flex-start}}
 
-.market-checkout-results article .market-whatsapp-inbox-note{flex-basis:100%;display:block;color:#8b5c16;line-height:1.5}
+.market-checkout-results article .market-whatsapp-handoff{flex-basis:100%}
+.market-whatsapp-handoff{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0}
+.market-whatsapp-handoff>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.market-whatsapp-handoff>div>small,.market-whatsapp-handoff .market-whatsapp-inbox-note{display:block;color:#69766c;line-height:1.5}
+.market-whatsapp-handoff .market-whatsapp-inbox-note{max-width:650px;font-weight:400}
+.market-checkout-results article .market-whatsapp-inbox-note{flex-basis:100%;display:block;color:#69766c;line-height:1.5}
+
+/* Make Marketplace product cards reflect the same shared-cart quantities as storefront cards. */
+.marketplace-page .market-product-info > .market-product-quantity{margin-top:auto}
+.market-product-quantity{
+  display:grid;
+  grid-template-columns:38px minmax(0,1fr) 38px;
+  align-items:center;
+  gap:7px;
+  width:100%;
+  min-height:46px;
+  padding:4px;
+  border:1px solid color-mix(in srgb,var(--accent) 20%,#d9e5dc);
+  border-radius:12px;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 5%,#f4f8f4),color-mix(in srgb,var(--accent) 8%,#edf4ed));
+}
+.market-product-quantity button{
+  display:grid;
+  place-items:center;
+  width:36px;
+  height:36px;
+  min-height:36px;
+  padding:0;
+  border:1px solid color-mix(in srgb,var(--accent) 17%,#e2ebe3);
+  border-radius:9px;
+  background:#fff;
+  color:var(--accent);
+  cursor:pointer;
+  transition:background .16s ease,color .16s ease,border-color .16s ease,transform .16s ease;
+}
+.market-product-quantity button:last-child{border-color:var(--accent);background:var(--accent);color:var(--accent-contrast,#fff)}
+.market-product-quantity button:not(:disabled):hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,#fff);color:var(--accent)}
+.market-product-quantity button:last-child:not(:disabled):hover{background:color-mix(in srgb,var(--accent) 86%,#000);color:var(--accent-contrast,#fff)}
+.market-product-quantity button:active{transform:scale(.96)}
+.market-product-quantity button:disabled{opacity:.42;cursor:not-allowed}
+.market-product-quantity button:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 30%,transparent);outline-offset:2px}
+.market-product-quantity>span{display:flex;min-width:0;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.1}
+.market-product-quantity>span b{color:var(--accent);font-size:13px;font-variant-numeric:tabular-nums}
+.market-product-quantity>span small{color:#718076;font-size:9px;font-weight:750}
+@media(max-width:760px){
+  .market-product-quantity{grid-template-columns:34px minmax(0,1fr) 34px;gap:5px;min-height:42px}
+  .market-product-quantity button{width:32px;height:32px;min-height:32px}
+}

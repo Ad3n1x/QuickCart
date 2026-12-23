@@ -22,7 +22,7 @@ const features=[
  ["Delivery","Keep delivery assignments and progress visible.","delivery",Truck],
  ["Discounts & referrals","Create offers with clear rules and limits.","discounts-referrals",Sparkles],
  ["Business insights","Turn business activity into useful signals.","business-insights",Zap],
- ["WhatsApp handoff","Continue customer conversations with the seller.","whatsapp-handoff",ShoppingCart]
+ ["WhatsApp handoff","Route buyer order messages through QuickCart's shared inbox.","whatsapp-handoff",ShoppingCart]
 ];
 const money=n=>formatCurrency(n,"USD");
 const button=(dark=false)=>({border:dark?"1px solid #244737":"1px solid #dce7df",background:dark?"#174b35":"#fff",color:dark?"#fff":"#234a35",padding:"11px 15px",borderRadius:11,fontWeight:800,fontSize:13,cursor:"pointer",display:"inline-flex",alignItems:"center",justifyContent:"center",gap:8,textDecoration:"none"});

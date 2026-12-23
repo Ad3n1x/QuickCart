@@ -18,7 +18,7 @@ app.get('/api/whatsapp/conversations', auth, async (req, res) => {
     if (!store) return res.status(404).json({ error: 'Store not found.' });
     const connectionRecord = await getWhatsAppConnection(database, store.id);
     const senderPhoneNumberIds = [...new Set([sharedPhoneNumberId, connectionRecord?.phoneNumberId].map(value => String(value || "").trim()).filter(Boolean))];
-    const eventFilter = { storeId: store.id, eventType: { $in: ['message', 'outbound'] } };
+    const eventFilter = { storeId: store.id, eventType: { $in: ['message', 'outbound'] }, notificationType: { $ne: 'seller_new_order' } };
     if (senderPhoneNumberIds.length === 1) eventFilter.phoneNumberId = senderPhoneNumberIds[0];
     else if (senderPhoneNumberIds.length > 1) eventFilter.phoneNumberId = { $in: senderPhoneNumberIds };
     const events = senderPhoneNumberIds.length

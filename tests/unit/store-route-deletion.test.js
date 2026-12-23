@@ -43,6 +43,29 @@ async function deleteStore(h) {
   });
 }
 
+test("public store and Marketplace data never expose a seller's private WhatsApp alert recipient", async () => {
+  const h = createHarness({
+    stores: [{ ...structuredClone(store), vendorPhone: "2347033455023", whatsappOrderNotificationsEnabled: true }],
+    whatsapp_connections: [{ storeId: store.id, displayPhoneNumber: "2348099999998", status: "connected" }]
+  });
+  try {
+    const [marketplaceResponse, storefrontResponse] = await Promise.all([
+      fetch((await h.url) + "/api/marketplace"),
+      fetch((await h.url) + "/api/storefront/" + store.slug)
+    ]);
+    const marketplace = await marketplaceResponse.json();
+    const storefront = await storefrontResponse.json();
+    for (const publicStore of [marketplace.stores[0], marketplace.products[0].store, storefront.store]) {
+      assert.equal("vendorPhone" in publicStore, false);
+      assert.equal("whatsappPhone" in publicStore, false);
+      assert.equal("whatsappInboxConnected" in publicStore, false);
+    }
+    assert.equal(marketplace.stores[0].storeName, store.storeName);
+    assert.equal(storefront.store.storeName, store.storeName);
+    assert.doesNotMatch(JSON.stringify({ marketplace, storefront }), /2347033455023|2348099999998/);
+  } finally { h.server.close(); }
+});
+
 test("store deletion retains the store, products, discounts, and order history when orders exist", async () => {
   const order = { id: "order-1", storeId: store.id, status: "delivered" };
   const h = createHarness({ orders: [order], discounts: [{ id: "discount-1", storeId: store.id }] });

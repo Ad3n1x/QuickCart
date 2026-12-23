@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useRef,useState} from "react";
+import React,{useCallback,useEffect,useMemo,useRef,useState} from "react";
 import "../../styles/analytics-polish.css";
 import { AlertTriangle,Archive,ArrowUpRight,BarChart3,Check,ChevronDown,ChevronLeft,Copy,Crown,Download,Edit3,ExternalLink,Eye,EyeOff,FileText,LogIn,LogOut,Menu,MessageCircle,Package,Plus,RefreshCw,Save,Search,Settings,Share2,ShoppingBag,ShieldCheck,Store,Tag,Trash2,TrendingUp,Truck,Upload,UserRound,Users,X,Image as ImageIcon } from "lucide-react";
 import { fmt,formatDate,formatDateTime } from "../../lib/format.js";
@@ -217,10 +217,30 @@ export function Analytics({orders=[],products=[]}){
 export function SettingsPage({store,onSave,onDelete}){
  const [details,setDetails]=useState({...store});
  const [saving,setSaving]=useState(false);
+ const [alertStatus,setAlertStatus]=useState(null),[alertStatusLoading,setAlertStatusLoading]=useState(true),[alertStatusError,setAlertStatusError]=useState(""),[alertRetrying,setAlertRetrying]=useState(false),[alertRetryNotice,setAlertRetryNotice]=useState("");
+ const refreshAlertStatus=useCallback(async()=>{
+  if(!store?.id){setAlertStatus(null);setAlertStatusLoading(false);return;}
+  setAlertStatusLoading(true);setAlertStatusError("");
+  try{setAlertStatus(await api("/api/store/whatsapp-order-alerts"))}
+  catch(error){setAlertStatusError(error.message||"WhatsApp alert status could not be loaded.")}
+  finally{setAlertStatusLoading(false)}
+ },[store?.id]);
+ useEffect(()=>{setDetails({...store})},[store?.id]);
+ useEffect(()=>{refreshAlertStatus()},[refreshAlertStatus]);
+ const retrySellerAlerts=async()=>{
+  setAlertRetrying(true);setAlertStatusError("");setAlertRetryNotice("");
+  try{const result=await api("/api/store/whatsapp-order-alerts/retry",{method:"POST",body:JSON.stringify({})});setAlertRetryNotice(`Retry checked ${result.scanned||0} pending alert(s); ${result.sent||0} accepted by the WhatsApp API.`);await refreshAlertStatus()}
+  catch(error){setAlertStatusError(error.message||"Seller alerts could not be retried.")}
+  finally{setAlertRetrying(false)}
+ };
+ const alertIssueLabels={SELLER_ALERTS_DISABLED:"Turn on WhatsApp new-order alerts and save settings.",SELLER_PHONE_REQUIRED:"Add a valid seller contact phone number.",SELLER_PHONE_INVALID:"Correct the seller contact phone number.",SELLER_ORDER_TEMPLATE_NOT_CONFIGURED:"QuickCart must configure the approved seller new-order template.",QUICKCART_WHATSAPP_SENDER_NOT_CONFIGURED:"QuickCart's shared WhatsApp sender is not configured."};
+ const recentAlerts=alertStatus?.recent||[];
+ const alertStatusLabel=alert=>alert.providerDeliveryStatus?`Provider ${alert.providerDeliveryStatus}`:alert.state==="sent"?"API accepted":alert.state.replaceAll("_"," ");
+ const alertStatusDetail=alert=>alert.providerDeliveryErrors?.join(", ")||alert.lastErrorCode||alert.configurationReason||"";
  return <div>
   <div className="page-head">
    <div><span className="eyebrow">ACCOUNT</span><h1>Store settings</h1><p>Brand your store and manage delivery and payment details.</p></div>
-   <button className="primary-button" disabled={saving} onClick={async()=>{setSaving(true);try{await onSave({...details,primaryColor:details.primaryColor||"#12392d"})}finally{setSaving(false)}}}><Save size={16}/>{saving?"Saving…":"Save changes"}</button>
+   <button className="primary-button" disabled={saving} onClick={async()=>{setSaving(true);try{await onSave({...details,primaryColor:details.primaryColor||"#12392d"});await refreshAlertStatus()}finally{setSaving(false)}}}><Save size={16}/>{saving?"Saving…":"Save changes"}</button>
    {onDelete&&<button type="button" className="ghost-button" style={{marginLeft:8}} onClick={onDelete} disabled={saving}><Trash2 size={16}/> Delete store</button>}
   </div>
   <FeaturePromo icon={Crown} title="Make your store stand out." text="Unlock more branding and storefront tools as your business grows."/>
@@ -232,11 +252,23 @@ export function SettingsPage({store,onSave,onDelete}){
      <Field label="Store slug" value={details.slug||""} onChange={event=>setDetails({...details,slug:slugify(event.target.value)})}/>
      <Field label="Tagline" value={details.tagline||""} onChange={event=>setDetails({...details,tagline:event.target.value})}/>
      <PhoneField label="Store contact phone (optional)" value={details.vendorPhone||""} onChange={value=>setDetails({...details,vendorPhone:value})}/>
-     <p className="muted">This number is for buyer-initiated WhatsApp handoff only. QuickCart API messages use the shared QuickCart sender shown below.</p>
+     <p className="muted">This is your seller contact number and the recipient for your alerts. Buyer handoffs still open QuickCart's shared WhatsApp inbox. If alerts are enabled, QuickCart sends from its shared number to this saved seller number.</p>
      <label className="choice-block" style={{display:"flex",alignItems:"flex-start",gap:10,padding:14}}>
       <input type="checkbox" checked={details.whatsappOrderNotificationsEnabled===true} onChange={event=>setDetails({...details,whatsappOrderNotificationsEnabled:event.target.checked})}/>
-      <span><b>WhatsApp new-order alerts</b><small className="muted" style={{display:"block"}}>Allow QuickCart to send approved new-order template alerts to your store contact number from the shared QuickCart sender. This is optional and separate from buyer WhatsApp handoffs.</small></span>
+      <span><b>WhatsApp new-order alerts</b><small className="muted" style={{display:"block"}}>Opt in to new marketplace-order alerts from QuickCart's shared sender to your saved seller contact number. New stores start with alerts off. Turn this on and save; a valid number, QuickCart's approved template and an available shared sender are required.</small></span>
      </label>
+     <div className="form-note" role="status" aria-live="polite">
+      <strong>{alertStatusLoading?"Checking seller alert setup…":alertStatus?.enabled?"Seller WhatsApp alerts are on.":"Seller WhatsApp alerts are off."}</strong>
+      {alertStatusLoading?<p style={{margin:"6px 0 0"}}>Checking the saved setting, seller recipient and QuickCart sender.</p>:alertStatus? <>
+       <p style={{margin:"6px 0 0"}}>Buyer messages go to QuickCart's shared inbox. Seller alerts go <b>from QuickCart's shared number to your saved store contact number</b>; they are separate messages.</p>
+       {alertStatus.readiness?.configurationIssues?.length>0&&<ul style={{margin:"8px 0 0",paddingLeft:20}}>{alertStatus.readiness.configurationIssues.map(issue=><li key={issue}>{alertIssueLabels[issue]||issue}</li>)}</ul>}
+       {alertStatus.enabled&&alertStatus.readiness?.configurationIssues?.length===0&&<p style={{margin:"6px 0 0"}}>Required settings are present. Confirm the template is approved in Meta. QuickCart retries temporary send failures; API acceptance does not confirm delivery to your phone or that the alert was read.</p>}
+       {alertStatus.counts?.attention>0&&<div style={{marginTop:8}}><b>{alertStatus.counts.attention} alert(s) need attention</b><p style={{margin:"4px 0 8px"}}>Temporary failures are queued for automatic retry. You can also retry them now after correcting any setup issue.</p>{alertStatus.enabled&&<button type="button" className="ghost-button" style={{marginTop:8}} disabled={alertRetrying} onClick={retrySellerAlerts}><RefreshCw size={14}/>{alertRetrying?"Retrying alerts…":"Retry pending alerts"}</button>}</div>}
+       {recentAlerts.length>0&&<div style={{marginTop:8}}><b>Recent seller alert history</b>{recentAlerts.slice(0,5).map(alert=><small key={alert.orderId+alert.state} style={{display:"block"}}>Order {String(alert.orderId||"").slice(-8)} · {alertStatusLabel(alert)}{alertStatusDetail(alert)?" · "+alertStatusDetail(alert):""}</small>)}</div>}
+       {alertRetryNotice&&<p style={{margin:"6px 0 0"}}>{alertRetryNotice}</p>}
+      </>:alertStatusError?<p style={{margin:"6px 0 0"}}>{alertStatusError}</p>:null}
+      {alertStatusError&&!alertStatusLoading&&<button type="button" className="ghost-button" style={{marginTop:8}} onClick={refreshAlertStatus}><RefreshCw size={14}/> Refresh alert status</button>}
+     </div>
      <div className="choice-block delivery-setting">
       <b>Delivery</b><p className="muted">Turn this on only if you offer customer delivery.</p>
       <div className="choice-grid">

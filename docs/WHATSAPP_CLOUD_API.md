@@ -1,14 +1,14 @@
 # QuickCart shared WhatsApp Cloud API sender
 
-QuickCart sends API-originated WhatsApp messages from one centrally configured QuickCart Business number. Sellers do **not** connect or authorize their own WhatsApp Business accounts. Recipients see QuickCart as the sender; a seller's number is never selected as the API sending identity (it may still receive an optional seller order alert).
+QuickCart sends API-originated WhatsApp messages from one centrally configured QuickCart Business number. Sellers do **not** connect or authorize their own WhatsApp Business accounts. Recipients see QuickCart as the sender; a seller's number is never selected as the API sending identity (it may receive a separate new-order alert when that store has opted in and the alert prerequisites are configured).
 
-This applies to QuickCart seller-inbox replies, approved WhatsApp templates for opted-in customer order updates, and optional seller order alerts. Configure the sender's Meta Business profile/display name to identify QuickCart. Messages can include the relevant store and order details, while inbox and consent records remain scoped to the store that initiated the message.
+This applies to QuickCart seller-inbox replies, approved WhatsApp templates for opted-in customer order updates, and seller new-order alerts. Configure the sender's Meta Business profile/display name to identify QuickCart. Messages can include the relevant store and order details, while inbox and consent records remain scoped to the store that initiated the message.
 
 ## Seller settings and browser click-to-chat are separate
 
 **Store settings → QuickCart shared WhatsApp sender** displays the centrally configured number and its availability. Sellers do not need Embedded Signup, a personal WhatsApp Business account, or a seller-specific token to use QuickCart API messaging. New seller-number authorization is disabled in the API. Legacy seller connections created before this model are not used as API senders; sellers can remove QuickCart's local access from settings.
 
-Marketplace and storefront click-to-chat remain separate buyer-initiated browser flows. Where available, the storefront may open a chat to the seller's saved contact (or a legacy connected seller number); the buyer reviews and sends that message from their own WhatsApp account. This is not a QuickCart API send. If a storefront has no seller contact, it may show the shared QuickCart number as a fallback; the prefilled order reference lets the webhook route a buyer-sent message to the relevant store when it can verify the order and phone. Marketplace checkout without a seller contact does not create a WhatsApp link.
+Marketplace and storefront order handoffs always open a buyer-initiated browser chat to QuickCart's shared WhatsApp number, never to a seller's saved or legacy connected number. The public `/api/whatsapp/public-config` endpoint returns only that shared number, regardless of the store slug. The buyer reviews and sends the prefilled message from their own WhatsApp account; this is not an automatic QuickCart API send. Each message includes the QuickCart order reference and buyer phone. The webhook routes it to the store only when both values safely identify the saved order; ambiguous or unmatched messages remain unassigned. Seller-owned numbers remain separate and may still be used for seller-operated communication outside this checkout flow.
 
 ## Meta and API service configuration
 
@@ -25,12 +25,23 @@ Optional:
 
 - `WHATSAPP_GRAPH_API_VERSION` — Graph API version; defaults to `v27.0`. The public sender-status endpoint uses this to fetch the number's display phone.
 - `WHATSAPP_ORDER_UPDATE_TEMPLATE` — approved Utility template for customer order updates outside an open customer-service window. It is sent only after explicit customer opt-in is recorded for that store/customer.
-- `WHATSAPP_SELLER_ORDER_TEMPLATE` — approved Utility template for optional seller new-order alerts, sent to the store's saved vendor contact from QuickCart's shared number.
+- `WHATSAPP_SELLER_ORDER_TEMPLATE` — approved Utility template required for enabled seller new-order alerts. QuickCart sends from its shared number to the store's saved vendor contact (the seller's own number); the template body parameters are store name, order reference, buyer name, and order total.
 - `WHATSAPP_TEMPLATE_LANGUAGE` — template language; defaults to `en_US`.
+- `CRON_SECRET` — strong random secret required by the protected Vercel job that retries seller alerts from the durable notification outbox.
 
 In Meta, configure the QuickCart WhatsApp Business account/phone number, the app's required WhatsApp messaging permissions and review/production access, and a webhook callback at `https://quickcart-api-f7x7.onrender.com/api/webhooks/whatsapp`. Subscribe the app to `messages`. The endpoint verifies `X-Hub-Signature-256` against the raw body before persisting events. Subscribe to `account_update`, `history`, `smb_app_state_sync`, and `smb_message_echoes` only if an existing legacy seller coexistence connection still uses those events.
 
 The shared sender is not considered production-ready until the actual Meta app, permissions, number, webhook, templates, API secrets, and live delivery have been verified in the deployed environment.
+
+## Seller new-order alerts and retries
+
+Buyer checkout and seller alerts have different recipients: buyers start a chat with QuickCart's **shared inbox**; when a seller opts in, a separate approved template alert is sent **from QuickCart's shared number to that store's saved vendor contact number**. That saved number is the seller's own phone and is never substituted as the buyer checkout destination. The store setting starts off for new stores; sellers must enable it and save their settings.
+
+An enabled alert requires a valid saved seller phone, `WHATSAPP_SELLER_ORDER_TEMPLATE` approved by Meta in `WHATSAPP_TEMPLATE_LANGUAGE`, and the configured QuickCart shared sender. The seller settings screen reports these readiness checks, tracks queued/failed alerts, and exposes a manual retry. A missing prerequisite leaves an alert in `needs_configuration` rather than silently marking it sent.
+
+Seller alerts use the MongoDB `notification_outbox` with an idempotent order key. Transient send failures are retained and retried with exponential backoff; the Vercel cron at `/api/jobs/retry-seller-order-alerts` scans due alerts every five minutes. Set `CRON_SECRET` in the production Vercel environment; the job validates `Authorization: Bearer <CRON_SECRET>`. The endpoint sends at most 20 due alerts per run. Keep the deployment plan's Vercel Cron limits compatible with the configured five-minute schedule. Sellers can also retry pending/failed alerts in **Store settings** after correcting configuration.
+
+`sent` in the outbox means the WhatsApp API accepted the send request and returned a message ID. It does **not** prove delivery to the seller's handset or that the seller read it. Meta can reject or fail delivery because of recipient, template, policy, quality, account, or provider issues. If a request times out after Meta accepted it, a retry may result in a duplicate alert; the provider does not provide an end-to-end exactly-once delivery guarantee. Do not tell sellers that WhatsApp alerts are guaranteed.
 
 ## Shared sending, customer consent, and the service window
 
@@ -67,5 +78,7 @@ Sellers open **Workspace → WhatsApp Inbox**. Store-scoped conversations from t
 8. Test replies to QuickCart outbound messages with and without WhatsApp context, order-reference routing, delivery status updates, duplicate webhooks, STOP across stores, and START scoped to its safely resolved store.
 9. Confirm `/api/whatsapp/embedded-signup/config` and `POST /api/whatsapp/connection` return `WHATSAPP_SELLER_CONNECTIONS_DISABLED`; confirm sellers can use QuickCart messaging without a connected seller account.
 10. Test any legacy seller-number conversations remain store-scoped and read-only, and that removing old local access does not affect the shared QuickCart sender.
+11. Enable seller alerts for a test store with a valid vendor phone, confirm the alert comes **from QuickCart's shared phone-number ID to the seller's saved number**, and verify the template parameters. Test opt-out, missing template/sender, invalid recipient, transient provider failure, outbox retry, manual retry, cron authorization, and the settings status screen. Confirm the cron runs in production with `CRON_SECRET` set.
+12. Treat an API `messageId` as acceptance only. Verify Meta delivery-status events and document unresolved/rejected alert states; do not equate API acceptance with handset delivery/read.
 
-Code-level tests do not establish Meta approval, live delivery, template approval, or production secrets. Complete the checklist in the deployed Meta and API environments before launch.
+Code-level tests do not establish Meta approval, live delivery, template approval, cron execution, production secrets, or Vercel plan compatibility. Complete the checklist in the deployed Meta, Vercel, and API environments before launch.
