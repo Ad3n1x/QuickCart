@@ -13,11 +13,15 @@ const packageJson = JSON.parse(read("package.json"));
 const html = read("index.html");
 const main = read("src/main.jsx");
 const apiClient = read("src/lib/api.js");
-const app = [read("src/App.jsx"), read("src/app/App.jsx"), read("src/lib/order-utils.js"), read("src/lib/identity.js"), read("src/lib/navigation.js"), read("src/features/dashboard/DashboardViews.jsx"), read("src/features/storefront/PublicStore.jsx"), read("src/lib/checkout-id.js"), read("src/lib/cart-quantity.js"), read("src/features/auth/AuthViews.jsx"), read("src/features/auth/PasswordRecovery.jsx"), read("src/features/marketing/Landing.jsx"), read("src/features/receipts/ReceiptScanner.jsx"), read("src/features/receipts/OrderReceiptModal.jsx"), read("src/components/common/SharedUI.jsx"), read("src/components/forms/PhoneField.jsx")].join("\n");
+const app = [read("src/App.jsx"), read("src/app/App.jsx"), read("src/lib/order-utils.js"), read("src/lib/identity.js"), read("src/lib/navigation.js"), read("src/lib/shared-cart.js"), read("src/features/dashboard/DashboardViews.jsx"), read("src/features/storefront/PublicStore.jsx"), read("src/lib/checkout-id.js"), read("src/lib/cart-quantity.js"), read("src/features/auth/AuthViews.jsx"), read("src/features/auth/PasswordRecovery.jsx"), read("src/features/marketing/Landing.jsx"), read("src/features/receipts/ReceiptScanner.jsx"), read("src/features/receipts/OrderReceiptModal.jsx"), read("src/components/common/SharedUI.jsx"), read("src/components/forms/PhoneField.jsx")].join("\n");
 const css = read("src/styles/main.css");
 const serviceWorker = read("public/sw.js");
 const vite = read("vite.config.js");
-const api = [read("api/index.js"), read("server/src/config/database.js"), read("server/src/middleware/auth.js"), read("server/src/services/email.js"), read("server/src/services/payments.js"), read("server/src/services/stores.js"), read("server/src/config/plans.js"), read("server/src/utils/identity.js"), read("server/src/routes/customer-auth.js"), read("server/src/routes/seller-auth.js"), read("server/src/routes/account-password-recovery.js"), read("server/src/routes/store.js"), read("server/src/routes/payments.js"), read("server/src/routes/discounts.js"), read("server/src/routes/orders.js"), read("server/src/utils/order-cancellation-policy.js"), read("server/src/services/order-pricing.js"), read("server/src/services/inventory.js"), read("server/src/services/notification-outbox.js")].join("\n");
+const apiIndex = read("api/index.js");
+const whatsappPublicConfigStart = apiIndex.indexOf("app.get('/api/whatsapp/public-config'");
+const whatsappPublicConfigEnd = apiIndex.indexOf("const whatsappMessageRateLimit", whatsappPublicConfigStart);
+const whatsappPublicConfigRoute = apiIndex.slice(whatsappPublicConfigStart, whatsappPublicConfigEnd);
+const api = [apiIndex, read("server/src/config/database.js"), read("server/src/middleware/auth.js"), read("server/src/services/email.js"), read("server/src/services/payments.js"), read("server/src/services/stores.js"), read("server/src/config/plans.js"), read("server/src/utils/identity.js"), read("server/src/routes/customer-auth.js"), read("server/src/routes/seller-auth.js"), read("server/src/routes/account-password-recovery.js"), read("server/src/routes/store.js"), read("server/src/routes/payments.js"), read("server/src/routes/discounts.js"), read("server/src/routes/orders.js"), read("server/src/utils/order-cancellation-policy.js"), read("server/src/services/order-pricing.js"), read("server/src/services/inventory.js"), read("server/src/services/notification-outbox.js")].join("\n");
 const workflow = read(".github/workflows/deploy-pages.yml");
 const vercel = JSON.parse(read("vercel.json"));
 const vercelCsp = vercel.headers.flatMap(rule => rule.headers || []).find(header => header.key === "Content-Security-Policy")?.value || "";
@@ -33,6 +37,7 @@ const paymentReceiptUpload = read("src/components/forms/PaymentReceiptUpload.jsx
 const paymentReceiptRules = read("src/lib/payment-receipt.js");
 const paymentReceiptOcr = read("src/lib/payment-receipt-ocr.js");
 const sellerDashboard = read("src/features/dashboard/DashboardViews.jsx");
+const sellerWhatsAppSettings = read("src/features/dashboard/WhatsAppConnectionSettings.jsx");
 
 check("Product modal CSS uses real line breaks and does not contain escaped newline tokens",
   !css.includes("\\n") &&
@@ -65,12 +70,13 @@ check("Tailwind v4 PostCSS is configured with QuickCart semantic design tokens a
   /customer-tracking-toggle/.test(app));
 check("Package exposes build, API-server, and local-development commands",
   Boolean(packageJson.scripts?.build && packageJson.scripts?.server && packageJson.scripts?.dev));
-check("Storefront carts persist for guests and customers, stay store-scoped, and merge guest items on sign-in",
-  /qc_cart:/.test(app) && /emailOf\(customer\?\.email\)/.test(app) &&
-  /storeId\+":"\+\(email\|\|"guest"\)/.test(app) &&
-  /localStorage\.getItem\("qc_cart:"\+storeId\+":guest"\)/.test(app) &&
-  /localStorage\.setItem\("qc_cart:"\+owner,JSON\.stringify\(cart\)\)/.test(app) &&
-  /localStorage\.removeItem\("qc_cart:"\+storeId\+":guest"\)/.test(app));
+check("Marketplace and seller storefront share a persistent cart with legacy storefront-cart migration and cross-tab syncing",
+  /SHARED_CART_STORAGE_KEY\s*=\s*"qc_marketplace_cart"/.test(app) &&
+  /readSharedShoppingCart/.test(app) && /writeSharedShoppingCart/.test(app) &&
+  /subscribeToSharedShoppingCart/.test(app) &&
+  /LEGACY_STOREFRONT_CART_PREFIX\s*=\s*"qc_cart:"/.test(app) &&
+  /cart\[productId\]\s*=\s*\(Number\(cart\[productId\]\)\s*\|\|\s*0\)\s*\+\s*quantity/.test(app) &&
+  /window\.addEventListener\("storage",\s*sync\)/.test(app));
 check("Customer order history requires a customer-authenticated API route",
   /app\.get\('\/api\/customer\/orders',customerAuth/.test(api));
 check("Guest checkout accepts customer details without registration while validating optional customer sessions",
@@ -150,10 +156,14 @@ check("Marketplace offers receipt uploads and auto-refreshed order monitoring in
   /customer-status/.test(marketplace) &&
   /window\.setInterval\(refreshNow,12000\)/.test(marketplace) &&
   /uploadMarketplaceOrderReceipt/.test(marketplace));
-check("Seller settings separate buyer WhatsApp handoff from QuickCart's shared API sender",
-  /This number is for buyer-initiated WhatsApp handoff only/.test(sellerDashboard) &&
-  /QuickCart API messages use the shared QuickCart sender shown below/.test(sellerDashboard) &&
-  /WhatsAppSharedSenderSettings/.test(sellerDashboard));
+check("Seller settings distinguish the private alert recipient from QuickCart's shared WhatsApp sender",
+  /This is your seller contact number and the recipient for your alerts/.test(sellerDashboard) &&
+  /Buyer handoffs still open QuickCart's shared WhatsApp inbox/.test(sellerDashboard) &&
+  /Opt in to new marketplace-order alerts from QuickCart's shared sender to your saved seller contact number/.test(sellerDashboard) &&
+  /WhatsAppSharedSenderSettings/.test(sellerDashboard) &&
+  /Recent seller alert history/.test(sellerDashboard) &&
+  /API accepted/.test(sellerDashboard) &&
+  /Seller inbox replies and eligible order updates sent by QuickCart use the shared QuickCart number/.test(sellerWhatsAppSettings));
 check("Shared modal supports labeled dialogs, focus management, keyboard dismissal, and optional closed state",
   /export function Modal\(\{open=true/.test(sharedUI) &&
   /aria-modal="true" aria-labelledby=\{titleId\}/.test(sharedUI) &&
@@ -181,13 +191,18 @@ check("Deployment workflow checks backend syntax and verifies live sitemap files
 
 check("Restored cart is not cleared before storefront products finish loading",
   /if\(!data\?\.store\|\|!Array\.isArray\(data\?\.products\)\)return;/.test(app));
+check("Storefront stock reconciliation prunes only its own products and preserves other sellers in the shared cart",
+  /const next=\{\.\.\.prev\};\s*let changed=false;\s*for\(const x of p\)/.test(app) &&
+  /if\(qty>0\)next\[x\.id\]=qty;else delete next\[x\.id\]/.test(app) &&
+  /return changed\?next:prev/.test(app));
 
 check("Adding the first product automatically focuses the cart without a cart/tracking toggle",
   /const adding=Number\(delta\)>0;\s*if\(adding&&cartCount===0\)setFocusCartAfterAdd\(true\)/.test(app) &&
   /if\(!focusCartAfterAdd\|\|!items\.length\)return;setFocusCartAfterAdd\(false\);requestAnimationFrame\(\(\)=>document\.getElementById\("public-checkout"\)\?\.scrollIntoView/.test(app) &&
   !/setPanelsExpanded|panelsExpanded|panelsPreferenceStore/.test(app));
-check("Guest cart quantities merge with the signed-in customer cart instead of overwriting matching products",
-  /const merged=\{\.\.\.safeSaved\};if\(email\)for\(const \[id,qty\] of Object\.entries\(safeGuest\)\)merged\[id\]=\(Math\.max\(0,Number\(merged\[id\]\)\|\|0\)\+Math\.max\(0,Number\(qty\)\|\|0\)\)/.test(app));
+check("Legacy guest and matching customer storefront carts merge into the shared bag without importing another customer’s cart",
+  /owner !== "guest" && \(!email \|\| owner !== email\)/.test(app) &&
+  /cart\[productId\] = \(Number\(cart\[productId\]\) \|\| 0\) \+ quantity/.test(app));
 
 check("Storefront order tracking opens on demand in an accessible modal while preserving order actions",
   /className="customer-tracking-modal"/.test(app) &&
@@ -301,7 +316,7 @@ check("Checkout summary appears only when populated and order tracking is modal-
   app.includes('hasCheckoutItems&&(<section id="public-checkout" className="panel public-checkout">') &&
   /className="customer-tracking-modal"/.test(app) &&
   /trackingVisible&&<CustomerOrderStatus/.test(app) &&
-  /\(hasCheckoutItems\|\|trackingVisible\)&&/.test(app) &&
+  /\(hasCheckoutItems\|\|trackingVisible\|\|whatsAppFallback\)&&/.test(app) &&
   /saved\.filter\(o=>o&&o\.id!=null&&o\.storeId!=null&&String\(o\.storeId\)===String\(storeId\)\)/.test(app));
 
 check("Customer order tracking deduplicates repeated order IDs, idempotency keys, and immediate duplicate submissions",
@@ -322,21 +337,42 @@ check("Service worker refreshes cached shell and fetches JS/CSS assets network-f
   serviceWorker.includes("const isAsset = /\\.(?:js|css)(?:$|\\?)/i") &&
   serviceWorker.includes("fetch(request, { cache: 'no-store' })"));
 
-check("WhatsApp checkout uses each store's connected or contact number, with an explicit shared fallback and order reference",
-  /const whatsappUrl="https:\/\/wa\.me\/"\+phoneDigits\+"\?text="\+encodeURIComponent\(text\)/.test(app) &&
-  /const whatsappConfig=await api\("\/api\/whatsapp\/public-config\?storeSlug="\+encodeURIComponent\(s\.slug\|\|storeSlug\)\)/.test(app) &&
+check("Storefront and Marketplace buyer handoffs use QuickCart's shared WhatsApp number with order-routing identifiers",
+  /const phoneDigits=whatsappConfig\?\.sharedNumber===true\?configuredPhone:""/.test(app) &&
+  !/const storeContact=/.test(app) &&
   /"QuickCart Order Reference: "\+order\.orderId/.test(app) &&
-  /const connectedNumber\s*=\s*connectionStatus\.connected\s*\?\s*normalizeWhatsAppPhone\(connection\?\.displayPhoneNumber\)\s*:\s*''/.test(api) &&
-  /const contactNumber\s*=\s*normalizeWhatsAppPhone\(store\.vendorPhone\)/.test(api) &&
-  /sharedNumber\s*:\s*true/.test(api) &&
-  /app\.get\('\/api\/whatsapp\/public-config'/.test(api) &&
+  /const shared = await sharedWhatsAppPublicConfig\(\)/.test(whatsappPublicConfigRoute) &&
+  /return res\.json\(shared\)/.test(whatsappPublicConfigRoute) &&
+  !/vendorPhone|whatsappPhone|getWhatsAppConnection/.test(whatsappPublicConfigRoute) &&
+  /api\("\/api\/whatsapp\/public-config"\)/.test(marketplace) &&
+  /sharedWhatsAppUrl\(config,result\.text\)/.test(marketplace) &&
+  /"QuickCart Order Reference: "\+response\.orderId/.test(marketplace) &&
+  /t\("Phone"\)\+": "\+internationalPhone/.test(marketplace) &&
+  !marketplace.includes("phoneForWhatsApp(group.store.whatsappPhone||group.store.vendorPhone)") &&
+  /retryWhatsAppHandoff/.test(marketplace) &&
   !app.includes("https://api.whatsapp.com/send?phone="));
 
-check("Checkout opens WhatsApp safely and validates the selected store number before creating an order",
+const publicStoreRoutes=read("server/src/routes/store.js").slice(read("server/src/routes/store.js").indexOf("app.get('/api/marketplace'"));
+check("Seller order alerts target the saved seller phone from QuickCart's shared sender and have durable retry, status, and delivery-failure paths",
+  /useSharedSender:true/.test(api) && /to:recipient/.test(api) &&
+  /notificationType:"seller_new_order"/.test(api) && /markNotificationNeedsConfiguration/.test(api) &&
+  /markNotificationDeliveryFailed/.test(api) && /findDueNotifications/.test(api) &&
+  /api\/jobs\/retry-seller-order-alerts/.test(api) && /CRON_SECRET/.test(api) &&
+  /api\/store\/whatsapp-order-alerts/.test(api) &&
+  /whatsappSenderConfigured:sharedWhatsAppSenderConfigured/.test(apiIndex) &&
+  !/vendorPhone|whatsappPhone|whatsappInboxConnected/.test(publicStoreRoutes) &&
+  vercel.crons?.some(cron=>cron.path==="/api/jobs/retry-seller-order-alerts"&&cron.schedule==="*/5 * * * *"));
+
+check("Storefront order creation completes before optional shared WhatsApp lookup; unavailable handoff retains tracking and a retry path",
   app.indexOf('whatsappWindow=window.open("about:blank","_blank")') >= 0 &&
-  app.indexOf('whatsappWindow=window.open("about:blank","_blank")') < app.indexOf('const whatsappConfig=await api("/api/whatsapp/public-config?storeSlug="+encodeURIComponent(s.slug||storeSlug))') &&
-  app.indexOf('const whatsappConfig=await api("/api/whatsapp/public-config?storeSlug="+encodeURIComponent(s.slug||storeSlug))') < app.indexOf('if(phoneDigits.length<8||phoneDigits.length>15)') &&
-  app.indexOf('if(phoneDigits.length<8||phoneDigits.length>15)') < app.indexOf('order=await api("/api/orders"'));
+  app.indexOf('whatsappWindow=window.open("about:blank","_blank")') < app.indexOf('order=await api("/api/orders"') &&
+  app.indexOf('order=await api("/api/orders"') < app.indexOf('try{whatsappConfig=await api("/api/whatsapp/public-config")}') &&
+  /let whatsappConfig=null,whatsappConfigError=null/.test(app) &&
+  /catch\(error\)\{whatsappConfigError=error\}/.test(app) &&
+  /clearCheckoutRequestId\(clientOrderKey\);/.test(app) &&
+  /Order created and saved\. QuickCart's shared WhatsApp number is not configured yet/.test(app) &&
+  /Order created and saved\. QuickCart's shared WhatsApp number is temporarily unavailable/.test(app) &&
+  /onClick=\{retryWhatsAppHandoff\}/.test(app));
 check("Checkout has a per-store duplicate-submit lock and stable retry idempotency key",
   /quickcart_checkout_lock:/.test(app) &&
   /sessionStorage\.getItem\(checkoutLockKey\)==="1"/.test(app) &&

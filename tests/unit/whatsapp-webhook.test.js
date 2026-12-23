@@ -45,8 +45,10 @@ function fakeDatabase(customerRecords = [], orderRecords = [], connectionRecords
   const whatsappConnections = new Map(connectionRecords.map(record => [String(record.storeId), { ...record }]));
   const whatsappNumberOwners = new Map();
   const whatsappContacts = [];
+  const notificationOutbox = new Map();
   return {
     documents,
+    notificationOutbox,
     customerRecords,
     orderRecords,
     routeRecords,
@@ -168,6 +170,19 @@ function fakeDatabase(customerRecords = [], orderRecords = [], connectionRecords
           }
         };
       }
+      if (name === 'notification_outbox') {
+        return {
+          async findOne(filter) { return [...notificationOutbox.values()].find(document => matches(document, filter)) || null; },
+          async updateOne(filter, update) {
+            const document = [...notificationOutbox.values()].find(item => matches(item, filter));
+            if (document) {
+              Object.assign(document, update.$set || {});
+              for (const key of Object.keys(update.$unset || {})) { const parent = key.split('.').slice(0, -1).reduce((value, part) => value?.[part], document); if (parent) delete parent[key.split('.').at(-1)]; }
+            }
+            return { modifiedCount: document ? 1 : 0, matchedCount: document ? 1 : 0 };
+          }
+        };
+      }
       assert.equal(name, 'whatsapp_webhook_events');
       return {
         async findOne(filter) { return [...documents.values()].find(document => matches(document, filter)) || null; },
@@ -247,6 +262,27 @@ test('POST persists incoming WhatsApp messages and status updates after valid HM
   assert.equal(database.documents.get('message:phone-123:wamid.in.2').content.media.id, 'media-1');
   assert.equal(database.documents.get('status:phone-123:wamid.out.1:delivered:1766000002').status, 'delivered');
   assert.equal(database.documents.get('outbound:wamid.out.1').deliveryStatus, 'delivered');
+});
+
+test('WhatsApp delivery failure requeues a seller new-order outbox alert with backoff', async () => {
+  const database = fakeDatabase();
+  const eventKey = 'seller-order-created:order-alert-1';
+  database.documents.set(eventKey, { eventKey, eventType: 'outbound', notificationType: 'seller_new_order', phoneNumberId: 'phone-123', messageId: 'wamid.seller-alert', deliveryStatus: 'sent' });
+  const outbox = { _id: eventKey, notificationType: 'seller_new_order', state: 'sent', attempts: 1, result: { messageId: 'wamid.seller-alert' } };
+  database.notificationOutbox.set(eventKey, outbox);
+  const handlers = createWhatsAppWebhookHandlers({ appSecret: 'test-app-secret', db: async () => database });
+  const payload = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: 'phone-123' },
+    statuses: [{ id: 'wamid.seller-alert', recipient_id: '2347033455023', status: 'failed', timestamp: '1766000002', errors: [{ code: 131026, title: 'Message undeliverable' }] }]
+  } }] }] };
+  const res = response();
+  await handlers.receive(signedRequest(payload), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(outbox.state, 'failed');
+  assert.equal(outbox.lastErrorCode, 'WHATSAPP_DELIVERY_FAILED');
+  assert.equal(outbox.deliveryProviderCode, '131026');
+  assert.ok(new Date(outbox.nextAttemptAt).getTime() > new Date(outbox.failedAt).getTime());
+  assert.equal(database.documents.get(eventKey).deliveryStatus, 'failed');
 });
 
 test('POST deduplicates repeated message and status deliveries', async () => {

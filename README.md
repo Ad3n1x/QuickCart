@@ -1,6 +1,6 @@
 # QuickCart by AD3N1X
 
-**QuickCart** is an independent business and shopping platform created by **Adeniran Victor Adebowale**, who publishes software under the developer identity **AD3N1X**. It serves shoppers, independent sellers and businesses of every size worldwide, with practical storefront, product catalogue and order-management tools that help small businesses sell and grow. Sellers can use WhatsApp-connected customer handoff workflows with a valid international WhatsApp contact.
+**QuickCart** is an independent business and shopping platform created by **Adeniran Victor Adebowale**, who publishes software under the developer identity **AD3N1X**. It serves shoppers, independent sellers and businesses of every size worldwide, with practical storefront, product catalogue and order-management tools that help small businesses sell and grow. Buyer order handoffs from storefront and Marketplace checkout open QuickCart's shared WhatsApp number; the buyer-sent order reference and phone let QuickCart route each message to the correct store. A seller's own WhatsApp number remains distinct and is not the buyer checkout destination; when a seller opts in and required template/sender configuration is active, QuickCart separately sends a new-order alert to that saved seller number from the shared sender. Provider acceptance is not guaranteed handset delivery.
 
 ## Live application
 
@@ -50,6 +50,7 @@ The feature list below describes the documented current application scope, not c
 - Seller order management, including manually adding orders.
 - Customer shopping and WhatsApp checkout workflows.
 - Order tracking and customer-facing order status updates.
+- Opt-in seller new-order WhatsApp alerts to the seller's saved contact number from QuickCart's shared sender (requires an approved template and configured sender; delivery is not guaranteed).
 - Seller-triggered WhatsApp status-message drafts for supported order workflows.
 - Customer and seller account workflows.
 - Store-scoped order and product data.

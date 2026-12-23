@@ -27,7 +27,7 @@ const areas=[
  ["Delivery","Delivery assignments, tracking references and status history.",Truck,"BUSINESS OS"],
  ["Discounts & referrals","Promotional codes and referral workflows.",Tag,"BUSINESS OS"],
  ["Business insights","Explainable recommendations for stock and payment review.",Lightbulb,"BUSINESS OS"],
- ["WhatsApp handoff","International phone formatting and seller-directed customer conversations.",Link2,"CORE"]
+ ["WhatsApp handoff","Buyer-started order messages to QuickCart's shared inbox, routed to the relevant store.",Link2,"CORE"]
 ];
 const mcpTools=[
  ["quickcart_store_profile","Store","Read","Read the connected store profile.",{}, {store:{name:"Northstar Studio",slug:"northstar-studio"},scope:"one selected store"}],

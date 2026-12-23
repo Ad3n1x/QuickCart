@@ -5,7 +5,7 @@ async function api(path,options={}){
   const isAdminRequest=path.startsWith("/api/admin/");
   const isAdminLogin=path==="/api/admin/auth/login";
   const isAuthRequest=/^\/api\/(?:customer\/)?auth\//.test(path)||path==="/api/me"||isAdminLogin;
-  const timeoutMs=isAuthRequest?60000:(path.startsWith("/api/storefront/")?20000:45000);
+  const timeoutMs=isAuthRequest?60000:(path==="/api/whatsapp/public-config"?12000:path.startsWith("/api/storefront/")?20000:45000);
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try{
     const isPublicStorefront=path.startsWith("/api/storefront/")||path==="/api/marketplace";

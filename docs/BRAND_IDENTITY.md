@@ -23,7 +23,7 @@ It combines:
 - Seller order and customer workflows.
 - A marketplace experience for discovering participating independent sellers.
 - Supported customer checkout and order tracking workflows.
-- Seller-triggered WhatsApp handoff and message drafting.
+- Buyer-initiated WhatsApp order handoffs to QuickCart's shared inbox, plus seller-triggered message drafts.
 
 The positioning describes the product's current documented scope. Do not add AI-assisted decisions, autonomous actions, automatic WhatsApp delivery notifications, escrow, payment custody, guaranteed delivery, or other capabilities unless the implementation is shipped and verified.
 
@@ -42,7 +42,7 @@ Primary description:
 
 Short description:
 
-> A business and shopping platform for independent commerce, with WhatsApp-connected seller communication.
+> A business and shopping platform for independent commerce, with buyer-initiated WhatsApp order handoffs to QuickCart's shared inbox and seller communication tools.
 
 Creator attribution:
 
@@ -51,7 +51,7 @@ Creator attribution:
 ## Accuracy rules
 
 1. Describe only features that are implemented and available in the current application.
-2. Distinguish a seller-triggered WhatsApp handoff or prefilled message from automatic messaging.
+2. Distinguish buyer-sent WhatsApp handoffs to QuickCart's shared inbox, seller-triggered message drafts and automatic API sends; state who sends each message and who receives it.
 3. State that buyers arrange payment directly with sellers in the current checkout model.
 4. Do not imply that QuickCart holds buyer funds, provides escrow, guarantees sellers or fulfils every delivery.
 5. Do not publish seller counts, customer counts, transaction totals, testimonials, ratings or growth claims without verifiable evidence.

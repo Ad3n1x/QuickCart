@@ -27,6 +27,63 @@ test("landing navigation expands accessibly without narrow-screen overflow", asy
   await expect(page.getByRole("button", { name: "Open navigation menu" })).toHaveAttribute("aria-expanded", "false");
 });
 
+test("storefront shared-cart navigation and review notice stay usable on narrow screens", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("qc_marketplace_cart", JSON.stringify({ "other-seller-item": 2 })));
+  await page.route("**/api/storefront/responsive-store", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      store: { id: "responsive-store", storeName: "Responsive Store", slug: "responsive-store", deliveryEnabled: false },
+      products: []
+    })
+  }));
+  await page.route("**/api/marketplace", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ stores: [], products: [] })
+  }));
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/store/responsive-store");
+
+  const notice = page.locator(".public-shared-cart-note");
+  const reviewButton = page.getByRole("button", { name: "Review shared cart" });
+  const marketplaceLink = page.getByRole("link", { name: "Browse all stores in the Marketplace" });
+  await expect(notice).toContainText("2 more items in your shared QuickCart cart");
+  await expect(reviewButton).toBeVisible();
+  await expect(marketplaceLink).toBeVisible();
+
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 740 });
+    const dimensions = await page.evaluate(() => {
+      const bounds = selector => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, width: rect.width };
+      };
+      return {
+        viewport: document.documentElement.clientWidth,
+        page: document.documentElement.scrollWidth,
+        nav: bounds(".public-store-nav"),
+        actions: bounds(".public-nav-actions"),
+        marketplace: bounds(".public-marketplace-link"),
+        notice: bounds(".public-shared-cart-note"),
+        review: bounds(".public-shared-cart-action")
+      };
+    });
+    expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport + 1);
+    expect(dimensions.nav.right).toBeLessThanOrEqual(dimensions.viewport + 1);
+    expect(dimensions.actions.right).toBeLessThanOrEqual(dimensions.viewport + 1);
+    expect(dimensions.marketplace.right).toBeLessThanOrEqual(dimensions.viewport + 1);
+    expect(dimensions.notice.right).toBeLessThanOrEqual(dimensions.viewport + 1);
+    expect(dimensions.review.right).toBeLessThanOrEqual(dimensions.notice.right + 1);
+  }
+
+  await reviewButton.click();
+  await expect(page).toHaveURL(/\/marketplace\?cart=1$/);
+  await expect(page.getByRole("dialog", { name: /Shopping cart/ })).toBeVisible();
+});
+
 test("marketplace catalogue remains within a 320px viewport", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.route("**/api/marketplace", route => route.fulfill({

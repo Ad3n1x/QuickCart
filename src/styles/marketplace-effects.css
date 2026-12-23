@@ -179,6 +179,18 @@ html[data-theme="contrast"] .marketplace-page .market-appearance-button{border:2
 html[data-theme="contrast"] .marketplace-page .market-hero{border-bottom:2px solid #000;background:#fff!important;color:#000}
 html[data-theme="contrast"] .marketplace-page :is(.market-hero h1,.market-section-head h2,.market-results h2,.market-product-info h3){color:#000}
 html[data-theme="contrast"] .marketplace-page :is(.market-add-button,.market-checkout-button,.market-checkout-all,.market-categories button.active,.market-art-one){border:2px solid #000!important;background:#000!important;color:#fff!important}
+.marketplace-page .market-product-quantity{border-color:color-mix(in srgb,var(--accent) 22%,var(--border));background:color-mix(in srgb,var(--accent) 5%,var(--surface))}
+.marketplace-page .market-product-quantity button:last-child{border-color:var(--accent);background:var(--accent);color:var(--accent-contrast,#fff)}
+html[data-theme="dark"] .marketplace-page .market-product-quantity{border-color:var(--border);background:var(--surface-2)}
+html[data-theme="dark"] .marketplace-page .market-product-quantity>span b{color:var(--ink)}
+html[data-theme="dark"] .marketplace-page .market-product-quantity>span small{color:var(--muted)}
+html[data-theme="dark"] .marketplace-page .market-product-quantity button:not(:last-child){border-color:var(--border);background:var(--surface);color:var(--accent)}
+html[data-theme="dark"] .marketplace-page .market-product-quantity button:last-child{border-color:var(--accent);background:var(--accent);color:#fff}
+html[data-theme="contrast"] .marketplace-page .market-product-quantity{border:2px solid #000;background:#fff}
+html[data-theme="contrast"] .marketplace-page .market-product-quantity>span :is(b,small){color:#000}
+html[data-theme="contrast"] .marketplace-page .market-product-quantity button{border:2px solid #000;background:#fff;color:#000}
+html[data-theme="contrast"] .marketplace-page .market-product-quantity button:last-child{background:#000;color:#fff}
+html[data-theme="contrast"] .marketplace-page .market-product-quantity button:focus-visible{outline-color:#000}
 @media(max-width:760px){.marketplace-page .market-appearance-button{min-height:40px;padding:8px 9px;font-size:11px}}
 @media(max-width:420px){
   .marketplace-page .market-nav{gap:5px;padding-inline:8px}

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { markNotificationDeliveryFailed } from '../services/notification-outbox.js';
 
 const DECIMAL_DIGITS = Object.freeze(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 const EVENT_RETENTION_DAYS = 30;
@@ -746,6 +747,13 @@ export function createWhatsAppWebhookHandlers({
                 { eventType: 'outbound', phoneNumberId, messageId },
                 { $set: { deliveryStatus: state, deliveryTimestamp: timestamp, deliveryErrors: errors, deliveryUpdatedAt: receivedAt } }
               );
+              if (state === 'failed') {
+                const outbound = await events.findOne({ eventType: 'outbound', phoneNumberId, messageId }, { projection: { eventKey: 1, notificationType: 1 } });
+                if (outbound?.notificationType === 'seller_new_order' || String(outbound?.eventKey || '').startsWith('seller-order-created:')) {
+                  const providerCode = String(errors[0]?.code || '').match(/^[A-Z0-9_-]{1,32}$/i)?.[0] || '';
+                  await markNotificationDeliveryFailed(database, { key: outbound.eventKey, providerCode, now: () => receivedAt });
+                }
+              }
               processed += 1;
             }
           }

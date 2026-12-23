@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { registerOrderRoutes } from "../../server/src/routes/orders.js";
 import { createMemoryDatabase } from "../helpers/memory-mongo.js";
 
-function createHarness({stock=5,sellerWhatsApp=false,sendWhatsAppTemplate,sendGuestOrderRecoveryEmail,customerAuthMiddleware}={}) {
+function createHarness({stock=5,sellerWhatsApp=false,sendWhatsAppTemplate,whatsappSenderConfigured,sendGuestOrderRecoveryEmail,customerAuthMiddleware}={}) {
  const {state,collection}=createMemoryDatabase({
   products:[{id:"p-1",storeId:"store-1",name:"Classic Tee",price:2500,stock,active:true}],
   stores:[{id:"store-1",deliveryEnabled:true,deliveryFee:300,vendorPhone:sellerWhatsApp?"2347033455023":"",whatsappOrderNotificationsEnabled:sellerWhatsApp,storeName:"Test Store",slug:"test-store"}],
@@ -20,10 +20,10 @@ function createHarness({stock=5,sellerWhatsApp=false,sendWhatsAppTemplate,sendGu
   customerAuth:customerAuthMiddleware||((_req,_res,next)=>next()),
   customerTokenFor:()=>"",now:()=>new Date().toISOString(),
   randomUUID,randomBytes,
-  hashToken:value=>"hash:"+value,getUserStore:async()=>({id:"store-1",deliveryEnabled:true,deliveryFee:300}),
+  hashToken:value=>"hash:"+value,getUserStore:async database=>database.collection("stores").findOne({id:"store-1"}),
   jwt:{verify:()=>({role:"customer",sub:"customer-1",email:"customer@example.com"})},
   jwtSecret:"test-secret",emailPattern:/^[^@\s]+@[^@\s]+\.[^@\s]+$/,
-  sendWhatsAppTemplate,sendGuestOrderRecoveryEmail,sendOrderUpdateEmail:async()=>{}
+  sendWhatsAppTemplate,whatsappSenderConfigured,sendGuestOrderRecoveryEmail,sendOrderUpdateEmail:async()=>{}
  });
  const server=app.listen(0);
  const url=new Promise(resolve=>server.once("listening",()=>resolve("http://127.0.0.1:"+server.address().port)));
@@ -284,12 +284,86 @@ test("marketplace checkout sends an approved WhatsApp order template to an opted
   const data=await response.json();
   assert.equal(response.status,201);
   assert.equal(sent.length,1);
+  assert.equal(sent[0].useSharedSender,true);
   assert.equal(sent[0].to,"2347033455023");
   assert.equal(sent[0].name,"quickcart_seller_new_order");
   assert.deepEqual(sent[0].parameters,["Test Store",data.orderId,"Ada","5000"]);
   assert.equal(h.state.events[0].deliveryStatus,"sent");
   assert.equal(h.state.events[0].messageId,"wamid.seller-order");
+  const alert=h.state.notification_outbox.find(item=>item.notificationType==="seller_new_order");
+  assert.equal(alert.state,"sent");
+  assert.equal(alert.recipient,"2347033455023");
  }finally{h.server.close();if(originalTemplate===undefined)delete process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;else process.env.WHATSAPP_SELLER_ORDER_TEMPLATE=originalTemplate}
+});
+
+test("seller alerts wait in needs-configuration state and can be delivered after setup is fixed",async()=>{
+ const originalTemplate=process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;
+ delete process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;
+ const sent=[];
+ const h=createHarness({sellerWhatsApp:true,sendWhatsAppTemplate:async payload=>{sent.push(payload);return {messageId:"wamid.seller-configured",recipient:payload.to}}});
+ try{
+  const response=await postCheckout(h,{
+   storeId:"store-1",clientOrderId:"00000000-0000-4000-8000-000000000092",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]
+  });
+  assert.equal(response.status,201);
+  assert.equal(sent.length,0);
+  const alert=h.state.notification_outbox.find(item=>item.notificationType==="seller_new_order");
+  assert.equal(alert.state,"needs_configuration");
+  assert.equal(alert.configurationReason,"SELLER_ORDER_TEMPLATE_NOT_CONFIGURED");
+  process.env.WHATSAPP_SELLER_ORDER_TEMPLATE="quickcart_seller_new_order";
+  const retry=await fetch((await h.url)+"/api/store/whatsapp-order-alerts/retry",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+  const retryData=await retry.json();
+  assert.equal(retry.status,200);
+  assert.equal(retryData.sent,1);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].to,"2347033455023");
+  assert.equal(h.state.notification_outbox.find(item=>item.notificationType==="seller_new_order").state,"sent");
+ }finally{h.server.close();if(originalTemplate===undefined)delete process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;else process.env.WHATSAPP_SELLER_ORDER_TEMPLATE=originalTemplate}
+});
+
+test("failed seller alerts retry from the durable outbox through the protected scheduled worker",async()=>{
+ const originalTemplate=process.env.WHATSAPP_SELLER_ORDER_TEMPLATE,originalCronSecret=process.env.CRON_SECRET;
+ process.env.WHATSAPP_SELLER_ORDER_TEMPLATE="quickcart_seller_new_order";
+ process.env.CRON_SECRET="test-cron-secret";
+ let calls=0;
+ const h=createHarness({sellerWhatsApp:true,sendWhatsAppTemplate:async payload=>{calls++;if(calls===1)throw Object.assign(new Error("temporary provider outage"),{code:"WHATSAPP_TEMPORARY"});return {messageId:"wamid.seller-retry",recipient:payload.to}}});
+ try{
+  const response=await postCheckout(h,{
+   storeId:"store-1",clientOrderId:"00000000-0000-4000-8000-000000000091",customerName:"Ada",customerPhone:"08012345678",fulfillment:"pickup",items:[{id:"p-1",quantity:1}]
+  });
+  assert.equal(response.status,201);
+  const alert=h.state.notification_outbox.find(item=>item.notificationType==="seller_new_order");
+  assert.equal(alert.state,"failed");
+  assert.equal(alert.lastErrorCode,"WHATSAPP_TEMPORARY");
+  const status=await fetch((await h.url)+"/api/store/whatsapp-order-alerts");
+  const statusData=await status.json();
+  assert.equal(status.status,200);
+  assert.equal(statusData.counts.failed,1);
+  assert.equal(statusData.counts.attention,1);
+  assert.equal(statusData.readiness.sellerPhoneConfigured,true);
+  assert.equal(statusData.readiness.templateConfigured,true);
+  assert.equal("recipient" in statusData.recent[0],false);
+  h.state.events.push({eventKey:"seller-order-created:"+alert.orderId,deliveryStatus:"failed",deliveryErrors:[{code:"131026"}],deliveryUpdatedAt:new Date()});
+  const providerStatus=await fetch((await h.url)+"/api/store/whatsapp-order-alerts");
+  const providerStatusData=await providerStatus.json();
+  assert.equal(providerStatusData.recent[0].providerDeliveryStatus,"failed");
+  assert.deepEqual(providerStatusData.recent[0].providerDeliveryErrors,["131026"]);
+  const unauthorized=await fetch((await h.url)+"/api/jobs/retry-seller-order-alerts");
+  assert.equal(unauthorized.status,401);
+  alert.nextAttemptAt=new Date(Date.now()-1000);
+  const retry=await fetch((await h.url)+"/api/jobs/retry-seller-order-alerts",{headers:{authorization:"Bearer "+" ".repeat(64)+"test-cron-secret"}});
+  const retryData=await retry.json();
+  assert.equal(retry.status,200);
+  assert.deepEqual({scanned:retryData.scanned,sent:retryData.sent,failed:retryData.failed},{scanned:1,sent:1,failed:0});
+  assert.equal(calls,2);
+  assert.equal(alert.state,"sent");
+  assert.equal(alert.attempts,2);
+  assert.equal(h.state.events[0].messageId,"wamid.seller-retry");
+ }finally{
+  h.server.close();
+  if(originalTemplate===undefined)delete process.env.WHATSAPP_SELLER_ORDER_TEMPLATE;else process.env.WHATSAPP_SELLER_ORDER_TEMPLATE=originalTemplate;
+  if(originalCronSecret===undefined)delete process.env.CRON_SECRET;else process.env.CRON_SECRET=originalCronSecret;
+ }
 });
 
 test("marketplace checkout never sends a seller WhatsApp alert without seller opt-in",async()=>{

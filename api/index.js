@@ -115,7 +115,7 @@ const requireQuickCartSharedSender = result => {
 const sendWhatsAppText = async payload => requireQuickCartSharedSender(await platformWhatsAppSender(payload));
 const sendWhatsAppTemplate = async payload => requireQuickCartSharedSender(await platformWhatsAppSender.sendTemplateMessage(payload));
 
-// Browser click-to-chat may use a store contact or the shared fallback. This lookup is not used to select API senders.
+// Buyer-initiated storefront and Marketplace order handoffs always target QuickCart's shared WhatsApp number.
 async function sharedWhatsAppPublicConfig() {
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -130,31 +130,14 @@ async function sharedWhatsAppPublicConfig() {
   return phoneNumber ? { phoneNumber, displayPhoneNumber: metadata.display_phone_number, inboxConnected: true, sharedNumber: true } : null;
 }
 
-app.get('/api/whatsapp/public-config', async (req, res) => {
+app.get('/api/whatsapp/public-config', async (_req, res) => {
   try {
-    const storeSlug = String(req.query?.storeSlug || '').trim();
-    if (storeSlug) {
-      const database = await db();
-      const store = await database.collection('stores').findOne({ slug: storeSlug }, { projection: { id: 1, vendorPhone: 1 } });
-      if (!store) return res.status(404).json({ error: 'Store not found.' });
-      const connection = await getWhatsAppConnection(database, store.id);
-      const connectionStatus = publicWhatsAppConnection(connection);
-      const connectedNumber = connectionStatus.connected ? normalizeWhatsAppPhone(connection?.displayPhoneNumber) : '';
-      if (connectedNumber) {
-        return res.json({ phoneNumber: connectedNumber, displayPhoneNumber: connection.displayPhoneNumber, inboxConnected: true, sharedNumber: false });
-      }
-      const contactNumber = normalizeWhatsAppPhone(store.vendorPhone);
-      if (contactNumber) return res.json({ phoneNumber: contactNumber, displayPhoneNumber: store.vendorPhone, inboxConnected: false, sharedNumber: false });
-      const shared = await sharedWhatsAppPublicConfig();
-      if (shared) return res.json({ ...shared, inboxConnected: false, sharedNumber: true });
-      return res.status(503).json({ error: "No WhatsApp contact or QuickCart shared fallback is available for this store yet.", code: 'STORE_WHATSAPP_NOT_CONFIGURED' });
-    }
     const shared = await sharedWhatsAppPublicConfig();
-    if (!shared) return res.status(503).json({ error: 'QuickCart WhatsApp is not configured yet.' });
+    if (!shared) return res.status(503).json({ error: "QuickCart's shared WhatsApp number is not configured yet.", code: 'QUICKCART_WHATSAPP_NOT_CONFIGURED' });
     return res.json(shared);
   } catch (error) {
     console.error('WhatsApp public configuration lookup failed:', error?.code || error?.name || 'REQUEST_FAILED');
-    return res.status(503).json({ error: 'WhatsApp number is temporarily unavailable.' });
+    return res.status(503).json({ error: "QuickCart's shared WhatsApp number is temporarily unavailable.", code: 'QUICKCART_WHATSAPP_UNAVAILABLE' });
   }
 });
 const whatsappMessageRateLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many WhatsApp messages. Try again shortly.', code: 'WHATSAPP_RATE_LIMITED' } });
@@ -203,7 +186,7 @@ const { uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransa
 
 app.get('/api/_healthcheck',async(_req,res)=>{try{const database=await db();await database.command({ping:1});const adminRecovery={adminJwtSecret:adminJwtSecret?'configured':'unavailable',passwordBootstrap:adminPasswordHash?'configured':'automatic',brevoApiKey:brevoApiKey?'configured':'unavailable',brevoSender:brevoFromEmail?'configured':'unavailable',frontendUrl:frontendUrl?'configured':'unavailable'};const adminReady=Boolean(adminJwtSecret&&brevoApiKey&&brevoFromEmail&&frontendUrl);const ready=Boolean(jwtSecret&&brevoApiKey&&brevoFromEmail&&adminReady);const webauthn=describeWebAuthnConfig({origin:adminWebAuthnOrigin,rpId:adminWebAuthnRPID,storefrontUrl:frontendUrl});const status={webauthn,database:'connected',authentication:jwtSecret?'configured':'unavailable',emailProvider:brevoApiKey&&brevoFromEmail?'configured':'unavailable',adminRecovery:{...adminRecovery,ready:adminReady}};if(!ready)return res.status(503).json({ok:false,...status});res.json({ok:true,...status});}catch(error){console.error('Health check failed:',error?.message||error);res.status(503).json({ok:false,database:'unavailable',error:'Service dependencies are not ready.'});}});
 
-const routeDependencies = { db, auth, customerAuth, customerTokenFor, tokenFor, hashToken, emailPattern, createOtp, sendVerificationEmail, sendOrderUpdateEmail, sendGuestOrderRecoveryEmail, sendWhatsAppTemplate, bcrypt, randomUUID, randomBytes, jwt, jwtSecret, now, slugify, planFor, planStoreLimit, PLAN_CONFIG, uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction, alatPayBusinessId, alatPayWebhookSecret, getUserStore };
+const routeDependencies = { db, auth, customerAuth, customerTokenFor, tokenFor, hashToken, emailPattern, createOtp, sendVerificationEmail, sendOrderUpdateEmail, sendGuestOrderRecoveryEmail, sendWhatsAppTemplate, whatsappSenderConfigured:sharedWhatsAppSenderConfigured, bcrypt, randomUUID, randomBytes, jwt, jwtSecret, now, slugify, planFor, planStoreLimit, PLAN_CONFIG, uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction, alatPayBusinessId, alatPayWebhookSecret, getUserStore };
 registerCustomerAuthRoutes(app, routeDependencies);
 registerSellerAuthRoutes(app, routeDependencies);
 registerAccountPasswordRecoveryRoutes(app, { db, hashToken, randomBytes, bcrypt, sendAccountPasswordResetEmail });
