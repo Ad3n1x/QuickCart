@@ -35,7 +35,7 @@ The Developer MCP is available only to the primary administrator through the Qui
 - Database diagnostics return counts and index metadata, not document contents.
 - Data-integrity and tenant-reference audits use identifier projections and bounded scans.
 - No tool creates or modifies production buyers, sellers, stores, products, inventory or orders.
-- No tool initiates live payments, refunds, email delivery or WhatsApp messages.
+- No tool initiates live payments, refunds, email delivery or customer messages.
 - No tool deletes production data, changes admin permissions or changes credentials.
 - Full QA is dispatched to GitHub Actions. Tests must use isolated fixtures or provider sandbox modes; do not point write-capable tests at production data.
 - Read-only ownership-reference checks are not a substitute for active authorization tests. Those require a separate test environment with synthetic accounts.

@@ -133,7 +133,6 @@ export function canonicalOrderRequest(input) {
     customerName: String(input.customerName).normalize("NFKC").trim(),
     customerPhone: phone,
     customerEmail: email,
-    whatsappOptIn: input.whatsappOptIn === true,
     address,
     fulfillment,
     paymentMethod,

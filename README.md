@@ -1,6 +1,6 @@
 # QuickCart by AD3N1X
 
-**QuickCart** is an independent business and shopping platform created by **Adeniran Victor Adebowale**, who publishes software under the developer identity **AD3N1X**. It serves shoppers, independent sellers and businesses of every size worldwide, with practical storefront, product catalogue and order-management tools that help small businesses sell and grow. Buyer order handoffs from storefront and Marketplace checkout open QuickCart's shared WhatsApp number; the buyer-sent order reference and phone let QuickCart route each message to the correct store. A seller's own WhatsApp number remains distinct and is not the buyer checkout destination; when a seller opts in and required template/sender configuration is active, QuickCart separately sends a new-order alert to that saved seller number from the shared sender. Provider acceptance is not guaranteed handset delivery.
+**QuickCart** is an independent business and shopping platform created by **Adeniran Victor Adebowale**, who publishes software under the developer identity **AD3N1X**. It serves shoppers, independent sellers and businesses of every size worldwide, with practical storefront, product catalogue and order-management tools that help small businesses sell and grow. Buyers can place orders, track seller-managed status, upload payment receipts for seller review and recover guest orders by email. Customer email notifications remain available where configured.
 
 ## Live application
 
@@ -48,10 +48,9 @@ The feature list below describes the documented current application scope, not c
 - Seller storefront setup and shareable public store pages.
 - Product catalogue management, including product images and multiple-image support.
 - Seller order management, including manually adding orders.
-- Customer shopping and WhatsApp checkout workflows.
+- Customer shopping, secure seller-status tracking and payment-receipt workflows.
 - Order tracking and customer-facing order status updates.
-- Opt-in seller new-order WhatsApp alerts to the seller's saved contact number from QuickCart's shared sender (requires an approved template and configured sender; delivery is not guaranteed).
-- Seller-triggered WhatsApp status-message drafts for supported order workflows.
+- Customer email notifications and one-time guest-order recovery links where email delivery is configured.
 - Customer and seller account workflows.
 - Store-scoped order and product data.
 - Responsive seller and customer experiences.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
   <title id="title">QuickCart by AD3N1X</title>
-  <desc id="desc">An independent commerce platform for Nigerian small businesses and shoppers. Create a storefront, manage products and orders, and connect with customers through WhatsApp.</desc>
+  <desc id="desc">An independent commerce platform for businesses and shoppers. Create a storefront, manage products and orders, and track seller fulfilment.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b211b"/><stop offset="1" stop-color="#174d3b"/></linearGradient>
     <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b9f5d4"/><stop offset="1" stop-color="#53c98c"/></linearGradient>
@@ -21,8 +21,8 @@
     <text x="88" y="285" fill="#b9f5d4" font-size="20" font-weight="700" letter-spacing="4">COMMERCE, MADE PRACTICAL.</text>
     <text x="84" y="370" fill="#ffffff" font-size="70" font-weight="700" letter-spacing="-2">Your business.</text>
     <text x="84" y="448" fill="#ffffff" font-size="70" font-weight="700" letter-spacing="-2">One simple store.</text>
-    <text x="88" y="505" fill="#c4d9d0" font-size="25">Storefronts · Products · Orders · WhatsApp handoff</text>
-    <text x="88" y="570" fill="#9fc7b4" font-size="19">An independent commerce platform for Nigerian businesses and shoppers.</text>
+    <text x="88" y="505" fill="#c4d9d0" font-size="25">Storefronts · Products · Orders · Secure tracking</text>
+    <text x="88" y="570" fill="#9fc7b4" font-size="19">A commerce platform for shoppers and independent businesses.</text>
   </g>
   <g transform="translate(920 250)">
     <rect width="195" height="185" rx="24" fill="#ffffff" fill-opacity=".09" stroke="#b9f5d4" stroke-opacity=".35"/>

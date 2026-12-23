@@ -22,7 +22,7 @@ const POLICIES = [
   { name: "customer-order-actions", appliesTo: path => {
     const segments = path.split("/");
     return segments.length === 5 && segments[1] === "api" && segments[2] === "orders" &&
-      Boolean(segments[3]) && ["customer-update", "customer-confirm", "customer-status", "customer-whatsapp-sent"].includes(segments[4].toLowerCase());
+      Boolean(segments[3]) && ["customer-update", "customer-confirm", "customer-status"].includes(segments[4].toLowerCase());
   }, limit: 20, windowMs: 600000 },
   { name: "admin-passkey-recovery", appliesTo: path => path === "/api/admin/auth/passkeys/recover", limit: 5, windowMs: 900000 },
   { name: "admin-passkeys", appliesTo: path => path.startsWith("/api/admin/auth/passkeys/"), limit: 8, windowMs: 600000 },

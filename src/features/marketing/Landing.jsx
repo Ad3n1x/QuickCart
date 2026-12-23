@@ -27,9 +27,9 @@ const STEPS=[
 const FAQS=[
  ["What is QuickCart by AD3N1X?","QuickCart by AD3N1X is a commerce platform for everyone: shoppers, independent sellers and businesses of every size. It also gives small businesses practical tools to create storefronts, manage products and handle orders."],
  ["Is QuickCart by AD3N1X the same as quickcart.ng?","No. QuickCart by AD3N1X is a separate project maintained in the Ad3n1x/QuickCart repository. It is not a web version, clone, subsidiary, rebrand or regional edition of the website quickcart.ng."],
- ["What is QuickCart?","QuickCart is a web-based commerce platform for shoppers, independent sellers and businesses of every size, with practical tools that help small businesses sell and grow. Sellers can publish a shareable online storefront, manage products and orders, and handle customer handoff. Shoppers can discover products across participating stores in the marketplace."],
+ ["What is QuickCart?","QuickCart is a web-based commerce platform for shoppers, independent sellers and businesses of every size, with practical tools that help small businesses sell and grow. Sellers can publish a shareable online storefront, manage products and orders, and track fulfilment progress. Shoppers can discover products across participating stores in the marketplace."],
  ["Can I create an online store without building a website?","Yes. A seller can create a QuickCart account, set up a storefront, add products and share the store link with customers. QuickCart provides the storefront experience; you do not need to build a separate website first."],
- ["How does checkout and payment work?","Customers can create an order, then send a buyer-initiated WhatsApp handoff to QuickCart’s shared inbox. The order reference and buyer phone help QuickCart route it to the right store; the seller’s own number is not the checkout destination. Payment is arranged directly with the seller; QuickCart does not claim to hold or process the buyer’s money in this checkout flow."],
+ ["How does checkout and payment work?","Customers can place an order through a seller’s storefront or the Marketplace, then follow seller progress in secure order tracking. Payment is arranged directly with each seller; QuickCart does not claim to hold or process buyer funds in this checkout flow."],
  ["Can shoppers buy from more than one seller?","Yes. The marketplace lets shoppers browse products from different participating stores. A checkout involving multiple sellers creates a separate order for each seller."],
  ["Does QuickCart support mobile phones?","Yes. QuickCart’s storefront and seller workspace are designed to work on mobile screens as well as desktop browsers."],
  ["Does QuickCart arrange delivery?","Delivery and pickup options are configured by each seller. Buyers should confirm delivery availability, fees and timing with the seller before completing an order."],
@@ -120,16 +120,16 @@ function Landing({onAuth,onMarketplace,canInstall,onInstall}){
   <main id="landing-main-content" className="landing-main-content" tabIndex={-1}>
    <section className="landing-hero">
     <div className="landing-copy">
-     <span className="eyebrow">SOCIAL COMMERCE, SIMPLIFIED</span>
-     <h1>Turn your WhatsApp audience into a real storefront.</h1>
-     <p>Build a mobile-first store, manage products and orders, and send checkout straight to WhatsApp.</p>
+     <span className="eyebrow">SELLING ONLINE, SIMPLIFIED</span>
+     <h1>Turn your audience into a real storefront.</h1>
+     <p>Build a mobile-first store, manage products and orders, and give every customer a clear path from cart to secure order tracking.</p>
      <div className="landing-actions">
       <button type="button" className="primary-button big" onClick={()=>handleAuth("signup")}>Create my store <ChevronLeft size={17} style={{transform:"rotate(180deg)"}} aria-hidden="true"/></button>
       <a className="ghost-button big" href="#features" onClick={event=>handleSectionClick(event,"features")}>Explore features</a>
       <a className="ghost-button big" href={MARKETPLACE_HREF} onClick={handleMarketplaceClick}>Explore marketplace</a>
      </div>
      {canInstall&&<button type="button" className="landing-install" onClick={onInstall}><Download size={16} aria-hidden="true"/> Install QuickCart</button>}
-     <div className="landing-proof"><span><Check size={14} aria-hidden="true"/> Mobile-first</span><span><Check size={14} aria-hidden="true"/> WhatsApp checkout</span><span><Check size={14} aria-hidden="true"/> Free to start</span></div>
+     <div className="landing-proof"><span><Check size={14} aria-hidden="true"/> Mobile-first</span><span><Check size={14} aria-hidden="true"/> Secure order tracking</span><span><Check size={14} aria-hidden="true"/> Free to start</span></div>
     </div>
     <div className="landing-preview">
      <div className="preview-window">
@@ -148,7 +148,7 @@ function Landing({onAuth,onMarketplace,canInstall,onInstall}){
     </div>
    </section>
    <section className="landing-section" id="features" tabIndex={-1}>
-    <div className="section-heading"><span className="eyebrow">BUILT FOR SELLERS</span><h2>Everything you need to sell simply.</h2><p>One workspace from product listing to customer handoff.</p></div>
+    <div className="section-heading"><span className="eyebrow">BUILT FOR SELLERS</span><h2>Everything you need to sell simply.</h2><p>One workspace from product listing through customer orders.</p></div>
     <div className="feature-grid">{FEATURES.map(([title,description,Icon])=><article key={title}><div className="feature-icon"><Icon size={18}/></div><h3>{title}</h3><p>{description}</p></article>)}</div>
    </section>
    <section className="landing-section" id="how" tabIndex={-1}>

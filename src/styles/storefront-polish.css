@@ -576,7 +576,6 @@
   box-shadow:0 4px 14px rgba(0,0,0,.12);backdrop-filter:blur(8px)
 }
 .public-store-page .qc-shop-image .public-stock-pill.is-sold-out{background:rgba(35,35,35,.88);color:#fff}
-.public-store-page .qc-shop-emoji{font-size:44px}
 .qc-image-lightbox{
   position:fixed;inset:0;z-index:10000;display:grid;place-items:center;
   padding:clamp(14px,4vw,36px);background:rgba(8,15,11,.86);backdrop-filter:blur(8px)

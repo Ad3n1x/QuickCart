@@ -215,8 +215,7 @@ export function createMemoryDatabase(seed = {}) {
       async insertOne(document) {
         const duplicate = documents.some(existing =>
           (document._id !== undefined && existing._id !== undefined && same(existing._id, document._id)) ||
-          (name === "orders" && typeof document.clientOrderId === "string" && existing.storeId === document.storeId && existing.clientOrderId === document.clientOrderId) ||
-          (name === "whatsapp_webhook_events" && document.eventKey && existing.eventKey === document.eventKey)
+          (name === "orders" && typeof document.clientOrderId === "string" && existing.storeId === document.storeId && existing.clientOrderId === document.clientOrderId)
         );
         if (duplicate) throw Object.assign(new Error("duplicate key"), { code: 11000 });
         documents.push(clone(document));

@@ -56,7 +56,7 @@ const personas = [
 ];
 
 const pages = [
-  { route: "/", expectedHeading: "Turn your WhatsApp audience into a real storefront." },
+  { route: "/", expectedHeading: "Turn your audience into a real storefront." },
   { route: "/marketplace", expectedHeading: "Find your next favourite thing." }
 ];
 const safeMethods = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -167,7 +167,7 @@ for (const persona of personas) {
           hasBodyText: bodyText.trim().length > 0,
           marketplaceStillLoading: bodyText.includes("Loading the marketplace"),
           productCardCount: document.querySelectorAll(".market-product-card").length,
-          contactLinkCount: links.filter(({ label, href }) => /contact|support|help|mailto:|wa\.me|whatsapp/i.test(`${label} ${href}`)).length,
+          contactLinkCount: links.filter(({ label, href }) => /contact|support|help|mailto:/i.test(`${label} ${href}`)).length,
           legalLinkCount: links.filter(({ label, href }) => /privacy|terms|legal/i.test(`${label} ${href}`)).length
         };
       });
@@ -189,7 +189,7 @@ for (const persona of personas) {
       if (persona.id === "tom" && pageCheck.route === "/" && pageState.contactLinkCount === 0) {
         personaResult.findings.push({
           severity: "minor",
-          message: "No direct contact, support, email, or WhatsApp link was visible from the public homepage."
+          message: "No direct contact, support, or email link was visible from the public homepage."
         });
       }
       if (persona.id === "amelie" && pageCheck.route === "/marketplace" && pageState.productCardCount === 0) {
@@ -261,11 +261,11 @@ for (const persona of personas) {
             personaResult.issues.push(`/auth/signup: ${label} field was not visible`);
           }
         }
-        if (!(await page.getByRole("textbox", { name: "WhatsApp number local number" }).isVisible().catch(() => false))) {
-          personaResult.issues.push("/auth/signup: WhatsApp number input was not visible or accessible");
+        if (!(await page.getByRole("textbox", { name: "Phone number local number" }).isVisible().catch(() => false))) {
+          personaResult.issues.push("/auth/signup: phone number input was not visible or accessible");
         }
-        if (!(await page.getByRole("combobox", { name: "WhatsApp number country calling code" }).isVisible().catch(() => false))) {
-          personaResult.issues.push("/auth/signup: WhatsApp country-code selector was not visible or accessible");
+        if (!(await page.getByRole("combobox", { name: "Phone number country calling code" }).isVisible().catch(() => false))) {
+          personaResult.issues.push("/auth/signup: phone country-code selector was not visible or accessible");
         }
         if (signupState.contentWidth > signupState.viewportWidth + 1) {
           personaResult.issues.push(`/auth/signup: horizontal overflow (${signupState.contentWidth}px content in ${signupState.viewportWidth}px viewport)`);

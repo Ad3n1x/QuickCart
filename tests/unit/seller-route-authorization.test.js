@@ -26,8 +26,6 @@ const sellerRoutes = [
   ["POST", "/api/store"],
   ["PUT", "/api/store"],
   ["DELETE", "/api/store"],
-  ["GET", "/api/store/whatsapp-order-alerts"],
-  ["POST", "/api/store/whatsapp-order-alerts/retry"],
   ["GET", "/api/products"],
   ["POST", "/api/products"],
   ["PUT", "/api/products/:id"],
@@ -67,7 +65,6 @@ const sellerRoutes = [
 
 // Buyer routes: a customer credential is required, a seller credential is not enough.
 const buyerRoutes = [["GET", "/api/customer/orders"]];
-const protectedJobRoutes = [["GET", "/api/jobs/retry-seller-order-alerts"]];
 
 // Genuinely public routes. A shopper or marketing pixel must reach these without an account.
 const publicRoutes = [
@@ -83,7 +80,6 @@ const publicRoutes = [
   ["POST", "/api/orders/:id/customer-confirm"],
   ["POST", "/api/orders/:id/customer-status"],
   ["POST", "/api/orders/:id/payment-receipt"],
-  ["POST", "/api/orders/:id/customer-whatsapp-sent"]
 ];
 
 const idle = {
@@ -161,23 +157,6 @@ test("every buyer route rejects a request with no credential", async () => {
   }
 });
 
-test("scheduled seller-alert retries require the configured cron bearer secret", async () => {
-  const previous = process.env.CRON_SECRET;
-  process.env.CRON_SECRET = "seller-alert-cron-test-secret";
-  try {
-    const { app } = buildApp();
-    for (const [method, path] of protectedJobRoutes) {
-      const unauthorized = await call(app, method, path);
-      assert.equal(unauthorized.status, 401, method + " " + path + " must reject a missing cron secret");
-      const authorized = await call(app, method, path, { authorization: "Bearer seller-alert-cron-test-secret" });
-      assert.equal(authorized.status, 200, method + " " + path + " must accept the configured cron secret");
-    }
-  } finally {
-    if (previous === undefined) delete process.env.CRON_SECRET;
-    else process.env.CRON_SECRET = previous;
-  }
-});
-
 test("an invalid or expired token is rejected as unauthorized, never as a server error", async () => {
   const { app } = buildApp();
   const badTokens = ["Bearer not-a-jwt", "Bearer a.b.c", "Bearer " + jwt.sign({ sub: "seller-1", role: "seller" }, "wrong-secret")];
@@ -239,6 +218,6 @@ test("the classified route list matches what the modules actually register", asy
   registerOrderRoutes(recorder, shared);
   registerBusinessOsRoutes(recorder, shared);
 
-  const classified = [...sellerRoutes, ...buyerRoutes, ...protectedJobRoutes, ...publicRoutes].map(([method, path]) => method + " " + path).sort();
+  const classified = [...sellerRoutes, ...buyerRoutes, ...publicRoutes].map(([method, path]) => method + " " + path).sort();
   assert.deepEqual(recorded.sort(), classified, "classify every seller and buyer route in this file before shipping it");
 });

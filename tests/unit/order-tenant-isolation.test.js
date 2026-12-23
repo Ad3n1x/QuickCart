@@ -15,7 +15,7 @@ const orderOne = {
   id: "order-1", storeId: "store-1", customerId: "customer-1", customerEmail: "ada@example.com",
   customerName: "Ada", status: "new", paymentStatus: "pending", items: [{ id: "p-1", name: "Tee", price: 1000, quantity: 1 }],
   subtotal: 1000, deliveryFee: 0, discount: 0, total: 1000, fulfillment: "pickup",
-  customerConfirmationTokenHash: "hash:secret-one", createdAt: "2026-01-01T00:00:00.000Z"
+  customerConfirmationTokenHash: "hash:secret-one", whatsappOptIn: true, whatsappSent: true, whatsappSentAt: "2026-01-01T00:01:00.000Z", createdAt: "2026-01-01T00:00:00.000Z"
 };
 const orderTwo = {
   id: "order-2", storeId: "store-2", customerId: "customer-2", customerEmail: "other@example.com",
@@ -71,6 +71,9 @@ test("a seller only lists orders belonging to their own store", async () => {
     const data = await response.json();
     assert.equal(response.status, 200);
     assert.deepEqual(data.orders.map(order => order.id), ["order-1"]);
+    for (const legacyField of ["whatsappOptIn", "whatsappSent", "whatsappSentAt"]) {
+      assert.equal(Object.hasOwn(data.orders[0], legacyField), false, `seller history must omit legacy personal field ${legacyField}`);
+    }
   } finally { h.server.close(); }
 });
 
@@ -124,6 +127,9 @@ test("a buyer only lists orders placed with their own verified email", async () 
     assert.equal(response.status, 200);
     assert.deepEqual(data.orders.map(order => order.id), ["order-1"]);
     assert.equal(Object.hasOwn(data.orders[0], "customerConfirmationTokenHash"), false, "the confirmation hash must be excluded from the customer projection");
+    for (const legacyField of ["whatsappOptIn", "whatsappSent", "whatsappSentAt"]) {
+      assert.equal(Object.hasOwn(data.orders[0], legacyField), false, `legacy personal field ${legacyField} must not be returned`);
+    }
   } finally { h.server.close(); }
 });
 

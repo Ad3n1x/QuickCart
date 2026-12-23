@@ -131,28 +131,12 @@ test("Marketplace dynamic titles, count plurals, and interpolated checkout copy 
  assert.equal(translateText("Fulfilment","yo-NG"),"Ìmúṣẹ àṣẹ");
 });
 
-test("localized checkout handoffs consistently name QuickCart's shared inbox, not each seller's WhatsApp",()=>{
- const sharedSummary="Orders created for {sellerCount} sellers. Send each handoff to QuickCart's shared WhatsApp inbox.";
- assert.equal(translateText(sharedSummary,"fr",{sellerCount:"2"}),"Commandes créées pour 2 vendeurs. Envoyez chaque demande à la boîte WhatsApp partagée de QuickCart.");
- const withReceiptFailure="Orders created for {sellerCount} sellers. Send each handoff to QuickCart's shared WhatsApp inbox. {failureCount} payment receipt upload(s) failed; retry from the order result below.";
- assert.match(translateText(withReceiptFailure,"es",{sellerCount:"2",failureCount:"1"}),/bandeja compartida de WhatsApp de QuickCart/);
- const marketplaceDescription="Discover products from participating independent sellers on QuickCart by AD3N1X. Browse storefronts, compare products, create orders and send buyer-initiated handoffs to QuickCart's shared WhatsApp inbox.";
- assert.match(translateText(marketplaceDescription,"pt"),/caixa compartilhada do WhatsApp do QuickCart/);
- const checkoutGuide="Add products to your cart, enter the requested contact details, choose an available fulfilment option and create the order. If a WhatsApp handoff link is offered, review and send the prefilled message to QuickCart's shared inbox.";
- assert.match(translateText(checkoutGuide,"fr"),/boîte partagée de QuickCart/);
- assert.match(translateText(checkoutGuide,"pcm"),/QuickCart shared inbox/);
- assert.doesNotMatch(translateText(sharedSummary,"en-NG"),/each seller's WhatsApp link/i);
-});
-
-test("WhatsApp order payload labels have localized equivalents for the storefront and Marketplace",()=>{
- assert.equal(translateText("QUICKCART ORDER","fr"),"COMMANDE QUICKCART");
- assert.equal(translateText("Fulfillment","fr"),"Exécution");
- assert.equal(translateText("Address","es"),"Dirección");
- assert.equal(translateText("Receipt amount","yo-NG"),"Iye owó ìwé ẹ̀rí");
- assert.equal(translateText("Tax/VAT","ig-NG"),"Ụtụ/VAT");
- assert.equal(translateText("Payment","ar"),"الدفع");
- assert.equal(translateText("Pay on delivery","pcm"),"Pay when e reach");
- assert.equal(translateText("Pickup from store","zh-Hans"),"到店自取");
+test("buyer phone, secure tracking, and receipt-review labels stay localized",()=>{
+ assert.equal(translateText("Phone number","fr"),"Numéro de téléphone");
+ assert.equal(translateText("My orders & tracking","es"),"Mis pedidos y seguimiento");
+ assert.equal(translateText("Payment receipt","fr"),"Reçu de paiement");
+ assert.equal(translateText("Payment verified","fr"),"Paiement vérifié");
+ assert.equal(translateText("Order status updated.","fr"),"Statut de la commande mis à jour.");
 });
 
 test("storefront and admin status summaries localize counts, plurals, and dynamic timestamps",()=>{

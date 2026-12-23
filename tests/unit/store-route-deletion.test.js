@@ -43,10 +43,9 @@ async function deleteStore(h) {
   });
 }
 
-test("public store and Marketplace data never expose a seller's private WhatsApp alert recipient", async () => {
+test("public store and Marketplace data never expose private or legacy seller contact numbers", async () => {
   const h = createHarness({
-    stores: [{ ...structuredClone(store), vendorPhone: "2347033455023", whatsappOrderNotificationsEnabled: true }],
-    whatsapp_connections: [{ storeId: store.id, displayPhoneNumber: "2348099999998", status: "connected" }]
+    stores: [{ ...structuredClone(store), contactPhone: "+2348012345678", vendorPhone: "2347033455023" }]
   });
   try {
     const [marketplaceResponse, storefrontResponse] = await Promise.all([
@@ -56,13 +55,34 @@ test("public store and Marketplace data never expose a seller's private WhatsApp
     const marketplace = await marketplaceResponse.json();
     const storefront = await storefrontResponse.json();
     for (const publicStore of [marketplace.stores[0], marketplace.products[0].store, storefront.store]) {
+      assert.equal("contactPhone" in publicStore, false);
       assert.equal("vendorPhone" in publicStore, false);
-      assert.equal("whatsappPhone" in publicStore, false);
-      assert.equal("whatsappInboxConnected" in publicStore, false);
     }
     assert.equal(marketplace.stores[0].storeName, store.storeName);
     assert.equal(storefront.store.storeName, store.storeName);
-    assert.doesNotMatch(JSON.stringify({ marketplace, storefront }), /2347033455023|2348099999998/);
+    assert.doesNotMatch(JSON.stringify({ marketplace, storefront }), /2347033455023|\+2348012345678/);
+  } finally { h.server.close(); }
+});
+
+test("seller can save a private store contact phone and migrate the legacy field", async () => {
+  const h = createHarness({ stores: [{ ...structuredClone(store), vendorPhone: "2347033455023" }] });
+  try {
+    const response = await fetch((await h.url) + "/api/store", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ contactPhone: "+2348012345678" })
+    });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.store.contactPhone, "+2348012345678");
+    assert.equal("vendorPhone" in data.store, false);
+    assert.equal(h.state.stores[0].contactPhone, "+2348012345678");
+    assert.equal("vendorPhone" in h.state.stores[0], false);
+    const [marketplaceResponse, storefrontResponse] = await Promise.all([
+      fetch((await h.url) + "/api/marketplace"),
+      fetch((await h.url) + "/api/storefront/" + store.slug)
+    ]);
+    assert.doesNotMatch(JSON.stringify({ marketplace: await marketplaceResponse.json(), storefront: await storefrontResponse.json() }), /\+2348012345678/);
   } finally { h.server.close(); }
 });
 

@@ -321,7 +321,6 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
         inputSchema: z.object({
           storeName: z.string().trim().min(1).max(100).optional(),
           tagline: z.string().max(240).optional(),
-          vendorPhone: z.string().max(40).optional(),
           deliveryFee: z.number().min(0).optional(),
           deliveryEnabled: z.boolean().optional(),
           primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
@@ -338,7 +337,7 @@ export function registerQuickCartMcp(app, { db, auth, getUserStore, randomUUID, 
         const result = await database.collection("stores").findOneAndUpdate(
           { id: storeId, userId },
           { $set: allowed },
-          { returnDocument: "after", projection: { _id: 0, id: 1, storeName: 1, slug: 1, tagline: 1, vendorPhone: 1, deliveryFee: 1, deliveryEnabled: 1, primaryColor: 1 } }
+          { returnDocument: "after", projection: { _id: 0, id: 1, storeName: 1, slug: 1, tagline: 1, deliveryFee: 1, deliveryEnabled: 1, primaryColor: 1 } }
         );
         const store = result?.value || result;
         if (!store) throw new Error("Store not found.");

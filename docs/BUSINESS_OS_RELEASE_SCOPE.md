@@ -9,20 +9,19 @@ This file is a release-scope and acceptance contract; checked items indicate wor
 ## Delivery policy
 - Work on `implementation/business-os-phase-1`; do not merge to `main` or deploy until the release gates below pass.
 - Keep credentials in Render/Vercel environment settings. Never commit secrets or request them in chat.
-- Use seller-triggered WhatsApp click-to-chat links with prefilled messages. This is assisted sending, not background/automated delivery.
+- Keep buyer checkout, seller-status tracking, payment-receipt safeguards and guest recovery independent of external chat services. Retain email notifications where configured.
 - ALATPay callbacks are untrusted notifications. Payment state may change only after server-side provider verification against the stored transaction, order, amount and NGN currency.
 - All business records must be scoped to the authenticated seller/store on every read and write.
 - AI may recommend; consequential actions require seller approval and an audit record.
 
 ## Workstreams and acceptance criteria
 
-### 1. WhatsApp order updates (no Meta API)
-- [x] Add shared message templates for received, confirmed, preparing, ready, dispatched/shipped, delivered/picked-up and cancelled states.
-- [x] Normalize Nigerian phone numbers to international format safely; reject invalid values.
-- [x] Build encoded `https://wa.me/<number>?text=<encoded-message>` links from the seller's authenticated order view.
-- Include order reference, store name and relevant delivery details; never expose internal tokens.
-- Record that a message was prepared/opened only where observable. Do not claim it was sent or delivered.
-- Test encoding, phone normalization, missing phone and all supported statuses.
+### 1. Buyer order lifecycle and notifications
+- Preserve order creation, secure seller-status tracking and status history as built-in QuickCart workflows.
+- Preserve buyer payment-receipt upload and seller verification safeguards; a receipt is not proof of funds.
+- Preserve guest checkout and one-time email recovery links for secure order access.
+- Retain customer email notifications where configured and keep delivery failures from blocking order creation or status changes.
+- Test status progression, receipts, verification conflicts, guest recovery, email retries and tenant boundaries.
 
 ### 2. ALATPay sandbox verification
 - Keep callback handling fail-closed.
@@ -75,7 +74,7 @@ This file is a release-scope and acceptance contract; checked items indicate wor
 - Audit tenant isolation across every route and resource, including object-ID substitution and nested resources.
 - Validate ownership before all mutations; add negative cross-tenant tests.
 - Minimise personal data, document purposes/retention/deletion/export flows, and review consent and privacy notices against Nigeria's NDPA with qualified guidance.
-- Add browser E2E coverage for seller onboarding, storefront checkout, order management, manual orders, payment lifecycle, WhatsApp handoff, finance, inventory and delivery.
+- Add browser E2E coverage for seller onboarding, storefront checkout, order management, manual orders, payment lifecycle, receipt review, secure tracking, finance, inventory and delivery.
 - Verify auth, CSRF/origin assumptions, rate limits, input validation, secrets handling, logging redaction and backup/restore procedure.
 
 ### 9. Production release

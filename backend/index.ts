@@ -19,7 +19,7 @@ export const handler = router({
     const existing = await ownedStore(ctx.user!.userId);
     if (existing) return error('Store already exists.', 409);
     const slug = String(body.slug || body.storeName || 'my-store').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || `store-${ctx.user!.userId.slice(0, 8)}`;
-    const [id] = await db.add(tables.stores, [{ userId: ctx.user!.userId, storeName: String(body.storeName || 'My Store'), slug, tagline: String(body.tagline || 'Shop with us'), vendorPhone: String(body.vendorPhone || ''), deliveryFee: Number(body.deliveryFee || 0), primaryColor: String(body.primaryColor || '#12392d'), logo: String(body.logo || ''), paymentDetails: String(body.paymentDetails || ''), paymentQrUrl: String(body.paymentQrUrl || ''), deliveryZones: [], discounts: [], createdAt: new Date().toISOString() }]);
+    const [id] = await db.add(tables.stores, [{ userId: ctx.user!.userId, storeName: String(body.storeName || 'My Store'), slug, tagline: String(body.tagline || 'Shop with us'), contactPhone: String(body.contactPhone || ''), deliveryFee: Number(body.deliveryFee || 0), primaryColor: String(body.primaryColor || '#12392d'), logo: String(body.logo || ''), paymentDetails: String(body.paymentDetails || ''), paymentQrUrl: String(body.paymentQrUrl || ''), deliveryZones: [], discounts: [], createdAt: new Date().toISOString() }]);
     if (!id) return error('Could not create store.', 500);
     const [store] = await db.get(tables.stores, [id]);
     return json({ store }, 201);
@@ -28,8 +28,9 @@ export const handler = router({
     const store = await ownedStore(ctx.user!.userId);
     if (!store) return error('Store not found.', 404);
     const body = ctx.body as Record<string, unknown>;
-    const record = { ...store, ...body, userId: ctx.user!.userId, id: undefined } as Record<string, unknown>;
+    const record = { ...store, ...body, contactPhone: body.contactPhone ?? store.contactPhone ?? store.vendorPhone ?? '', userId: ctx.user!.userId, id: undefined } as Record<string, unknown>;
     delete record.id;
+    delete record.vendorPhone;
     const [ok] = await db.update(tables.stores, [{ id: store.id, record }]);
     if (!ok) return error('Could not update store.', 500);
     const [updated] = await db.get(tables.stores, [store.id]);
@@ -81,7 +82,6 @@ export const handler = router({
       storeName: store.storeName,
       slug: store.slug,
       tagline: store.tagline,
-      vendorPhone: store.vendorPhone,
       deliveryFee: store.deliveryFee,
       primaryColor: store.primaryColor,
       logo: store.logo,
@@ -95,7 +95,14 @@ export const handler = router({
     const body = ctx.body as Record<string, unknown>;
     const [id] = await db.add(tables.orders, [{ storeId: String(body.storeId), customerName: String(body.customerName || ''), customerPhone: String(body.customerPhone || ''), address: String(body.address || ''), items: Array.isArray(body.items) ? body.items : [], subtotal: Number(body.subtotal || 0), deliveryFee: Number(body.deliveryFee || 0), discount: Number(body.discount || 0), total: Number(body.total || 0), status: 'new', paymentStatus: 'pending', createdAt: new Date().toISOString() }]);
     if (!id) return error('Could not create order.', 500);
-    return json({ orderId: id }, 201);
+    let sellerHandoffPhone = '';
+    try {
+      const { items: stores } = await db.list(tables.stores, { filter: { id: String(body.storeId) }, limit: 1 });
+      sellerHandoffPhone = String(stores[0]?.contactPhone || '').trim();
+    } catch {
+      // Seller contact is optional; a lookup failure must never undo order creation.
+    }
+    return json({ orderId: id, ...(sellerHandoffPhone ? { sellerHandoffPhone } : {}) }, 201);
   }],
   'GET /api/orders': [requireAuth(), async (ctx) => {
     const store = await ownedStore(ctx.user!.userId);

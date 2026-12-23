@@ -18,9 +18,6 @@ const css = read("src/styles/main.css");
 const serviceWorker = read("public/sw.js");
 const vite = read("vite.config.js");
 const apiIndex = read("api/index.js");
-const whatsappPublicConfigStart = apiIndex.indexOf("app.get('/api/whatsapp/public-config'");
-const whatsappPublicConfigEnd = apiIndex.indexOf("const whatsappMessageRateLimit", whatsappPublicConfigStart);
-const whatsappPublicConfigRoute = apiIndex.slice(whatsappPublicConfigStart, whatsappPublicConfigEnd);
 const api = [apiIndex, read("server/src/config/database.js"), read("server/src/middleware/auth.js"), read("server/src/services/email.js"), read("server/src/services/payments.js"), read("server/src/services/stores.js"), read("server/src/config/plans.js"), read("server/src/utils/identity.js"), read("server/src/routes/customer-auth.js"), read("server/src/routes/seller-auth.js"), read("server/src/routes/account-password-recovery.js"), read("server/src/routes/store.js"), read("server/src/routes/payments.js"), read("server/src/routes/discounts.js"), read("server/src/routes/orders.js"), read("server/src/utils/order-cancellation-policy.js"), read("server/src/services/order-pricing.js"), read("server/src/services/inventory.js"), read("server/src/services/notification-outbox.js")].join("\n");
 const workflow = read(".github/workflows/deploy-pages.yml");
 const vercel = JSON.parse(read("vercel.json"));
@@ -37,7 +34,25 @@ const paymentReceiptUpload = read("src/components/forms/PaymentReceiptUpload.jsx
 const paymentReceiptRules = read("src/lib/payment-receipt.js");
 const paymentReceiptOcr = read("src/lib/payment-receipt-ocr.js");
 const sellerDashboard = read("src/features/dashboard/DashboardViews.jsx");
-const sellerWhatsAppSettings = read("src/features/dashboard/WhatsAppConnectionSettings.jsx");
+const orderRoutes = read("server/src/routes/orders.js");
+const orderRoutesWithoutLegacyProjection = orderRoutes.replace(/const internalOrderProjection=\{[^\n]+\};/, "");
+const storeRoutes=read("server/src/routes/store.js");
+const publicStoreRoutes=storeRoutes.slice(storeRoutes.indexOf("app.get('/api/marketplace'"));
+const retiredMessagingFiles = [
+  "server/src/routes/whatsapp-inbox.js", "server/src/routes/whatsapp-settings.js", "server/src/routes/whatsapp-webhook.js",
+  "server/src/services/whatsapp.js", "server/src/services/whatsapp-connections.js", "server/src/services/whatsapp-credentials.js",
+  "server/src/services/whatsapp-embedded-signup.js", "src/features/dashboard/WhatsAppInbox.jsx",
+  "src/features/dashboard/WhatsAppConnectionSettings.jsx", "src/lib/whatsapp.js", "src/styles/whatsapp-inbox.css",
+  "src/styles/whatsapp-inbox-connection.css", "src/styles/whatsapp-connections.css", "tests/unit/whatsapp-inbox.test.js",
+  "tests/unit/whatsapp-settings.test.js", "tests/unit/whatsapp-webhook.test.js"
+];
+const retiredIntegrationToken = ["what", "sapp"].join("");
+const sellerDashboardWithoutHandoffGuidance = sellerDashboard.replace(/If this number uses WhatsApp,[^<]*/gi, "");
+const orderHandoffComponent = read("src/components/common/SellerOrderHandoff.jsx");
+const orderHandoffLibrary = read("src/lib/order-handoff.js");
+const activeCustomerSurface = [apiIndex, orderRoutesWithoutLegacyProjection, publicStoreRoutes, marketplace,
+  read("src/features/storefront/PublicStore.jsx"), sellerDashboardWithoutHandoffGuidance, read("src/features/marketing/Landing.jsx"),
+  read("src/features/auth/AuthViews.jsx"), read("src/components/forms/PhoneField.jsx"), read("src/lib/i18n.js")].join("\n");
 
 check("Product modal CSS uses real line breaks and does not contain escaped newline tokens",
   !css.includes("\\n") &&
@@ -156,14 +171,10 @@ check("Marketplace offers receipt uploads and auto-refreshed order monitoring in
   /customer-status/.test(marketplace) &&
   /window\.setInterval\(refreshNow,12000\)/.test(marketplace) &&
   /uploadMarketplaceOrderReceipt/.test(marketplace));
-check("Seller settings distinguish the private alert recipient from QuickCart's shared WhatsApp sender",
-  /This is your seller contact number and the recipient for your alerts/.test(sellerDashboard) &&
-  /Buyer handoffs still open QuickCart's shared WhatsApp inbox/.test(sellerDashboard) &&
-  /Opt in to new marketplace-order alerts from QuickCart's shared sender to your saved seller contact number/.test(sellerDashboard) &&
-  /WhatsAppSharedSenderSettings/.test(sellerDashboard) &&
-  /Recent seller alert history/.test(sellerDashboard) &&
-  /API accepted/.test(sellerDashboard) &&
-  /Seller inbox replies and eligible order updates sent by QuickCart use the shared QuickCart number/.test(sellerWhatsAppSettings));
+check("Seller settings retain storefront, delivery and payment controls without shared-inbox or automated-alert settings",
+  /Store settings/.test(sellerDashboard) && /Delivery/.test(sellerDashboard) &&
+  /payment details/i.test(sellerDashboard) &&
+  !/whatsapp(?:OrderNotificationsEnabled|Alerts?|Inbox|ConnectionSettings|Webhook|Consent)/i.test(sellerDashboard));
 check("Shared modal supports labeled dialogs, focus management, keyboard dismissal, and optional closed state",
   /export function Modal\(\{open=true/.test(sharedUI) &&
   /aria-modal="true" aria-labelledby=\{titleId\}/.test(sharedUI) &&
@@ -251,12 +262,11 @@ check("Marketplace add and cart controls apply functional, stock-limited quantit
   /const add=\(product\)=>\{adjustQty\(product\.id,1\);setMessage\(""\)\};/.test(marketplace) &&
   /onClick=\{\(\)=>adjustQty\(item\.id,1\)\} disabled=\{item\.quantity>=item\.stock\}/.test(marketplace));
 
-check("Server order history remains authoritative after reload while preserving local WhatsApp handoff state",
+check("Server order history remains authoritative after reload while merging the latest seller status",
   /const currentById=new Map\(current\.map\(order=>\[String\(order\.id\),order\]\)\)/.test(app) &&
   /result\.orders\s*\.filter\(order=>String\(order\.storeId\)===String\(storeId\)\)/.test(app) &&
   /const currentOrder=currentById\.get\(String\(order\.id\)\)/.test(app) &&
   /mergeCustomerOrderStatus\(currentOrder\|\|order,order\)/.test(app) &&
-  /localStorage\.getItem\("qc_whatsapp_sent:"\+String\(order\.id\)\)==="1"/.test(app) &&
   /setCustomerOrders\(current=>\{/.test(app));
 check("Customer order quantity changes use idempotent inventory reservations and preserve minimum quantities",
   /\/api\/orders\/:id\/customer-update/.test(api) &&
@@ -295,7 +305,7 @@ check("Order-edit controls validate successful server responses, show action-spe
   app.includes('finally{setBusy("");setBusyAction("")}') &&
   /if\(!order\|\|busy\|\|orderEditBusy\)return/.test(app) &&
   /if\(!result\?\.order\?\.id\)throw new Error/.test(app) &&
-  /busyAction==="update"\?"Updating…":busyAction==="sent"\?"Saving…":"Confirming…"/.test(app) &&
+  /busyAction==="update"\?"Updating…":"Confirming…"/.test(app) &&
   /customer-cancel-order/.test(app));
 check("Storefront order tracking is closed by default unless a selected order is linked; product cards do not contain order-edit rows",
   /\[trackingVisible,setTrackingVisible\]=useState\(\(\)=>Boolean\(trackingOrderId\)\)/.test(app) &&
@@ -316,7 +326,7 @@ check("Checkout summary appears only when populated and order tracking is modal-
   app.includes('hasCheckoutItems&&(<section id="public-checkout" className="panel public-checkout">') &&
   /className="customer-tracking-modal"/.test(app) &&
   /trackingVisible&&<CustomerOrderStatus/.test(app) &&
-  /\(hasCheckoutItems\|\|trackingVisible\|\|whatsAppFallback\)&&/.test(app) &&
+  /\(hasCheckoutItems\|\|trackingVisible\)&&/.test(app) &&
   /saved\.filter\(o=>o&&o\.id!=null&&o\.storeId!=null&&String\(o\.storeId\)===String\(storeId\)\)/.test(app));
 
 check("Customer order tracking deduplicates repeated order IDs, idempotency keys, and immediate duplicate submissions",
@@ -337,42 +347,44 @@ check("Service worker refreshes cached shell and fetches JS/CSS assets network-f
   serviceWorker.includes("const isAsset = /\\.(?:js|css)(?:$|\\?)/i") &&
   serviceWorker.includes("fetch(request, { cache: 'no-store' })"));
 
-check("Storefront and Marketplace buyer handoffs use QuickCart's shared WhatsApp number with order-routing identifiers",
-  /const phoneDigits=whatsappConfig\?\.sharedNumber===true\?configuredPhone:""/.test(app) &&
-  !/const storeContact=/.test(app) &&
-  /"QuickCart Order Reference: "\+order\.orderId/.test(app) &&
-  /const shared = await sharedWhatsAppPublicConfig\(\)/.test(whatsappPublicConfigRoute) &&
-  /return res\.json\(shared\)/.test(whatsappPublicConfigRoute) &&
-  !/vendorPhone|whatsappPhone|getWhatsAppConnection/.test(whatsappPublicConfigRoute) &&
-  /api\("\/api\/whatsapp\/public-config"\)/.test(marketplace) &&
-  /sharedWhatsAppUrl\(config,result\.text\)/.test(marketplace) &&
-  /"QuickCart Order Reference: "\+response\.orderId/.test(marketplace) &&
-  /t\("Phone"\)\+": "\+internationalPhone/.test(marketplace) &&
-  !marketplace.includes("phoneForWhatsApp(group.store.whatsappPhone||group.store.vendorPhone)") &&
-  /retryWhatsAppHandoff/.test(marketplace) &&
-  !app.includes("https://api.whatsapp.com/send?phone="));
+check("Storefront and Marketplace preserve secure order tracking while optional seller handoff stays buyer-initiated",
+  /setTrackingVisible\(true\)/.test(app) &&
+  /Order created and saved\. Track seller updates in your order monitor\./.test(app) &&
+  /customer-status/.test(orderRoutes) &&
+  /sendOrderUpdateEmail/.test(orderRoutes) &&
+  /channel:\"email\"/.test(orderRoutes) &&
+  !/\/api\/whatsapp\//i.test(activeCustomerSurface) &&
+  !activeCustomerSurface.includes("customer-whatsapp-sent") &&
+  !activeCustomerSurface.includes("whatsappOptIn") &&
+  /orderCreationSummary/.test(orderRoutes) &&
+  /sellerHandoffPhone/.test(orderRoutes) &&
+  /buildSellerOrderHandoffHref/.test(orderHandoffComponent) &&
+  /Review prefilled message/.test(orderHandoffComponent) &&
+  /This opens WhatsApp to this seller’s contact number, not a shared QuickCart inbox/.test(orderHandoffComponent) &&
+  /public-guest-checkout-note/.test(app) &&
+  !read("src/lib/i18n.js").includes("shared QuickCart number") &&
+  /new URL\(href\)/.test(orderHandoffComponent) &&
+  /target=\"_blank\"/.test(orderHandoffComponent) &&
+  /rel=\"noopener noreferrer\"/.test(orderHandoffComponent) &&
+  /<SellerOrderHandoff order=\{o\}/.test(app) &&
+  /<SellerOrderHandoff order=\{x\}/.test(marketplace) &&
+  /sellerHandoffPhone:order\.sellerHandoffPhone/.test(app) &&
+  /response\.sellerHandoffPhone/.test(marketplace) &&
+  /https:\/\/wa\.me\//.test(orderHandoffLibrary));
+check("Obsolete messaging routes, services, settings, styles and retry cron are absent",
+  retiredMessagingFiles.every(path => !existsSync(path)) &&
+  !apiIndex.toLowerCase().includes(retiredIntegrationToken) &&
+  !orderRoutesWithoutLegacyProjection.toLowerCase().includes(retiredIntegrationToken) &&
+  !(vercel.crons || []).some(cron => String(cron.path || "").includes("retry-seller-order-alerts")));
+check("Seller settings retain a generic private store contact phone",
+  /PhoneField label="Store contact phone \(optional\)"/.test(sellerDashboard) &&
+  /details\.contactPhone/.test(sellerDashboard) &&
+  /contactPhone/.test(storeRoutes));
+check("Public storefront and Marketplace projections omit private seller contact numbers",
+  !/contactPhone|vendorPhone|whatsappPhone|whatsappInboxConnected/.test(publicStoreRoutes));
+check("Legacy message consent and sent markers stay excluded from order projections",
+  /whatsappOptIn:0/.test(orderRoutes) && /whatsappSent:0/.test(orderRoutes) && /whatsappSentAt:0/.test(orderRoutes));
 
-const publicStoreRoutes=read("server/src/routes/store.js").slice(read("server/src/routes/store.js").indexOf("app.get('/api/marketplace'"));
-check("Seller order alerts target the saved seller phone from QuickCart's shared sender and have durable retry, status, and delivery-failure paths",
-  /useSharedSender:true/.test(api) && /to:recipient/.test(api) &&
-  /notificationType:"seller_new_order"/.test(api) && /markNotificationNeedsConfiguration/.test(api) &&
-  /markNotificationDeliveryFailed/.test(api) && /findDueNotifications/.test(api) &&
-  /api\/jobs\/retry-seller-order-alerts/.test(api) && /CRON_SECRET/.test(api) &&
-  /api\/store\/whatsapp-order-alerts/.test(api) &&
-  /whatsappSenderConfigured:sharedWhatsAppSenderConfigured/.test(apiIndex) &&
-  !/vendorPhone|whatsappPhone|whatsappInboxConnected/.test(publicStoreRoutes) &&
-  vercel.crons?.some(cron=>cron.path==="/api/jobs/retry-seller-order-alerts"&&cron.schedule==="0 8 * * *"));
-
-check("Storefront order creation completes before optional shared WhatsApp lookup; unavailable handoff retains tracking and a retry path",
-  app.indexOf('whatsappWindow=window.open("about:blank","_blank")') >= 0 &&
-  app.indexOf('whatsappWindow=window.open("about:blank","_blank")') < app.indexOf('order=await api("/api/orders"') &&
-  app.indexOf('order=await api("/api/orders"') < app.indexOf('try{whatsappConfig=await api("/api/whatsapp/public-config")}') &&
-  /let whatsappConfig=null,whatsappConfigError=null/.test(app) &&
-  /catch\(error\)\{whatsappConfigError=error\}/.test(app) &&
-  /clearCheckoutRequestId\(clientOrderKey\);/.test(app) &&
-  /Order created and saved\. QuickCart's shared WhatsApp number is not configured yet/.test(app) &&
-  /Order created and saved\. QuickCart's shared WhatsApp number is temporarily unavailable/.test(app) &&
-  /onClick=\{retryWhatsAppHandoff\}/.test(app));
 check("Checkout has a per-store duplicate-submit lock and stable retry idempotency key",
   /quickcart_checkout_lock:/.test(app) &&
   /sessionStorage\.getItem\(checkoutLockKey\)==="1"/.test(app) &&

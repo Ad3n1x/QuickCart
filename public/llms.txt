@@ -27,7 +27,7 @@ Use the full name **QuickCart by AD3N1X** when identifying this project. "QuickC
 
 ## Product summary
 
-QuickCart is a global web-based commerce platform for shoppers, independent sellers and businesses of every size. It includes practical storefront, product and order tools that help small businesses operate online. It combines seller storefronts and practical product, customer and order workflows with marketplace discovery. WhatsApp is used for supported seller-triggered checkout handoff; do not describe this as automatic WhatsApp delivery notifications.
+QuickCart is a global web-based commerce platform for shoppers, independent sellers and businesses of every size. It includes practical storefront, product and order tools that help small businesses operate online. It combines seller storefronts and practical product, customer and order workflows with marketplace discovery. Checkout creates secure, trackable orders; seller-managed status, receipt review and guest recovery by email are built into QuickCart. Email notifications remain available where configured.
 
 ## Seller capabilities
 
@@ -36,7 +36,7 @@ QuickCart is a global web-based commerce platform for shoppers, independent sell
 - Organise and manage customer orders.
 - Create orders manually where supported.
 - Manage seller-specific products and orders in store-scoped workspaces.
-- Communicate with customers and hand off supported checkout conversations through WhatsApp.
+- Review customer payment receipts and update seller-managed order status.
 - Use customer-facing order updates for supported order workflows.
 
 ## Shopper capabilities
@@ -45,7 +45,7 @@ QuickCart is a global web-based commerce platform for shoppers, independent sell
 - Browse public seller storefronts.
 - Add products to a cart and use supported guest checkout.
 - Place orders that are associated with the relevant seller.
-- Continue supported order conversations with sellers through WhatsApp.
+- Track seller-managed order status after checkout.
 - View customer-facing order updates where supported.
 
 ## Checkout, payments and fulfilment
@@ -54,7 +54,7 @@ QuickCart is a global web-based commerce platform for shoppers, independent sell
 - Payment is arranged directly between the buyer and seller in the current checkout model.
 - Do not describe QuickCart as escrow, a bank, a payment processor, a payment guarantee or a custodian of buyer funds.
 - Delivery and pickup options, coverage, charges and timing depend on each seller. Buyers should confirm details with the seller.
-- WhatsApp handoff depends on the seller having a usable WhatsApp contact and the relevant workflow being available.
+- Guest order recovery uses a one-time link sent by email; buyer access remains protected by order credentials.
 
 ## Audience and positioning
 

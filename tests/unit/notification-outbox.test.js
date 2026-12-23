@@ -73,7 +73,7 @@ test("skip records are idempotent and health inspection identifies stale pending
   assert.equal(state.notification_outbox[0].skipReason, "no_recipient");
 
   state.notification_outbox.push({
-    _id: "whatsapp:stale", channel: "whatsapp", state: "sending", attempts: 1,
+    _id: "email:stale", channel: "email", state: "sending", attempts: 1,
     createdAt: new Date(timestamp - 20 * 60_000), updatedAt: new Date(timestamp - 20 * 60_000)
   });
   const report = await inspectNotificationOutbox(database, { staleAfterMs: 10 * 60_000, now: timestamp, limit: 10 });

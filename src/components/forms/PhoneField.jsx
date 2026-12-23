@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from "react";
 import { COUNTRY_CODES,joinPhone,splitPhone } from "../../lib/phone.js";
 
-function PhoneField({label="WhatsApp phone",value,onChange,required=false,disabled=false,autoComplete="tel"}){
+function PhoneField({label="Phone number",value,onChange,required=false,disabled=false,autoComplete="tel"}){
   const parsed=splitPhone(value);
   const [code,setCode]=useState(parsed.code);
   useEffect(()=>{if(String(value||"").startsWith("+"))setCode(parsed.code)},[value]);

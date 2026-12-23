@@ -94,7 +94,7 @@ test("seller sign-out clears seller credentials and returns to the public homepa
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Turn your WhatsApp audience into a real storefront." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Turn your audience into a real storefront." })).toBeVisible();
   await expect(page.locator(".qc-notice")).toContainText("Signed out");
   await expect(page.locator(".qc-notice")).toContainText("QuickCart homepage");
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim())).toBe("#12392d");
@@ -107,7 +107,7 @@ test("seller sign-out clears seller credentials and returns to the public homepa
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Turn your WhatsApp audience into a real storefront." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Turn your audience into a real storefront." })).toBeVisible();
   await expect(page.locator(".qc-notice")).toHaveCount(0);
 });
 

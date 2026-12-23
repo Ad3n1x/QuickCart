@@ -38,7 +38,7 @@ These are agent role instructions for a compatible coding agent; they are not si
 - Unauthenticated visitors are redirected away from the private seller dashboard.
 - Mobile viewport has no horizontal page overflow at 360px.
 
-The browser tests intercept the storefront API and use fixtures. They do not create real orders, send WhatsApp messages, or call payment providers.
+The browser tests intercept the storefront API and use fixtures. They use synthetic fixtures and do not send customer messages or call live payment providers.
 
 ## Run locally
 
@@ -67,4 +67,4 @@ The current workflow does not automatically invoke a paid LLM or autonomously pu
 - Existing API route tests remain the source of backend regression coverage; expand them for tenant-isolation and inventory edge cases as those tests are implemented.
 - Performance numbers are local CI smoke measurements, not production load-test or real-user metrics.
 - Playwright mobile emulation is not a substitute for physical Android-device testing.
-- No production deployment, live payment, or live WhatsApp test is performed by this pipeline.
+- No production deployment, live payment, or external customer-message delivery is performed by this pipeline.
