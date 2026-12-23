@@ -9,8 +9,6 @@ const storeFixture = {
     tagline: "A storefront used for automated quality checks.",
     deliveryEnabled: true,
     deliveryFee: 300,
-    whatsappPhone: "2348099999998",
-    vendorPhone: "2348099999999",
     primaryColor: "#b44526"
   },
   products: [
@@ -28,8 +26,8 @@ async function openStore(page) {
 
 const marketplaceFixture = (() => {
   const stores = [
-    { id: "market-qa-001", storeName: "Marketplace QA Seller One", slug: "market-qa-one", deliveryEnabled: true, vendorPhone: "2348012345678" },
-    { id: "market-qa-002", storeName: "Marketplace QA Seller Two", slug: "market-qa-two", deliveryEnabled: true, vendorPhone: "2348012345679" }
+    { id: "market-qa-001", storeName: "Marketplace QA Seller One", slug: "market-qa-one", deliveryEnabled: true },
+    { id: "market-qa-002", storeName: "Marketplace QA Seller Two", slug: "market-qa-two", deliveryEnabled: true }
   ];
   return {
     stores,
@@ -63,8 +61,14 @@ async function stubPaymentReceiptOcr(page, result) {
 test("storefront renders products and keeps language selection out of its header", async ({ page }) => {
   await openStore(page);
   await expect(page.getByRole("heading", { name: /find something/i })).toBeVisible();
-  await expect(page.getByText("Classic Test Shirt")).toBeVisible();
-  await expect(page.getByText("Canvas Test Bag")).toBeVisible();
+  await expect(page.locator(".public-store-announcement")).toContainText("Welcome to QuickCart QA Store");
+  await expect(page.locator(".public-hero-proof")).toContainText("2 products");
+  await expect(page.locator(".public-store-featured")).toBeVisible();
+  await expect(page.locator(".public-featured-card")).toHaveCount(2);
+  await expect(page.locator(".public-featured-visual .product-artwork")).toHaveCount(2);
+  await expect(page.locator(".public-hero-cta")).toHaveAttribute("href", "#public-catalog");
+  await expect(page.locator(".public-catalog").getByRole("heading", { name: "Classic Test Shirt" })).toBeVisible();
+  await expect(page.locator(".public-catalog").getByRole("heading", { name: "Canvas Test Bag" })).toBeVisible();
   await expect(page.getByText("Sold out").first()).toBeVisible();
   await expectFloatingLanguageControl(page);
   await expect(page.locator(".public-nav-actions .qc-language-inline")).toHaveCount(0);
@@ -174,7 +178,7 @@ test("storefront order tracking opens in an accessible popup and Escape restores
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
   await expect(dialog.getByText("#qa-store", { exact: true })).toBeVisible();
-  await expect(dialog.locator(".customer-order-message")).toContainText("WhatsApp checkout pending");
+  await expect(dialog.locator(".customer-order-message")).toContainText("The seller is preparing your order.");
   await expect(dialog.locator(".customer-payment-proof")).toContainText("Payment receipt required");
   const closeButton = dialog.getByRole("button", { name: "Close order monitoring" });
   await expect(closeButton).toBeFocused();
@@ -418,9 +422,10 @@ test("storefront View image opens the product gallery and its close button works
 test("product search filters the catalogue without removing the search control", async ({ page }) => {
   await openStore(page);
   const search = page.getByPlaceholder("Search products…");
+  const catalog = page.locator(".public-catalog");
   await search.fill("Classic");
-  await expect(page.getByText("Classic Test Shirt")).toBeVisible();
-  await expect(page.getByText("Canvas Test Bag")).toHaveCount(0);
+  await expect(catalog.getByRole("heading", { name: "Classic Test Shirt" })).toBeVisible();
+  await expect(catalog.getByRole("heading", { name: "Canvas Test Bag" })).toHaveCount(0);
   await expect(search).toBeVisible();
 });
 
@@ -432,6 +437,8 @@ test("guest can increase an in-stock product and keep cart quantity and totals i
   await increase.click();
   await expect(page.locator(".qc-shop-stepper strong")).toHaveText("3");
   await expect(page.getByRole("heading", { name: "Checkout as guest" })).toBeVisible();
+  await expect(page.locator(".public-guest-checkout-note")).toContainText("Tracking stays in this browser.");
+  await expect(page.locator(".public-guest-checkout-note details summary")).toHaveText("How seller contact works");
   await expect(page.getByText(/no account required/i)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Classic Test Shirt" })).toBeVisible();
   await expect(page.locator(".checkout-line")).toContainText("3×");
@@ -442,82 +449,81 @@ test("guest can increase an in-stock product and keep cart quantity and totals i
   await expect(page.locator(".checkout-line")).toContainText(/10,000/);
 });
 
-test("storefront order creation is not blocked by an unavailable WhatsApp configuration", async ({ page }) => {
+test("storefront order creation and seller-status tracking work without an external messaging service", async ({ page }) => {
+  test.setTimeout(120_000);
   await page.addInitScript(() => {
-    window.open = () => ({ opener: null, closed: false, location: { replace: () => {} }, close: () => {} });
     localStorage.setItem("qc_marketplace_cart", JSON.stringify({ "other-seller-product": 1 }));
   });
   const orderRequests = [];
-  let configLookups = 0;
+  const messagingRequests = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.includes("/api/whatsapp/")) messagingRequests.push(request.url());
+  });
   await page.route("**/api/orders/quote", async route => {
     const request = route.request().postDataJSON();
     const items = request.items.map(item => ({ ...item, name: "Classic Test Shirt", price: 2500 }));
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
       storeId: request.storeId, currency: "NGN", fulfillment: request.fulfillment, items,
-      subtotal: 2500, deliveryFee: 0, discount: 0, total: 2500, quoteVersion: "qa-whatsapp-quote"
+      subtotal: 2500, deliveryFee: 0, discount: 0, total: 2500, quoteVersion: "qa-order-status-quote"
     }) });
-  });
-  await page.route("**/api/whatsapp/public-config**", route => {
-    configLookups += 1;
-    if (configLookups === 1) return route.fulfill({
-      status: 503, contentType: "application/json", body: JSON.stringify({ error: "QuickCart shared WhatsApp is temporarily unavailable.", code: "QUICKCART_WHATSAPP_UNAVAILABLE" })
-    });
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phoneNumber: "2348012345678", displayPhoneNumber: "+234 801 234 5678", inboxConnected: true, sharedNumber: true }) });
   });
   await page.route("**/api/orders", async route => {
     orderRequests.push(route.request().postDataJSON());
     await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
-      orderId: "qa-whatsapp-failure-order", storeId: "qa-store-001", total: 2500, currency: "NGN",
+      orderId: "qa-status-independent-order", storeId: "qa-store-001", total: 2500, currency: "NGN",
       status: "new", paymentMethod: "pay_on_delivery", paymentStatus: "due_on_delivery",
-      guestCheckout: true, confirmationToken: "c".repeat(64), createdAt: "2026-12-18T00:00:00.000Z"
+      guestCheckout: true, confirmationToken: "c".repeat(64), sellerHandoffPhone: "+234 801 234 5678", createdAt: "2026-12-18T00:00:00.000Z"
     }) });
   });
-  await page.route("**/api/orders/qa-whatsapp-failure-order/customer-status", route => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify({ orderId: "qa-whatsapp-failure-order", status: "new" })
+  await page.route("**/api/orders/qa-status-independent-order/customer-status", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ orderId: "qa-status-independent-order", status: "new" })
   }));
 
   await openStore(page);
   await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
   await page.getByLabel("Your name").fill("Ada Test");
   await page.getByLabel("Email for guest order recovery").fill("ada@example.com");
-  await page.getByLabel("Phone local number").fill("8012345678");
+  await page.getByLabel("Phone number local number").fill("8012345678");
   const checkoutButton = page.locator("#public-checkout .primary-button.big.full");
   await expect(checkoutButton).toBeEnabled({ timeout: 20_000 });
+  await expect(checkoutButton).toContainText("Place order");
   await checkoutButton.click();
 
   await expect.poll(() => orderRequests.length, { timeout: 10_000 }).toBe(1);
   const orderMonitor = page.getByRole("dialog", { name: "My orders & updates" });
-  await expect(orderMonitor).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Order saved — WhatsApp unavailable" })).toBeVisible();
-  await expect(page.getByText(/order is saved/i)).toBeVisible();
-  await expect(page.locator(".checkout-actions a[href^='https://wa.me']")).toHaveCount(0);
-  await page.getByRole("button", { name: "Track my orders" }).click();
   await expect(orderMonitor).toBeVisible();
-  await expect(orderMonitor.locator(".customer-order-status-card")).toContainText("#qa-whats");
-  await expect(page.locator(".public-cart-tracking-stack .form-note textarea")).toHaveValue(/Order ID: qa-whatsapp-failure-order/);
-  await orderMonitor.getByRole("button", { name: "Close order monitoring" }).click();
-  await expect.poll(() => configLookups).toBe(1);
-  await page.getByRole("button", { name: "Retry QuickCart WhatsApp handoff" }).click();
-  const whatsappLink = page.getByRole("link", { name: "Open WhatsApp again" });
-  await expect(whatsappLink).toHaveAttribute("href", /^https:\/\/wa\.me\/2348012345678\?text=/);
-  const handoffHref = await whatsappLink.getAttribute("href");
-  const handoffMessage = new URL(handoffHref).searchParams.get("text");
-  expect(handoffMessage).toContain("QuickCart Order Reference: qa-whatsapp-failure-order");
-  expect(handoffMessage).toMatch(/Phone:\s*\+?2348012345678/);
-  expect(handoffHref).not.toContain("2348099999998");
-  expect(handoffHref).not.toContain("2348099999999");
-  await expect(page.getByText(/QuickCart's shared WhatsApp inbox, not the seller's own WhatsApp number/)).toBeVisible();
-  await expect.poll(() => configLookups).toBe(2);
-  expect(orderRequests).toHaveLength(1);
+  await expect(orderMonitor.locator(".customer-order-status-card")).toContainText("#qa-status");
+  await expect(page.getByRole("status").filter({ hasText: "Order created and saved. Track seller updates" })).toBeVisible();
+  const handoff = orderMonitor.getByRole("link", { name: "Open in WhatsApp" });
+  await expect(handoff).toBeVisible();
+  await orderMonitor.getByText("Review prefilled message", { exact: true }).click();
+  const messagePreview = orderMonitor.locator(".seller-order-handoff-preview pre");
+  await expect(messagePreview).toBeVisible();
+  await expect(messagePreview).toContainText("Order reference: qa-status-independent-order");
+  await expect(handoff).toHaveAttribute("target", "_blank");
+  await expect(handoff).toHaveAttribute("rel", "noopener noreferrer");
+  const handoffHref = await handoff.getAttribute("href");
+  const handoffUrl = new URL(handoffHref);
+  expect(handoffUrl.hostname).toBe("wa.me");
+  expect(handoffUrl.pathname).toBe("/2348012345678");
+  expect(handoffUrl.searchParams.get("text")).toContain("Order reference: qa-status-independent-order");
+  expect(handoffUrl.searchParams.get("text")).toContain("1 × Classic Test Shirt");
+  expect(handoffUrl.searchParams.get("text")).not.toContain("ada@example.com");
+  expect(page.context().pages()).toHaveLength(1);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("qc_marketplace_cart") || "{}"))).toEqual({ "other-seller-product": 1 });
+  await page.context().route("https://wa.me/**", route => route.fulfill({ status: 200, contentType: "text/html", body: "<title>WhatsApp handoff preview</title>" }));
+  const whatsappPopupPromise = page.waitForEvent("popup");
+  await handoff.click();
+  const whatsappPopup = await whatsappPopupPromise;
+  await expect(whatsappPopup).toHaveURL(handoffHref);
+  await whatsappPopup.close();
+  expect(messagingRequests).toEqual([]);
+  expect(orderRequests).toHaveLength(1);
 });
 
 test("storefront checkout uploads buyer payment proof only after creating the order", async ({ page }) => {
   test.setTimeout(60_000);
   await stubPaymentReceiptOcr(page, { passed: true, reason: "likely-receipt", signals: ["payment or transaction wording", "an amount or currency"] });
-  await page.addInitScript(() => {
-    window.open = () => ({ opener: null, closed: false, location: { replace: () => {} } });
-  });
   const events = [];
   let uploadedBody;
   await page.route("**/api/orders/quote", async route => {
@@ -529,9 +535,6 @@ test("storefront checkout uploads buyer payment proof only after creating the or
       subtotal, deliveryFee: 0, discount: 0, total: subtotal, quoteVersion: "qa-quote-v1"
     }) });
   });
-  await page.route("**/api/whatsapp/public-config**", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phoneNumber: "2348012345678", displayPhoneNumber: "+234 801 234 5678", inboxConnected: true, sharedNumber: true }) })
-  );
   await page.route("**/api/orders", async route => {
     await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
       orderId: "qa-order-001", storeId: "qa-store-001", total: 2500, currency: "NGN",
@@ -553,7 +556,7 @@ test("storefront checkout uploads buyer payment proof only after creating the or
   await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
   await page.getByLabel("Your name").fill("Ada Test");
   await page.getByLabel("Email for guest order recovery").fill("ada@example.com");
-  await page.getByLabel("Phone local number").fill("8012345678");
+  await page.getByLabel("Phone number local number").fill("8012345678");
   const receiptInput = page.locator(".payment-receipt-upload input[type=file]");
   await expect(receiptInput).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
   await receiptInput.setInputFiles({ name: "bank-transfer.png", mimeType: "image/png", buffer: Buffer.from("receipt-proof") });
@@ -561,13 +564,14 @@ test("storefront checkout uploads buyer payment proof only after creating the or
   await expect(page.getByText(/OCR found payment or transaction wording/)).toBeVisible({ timeout: 15_000 });
   const checkoutButton = page.locator("#public-checkout .primary-button.big.full");
   await expect(checkoutButton).toBeEnabled({ timeout: 20_000 });
-  await expect(checkoutButton).toContainText("Continue on WhatsApp");
+  await expect(checkoutButton).toContainText("Place order");
   await checkoutButton.click();
   await expect.poll(() => events, { timeout: 15_000 }).toEqual(["order-created", "receipt-uploaded"]);
   expect(uploadedBody.fileName).toBe("bank-transfer.png");
   expect(uploadedBody.imageDataUrl).toMatch(/^data:image\/png;base64,/);
   await expect(page.locator(".customer-payment-proof").getByText("Receipt submitted — awaiting seller review", { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Payment verified", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".seller-order-handoff")).toHaveCount(0);
 });
 
 test("buyer receipt upload blocks an image OCR does not recognize as a receipt", async ({ page }) => {
@@ -672,7 +676,7 @@ test("storefront cart additions persist in the shared shopping cart and restore 
 
 test("shared cart follows shoppers between Marketplace and seller storefronts", async ({ page }) => {
   const qaStore = { ...storeFixture.store, productCount: 1 };
-  const otherStore = { id: "shared-cart-store-002", storeName: "Shared Cart Seller", slug: "shared-cart-seller", deliveryEnabled: true, vendorPhone: "2348012345679", productCount: 1 };
+  const otherStore = { id: "shared-cart-store-002", storeName: "Shared Cart Seller", slug: "shared-cart-seller", deliveryEnabled: true, productCount: 1 };
   const marketplaceData = {
     stores: [qaStore, otherStore],
     products: [
@@ -727,14 +731,39 @@ test("unauthenticated visitors cannot enter the private seller dashboard", async
   await expect(page.getByRole("heading", { name: /welcome back|sign in/i })).toBeVisible();
 });
 
-test("storefront has no horizontal page overflow at mobile viewport width", async ({ page }) => {
+test("storefront and Marketplace have no horizontal page overflow at mobile viewport width", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await openStore(page);
-  const dimensions = await page.evaluate(() => ({
+  await expect(page.locator(".public-featured-card")).toHaveCount(2);
+  const storeDimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
     content: document.documentElement.scrollWidth
   }));
-  expect(dimensions.content).toBeLessThanOrEqual(dimensions.viewport + 1);
+  expect(storeDimensions.content).toBeLessThanOrEqual(storeDimensions.viewport + 1);
+  const featuredCardLayout = await page.evaluate(() => {
+    const hero = document.querySelector(".public-store-hero").getBoundingClientRect();
+    return [...document.querySelectorAll(".public-featured-card")].map(card => {
+      const rect = card.getBoundingClientRect();
+      const transform = new DOMMatrixReadOnly(getComputedStyle(card).transform);
+      return {
+        insideHero: rect.left >= hero.left - 1 && rect.right <= hero.right + 1 && rect.top >= hero.top - 1 && rect.bottom <= hero.bottom + 1,
+        rotation: Math.abs(transform.b) + Math.abs(transform.c)
+      };
+    });
+  });
+  expect(featuredCardLayout).toHaveLength(2);
+  for (const card of featuredCardLayout) {
+    expect(card.insideHero).toBe(true);
+    expect(card.rotation).toBeLessThan(0.001);
+  }
+
+  await openMarketplace(page);
+  await expect(page.locator(".market-hero-art .market-art-product")).toHaveCount(2);
+  const marketplaceDimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    content: document.documentElement.scrollWidth
+  }));
+  expect(marketplaceDimensions.content).toBeLessThanOrEqual(marketplaceDimensions.viewport + 1);
 });
 
 test("Marketplace search, category and stock filters, sorting, and saved products work", async ({ page }) => {
@@ -752,8 +781,15 @@ test("Marketplace search, category and stock filters, sorting, and saved product
   }));
   await page.goto("/marketplace");
 
+  await expect(page.locator(".market-hero-cta")).toHaveAttribute("href", "#market-catalog");
+  await expect(page.locator(".market-art-product")).toHaveCount(2);
+  await expect(page.locator(".market-art-product-visual .product-artwork")).toHaveCount(2);
   const cards = page.locator(".market-product-card");
   await expect(cards).toHaveCount(3);
+  const walletCard = cards.filter({ has: page.getByRole("heading", { name: "Leather Wallet" }) });
+  const toteCard = cards.filter({ has: page.getByRole("heading", { name: "Canvas Tote" }) });
+  await expect(walletCard.locator(".market-product-bottom span")).toHaveClass(/is-in-stock/);
+  await expect(toteCard.locator(".market-product-bottom span")).toHaveClass(/is-out-of-stock/);
   await page.getByRole("button", { name: "Accessories", exact: true }).click();
   await expect(cards).toHaveCount(2);
   await page.getByLabel("Sort marketplace products").selectOption("low");
@@ -838,11 +874,9 @@ test("Marketplace multi-seller checkout uses server quotes and uploads each rece
   const quoteRequests = [];
   const orderRequests = [];
   const receiptUploads = [];
-  let handoffLookups = 0;
-  await page.route("**/api/whatsapp/public-config**", route => {
-    handoffLookups += 1;
-    if (handoffLookups === 1) return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "QuickCart's shared WhatsApp number is temporarily unavailable." }) });
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phoneNumber: "2348099990000", inboxConnected: true, sharedNumber: true }) });
+  const messagingRequests = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.includes("/api/whatsapp/")) messagingRequests.push(request.url());
   });
 
   await page.route("**/api/orders/quote", async route => {
@@ -869,7 +903,9 @@ test("Marketplace multi-seller checkout uses server quotes and uploads each rece
     await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
       orderId: "qa-market-created-" + number, storeId: request.storeId, total, currency: "NGN",
       status: "new", paymentMethod: "seller_direct", paymentStatus: "pending", paymentReceiptRequired: true,
-      guestCheckout: true, confirmationToken: "a".repeat(64), createdAt: "2026-12-18T00:00:00.000Z"
+      guestCheckout: true, confirmationToken: "a".repeat(64),
+      sellerHandoffPhone: request.storeId === "market-qa-001" ? "+234 801 111 1111" : "+234 802 222 2222",
+      createdAt: "2026-12-18T00:00:00.000Z"
     }) });
   });
   await page.route("**/api/orders/*/payment-receipt", async route => {
@@ -892,7 +928,7 @@ test("Marketplace multi-seller checkout uses server quotes and uploads each rece
   await page.locator(".market-cart-button").click();
   await page.getByLabel("Your name").fill("Ada Test");
   await page.getByLabel("Email for guest order recovery").fill("ada@example.com");
-  await page.getByLabel("WhatsApp phone local number").fill("8012345678");
+  await page.getByLabel("Phone number local number").fill("8012345678");
 
   const receiptInputs = page.locator(".market-cart-group .payment-receipt-upload input[type=file]");
   await expect(receiptInputs).toHaveCount(2);
@@ -918,30 +954,35 @@ test("Marketplace multi-seller checkout uses server quotes and uploads each rece
   await expect(page.getByText(/Payment receipt sent to Marketplace QA Seller One for seller review/)).toBeVisible();
   await expect(page.getByText(/Payment receipt sent to Marketplace QA Seller Two for seller review/)).toBeVisible();
   await expect(page.getByText("Payment verified", { exact: true })).toHaveCount(0);
-  await expect.poll(() => handoffLookups).toBe(1);
-  await page.getByRole("button", { name: "Close order monitoring" }).click();
-  const retryHandoffButton = page.getByRole("button", { name: "Retry QuickCart WhatsApp handoff" });
-  await expect(retryHandoffButton).toHaveCount(2);
-  await retryHandoffButton.first().click();
-  await expect(page.locator(".market-results a[href^='https://wa.me/']")).toHaveCount(1);
-  expect(orderRequests).toHaveLength(2);
-  await page.getByRole("button", { name: "Retry QuickCart WhatsApp handoff" }).first().click();
-  const handoffLinks = page.locator(".market-results a[href^='https://wa.me/']");
+  expect(messagingRequests).toEqual([]);
+  await expect(orderMonitor.getByText("Marketplace QA Seller One")).toBeVisible();
+  await expect(orderMonitor.getByText("Marketplace QA Seller Two")).toBeVisible();
+  const handoffLinks = page.locator(".market-results .seller-order-handoff-link");
   await expect(handoffLinks).toHaveCount(2);
-  await expect.poll(() => handoffLookups).toBe(3);
+  await expect(handoffLinks.first()).toHaveAttribute("target", "_blank");
+  const handoffHrefs = await handoffLinks.evaluateAll(links => links.map(link => link.href));
+  const handoffs = handoffHrefs.map(href => {
+    const url = new URL(href);
+    const text = url.searchParams.get("text") || "";
+    return { phone: url.pathname.slice(1), orderId: text.match(/^Order reference: (.+)$/m)?.[1], text, href };
+  });
+  const sellerOneHandoff = handoffs.find(item => item.orderId === "qa-market-created-1");
+  const sellerTwoHandoff = handoffs.find(item => item.orderId === "qa-market-created-2");
+  expect(sellerOneHandoff.phone).toBe("2348011111111");
+  expect(sellerOneHandoff.text).toContain("Marketplace QA Item 1");
+  expect(sellerOneHandoff.text).not.toContain("Marketplace QA Item 2");
+  expect(sellerTwoHandoff.phone).toBe("2348022222222");
+  expect(sellerTwoHandoff.text).toContain("Marketplace QA Item 2");
+  expect(sellerTwoHandoff.text).not.toContain("Marketplace QA Item 1");
+  expect(page.context().pages()).toHaveLength(1);
+  await orderMonitor.getByRole("button", { name: "Close order monitoring" }).click();
+  await page.context().route("https://wa.me/**", route => route.fulfill({ status: 200, contentType: "text/html", body: "<title>WhatsApp handoff preview</title>" }));
+  const whatsappPopupPromise = page.waitForEvent("popup");
+  await handoffLinks.first().click();
+  const whatsappPopup = await whatsappPopupPromise;
+  await expect(whatsappPopup).toHaveURL(await handoffLinks.first().getAttribute("href"));
+  await whatsappPopup.close();
   expect(orderRequests).toHaveLength(2);
-  const handoffMessages = [];
-  for (const link of await handoffLinks.all()) {
-    const href = await link.getAttribute("href");
-    const parsedHref = new URL(href);
-    expect(parsedHref.hostname).toBe("wa.me");
-    expect(parsedHref.pathname).toBe("/2348099990000");
-    handoffMessages.push(parsedHref.searchParams.get("text"));
-  }
-  expect(handoffMessages.join("\n")).toContain("QuickCart Order Reference: qa-market-created-1");
-  expect(handoffMessages.join("\n")).toContain("QuickCart Order Reference: qa-market-created-2");
-  for (const handoffMessage of handoffMessages) expect(handoffMessage).toMatch(/Phone:\s*\+?2348012345678/);
-  await expect(page.locator(".market-whatsapp-inbox-note")).toHaveCount(2);
 });
 
 test("Marketplace guest recovery requests and one-time links restore secure order monitoring", async ({ page }) => {

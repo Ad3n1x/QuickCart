@@ -377,13 +377,13 @@ html[data-theme="dark"] .marketplace-page :is(.market-store-toggle,.market-categ
   background:var(--surface-2)!important;
   color:var(--ink)!important;
 }
-html[data-theme="dark"] .marketplace-page :is(.market-order-tracking-panel,.market-order-tracking-details,.market-order-tracking-items,.market-order-monitor-empty,.market-faq-list details,.market-checkout-results,.market-cart-receipt-notice,.market-whatsapp-consent,.market-order-cancellation,.market-order-cancellation-message){
+html[data-theme="dark"] .marketplace-page :is(.market-order-tracking-panel,.market-order-tracking-details,.market-order-tracking-items,.market-order-monitor-empty,.market-faq-list details,.market-checkout-results,.market-cart-receipt-notice,.market-order-cancellation,.market-order-cancellation-message){
   border-color:var(--border)!important;
   background:var(--surface-2)!important;
   color:var(--ink)!important;
 }
 html[data-theme="dark"] .marketplace-page :is(.market-store-card span,.market-store-card small,.market-empty,.market-empty p,.market-cart-panel h2 small,.market-cart-line small,.market-sort,.market-fulfilment,.market-results-summary,.market-order-monitor-refresh,.market-order-monitor-proof>p,.market-order-tracking-progress-head,.market-order-tracking-progress-head span,.market-order-tracking-progress li,.market-order-tracking-items-heading>small,.market-order-tracking-items>p,.market-order-tracking-item,.market-order-tracking-total,.market-order-tracking-timestamps,.market-order-cancellation-copy span,.market-order-cancel-confirmation>span,.market-order-cancellation-unavailable,.market-order-cancellation-message){color:var(--muted)!important}
-html[data-theme="dark"] .marketplace-page :is(.market-empty b,.market-results-summary strong,.market-order-monitor-empty>b,.market-order-monitor-proof>strong,.market-order-tracking-items-heading>strong,.market-order-tracking-item strong,.market-order-tracking-total strong,.market-order-tracking-progress li.is-current span,.market-whatsapp-consent b){color:var(--ink)!important}
+html[data-theme="dark"] .marketplace-page :is(.market-empty b,.market-results-summary strong,.market-order-monitor-empty>b,.market-order-monitor-proof>strong,.market-order-tracking-items-heading>strong,.market-order-tracking-item strong,.market-order-tracking-total strong,.market-order-tracking-progress li.is-current span b){color:var(--ink)!important}
 html[data-theme="dark"] .marketplace-page :is(.market-order-monitor-card,.market-order-tracking-details,.market-order-tracking-items){border-color:var(--border)!important}
 html[data-theme="dark"] .marketplace-page .market-order-tracking-progress li:not(:last-child)::after{background:var(--border)}
 html[data-theme="dark"] .marketplace-page .market-order-tracking-progress li.is-complete i{border-color:var(--surface);background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}

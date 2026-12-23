@@ -306,7 +306,7 @@ export function registerQuickCartDeveloperMcp(app, { db, adminAuth, adminRateLim
       const attention = checks.filter(item => item.status === "needs_attention").length;
       const passed = checks.filter(item => item.status === "passed").length;
       await audit(database, "developer_mcp_readonly_audit", failed ? "failed" : attention ? "needs_attention" : "passed");
-      return result({ completedAt: new Date().toISOString(), summary: { passed, failed, needsAttention: attention }, checks, limitations: ["This is a production-safe data and configuration audit, not a full browser-based end-to-end test.", "Payment, email delivery, WhatsApp messaging and order-writing workflows are not triggered."] });
+      return result({ completedAt: new Date().toISOString(), summary: { passed, failed, needsAttention: attention }, checks, limitations: ["This is a production-safe data and configuration audit, not a full browser-based end-to-end test.", "Payments, email delivery and order-writing workflows are not triggered."] });
     });
 
     server.registerTool("quickcart_dev_recent_audit_activity", {

@@ -4,6 +4,8 @@ Audit date: 2026-11-03
 Audited base: `main` at `0b8cbd51ef75b552dc1fcd910d641aa1d306a889`  
 Working branch: `implementation/business-os-phase-1`
 
+> **Current-state note (18 December 2026):** The historical audit below records the implementation at its original review point. The buyer chat handoff, seller Inbox/alerts, messaging settings/integration and alert retry job have since been removed. Active checkout remains order-based; seller status drives tracking, receipt upload and seller verification remain protected, guest recovery and customer email remain available.
+
 ## Existing system
 
 - Public repository: `Ad3n1x/QuickCart`; default branch is `main`.
@@ -27,7 +29,7 @@ Working branch: `implementation/business-os-phase-1`
 - Discounts and existing monetization configuration.
 - Receipt scanning and receipt generation.
 - Seller dashboard, customer list and basic order-derived analytics.
-- WhatsApp status message drafting through a seller-triggered `wa.me` link, now routed through a shared Nigerian-number normalizer and status template helper.
+- Order status tracking based on seller updates, with email notifications where configured.
 
 ## Launch-free state confirmed
 
@@ -49,7 +51,7 @@ Working branch: `implementation/business-os-phase-1`
 
 1. **Analytics were summaries, not actual graphs.** The base dashboard calculated totals and status/product counts from orders but did not provide time-series charts or reporting-period controls. Phase 1 adds real order-backed sales and volume graphs using the recorded order timestamps and totals; empty periods show an honest empty state.
 2. **The dashboard header was forced to fixed positioning by a later CSS override**, with compensating top padding on the content. Phase 1 restores sticky document flow and removes the extra content offset to prevent the header from covering page text.
-3. **WhatsApp updates are seller-triggered drafts**, not automatic delivery notifications. The current UI opens a pre-filled WhatsApp chat. Official WhatsApp Business Platform integration, approved templates, opt-in tracking and message delivery logs remain future work.
+3. **Order tracking follows seller-managed status.** Receipt upload, seller verification, guest recovery and email notifications remain separate platform workflows; checkout and tracking use QuickCart's built-in order services.
 4. **Manual order inventory handling.** Phase 1 now matches seller-entered manual line items to active catalogue products by product ID (when supplied) or exact normalized product name. Matching lines reserve stock with conditional updates and roll back partial reservations if order creation fails. Custom one-off lines remain explicitly untracked rather than silently changing catalogue stock.
 5. **Inventory and order writes are not consistently wrapped in database transactions.** Review transaction support and implement safe reservation/rollback semantics before high-volume use.
 6. **The current analytics page receives the seller's order list and computes metrics in the browser.** This is real order data, but large-scale analytics should move to indexed server-side aggregation with bounded date ranges and pagination.
@@ -77,7 +79,7 @@ Working branch: `implementation/business-os-phase-1`
 1. Resolve payment callback authenticity and idempotent payment-event processing.
 2. Expand inventory movement history and transactional order/inventory writes; manual catalogue-order stock reservation and basic phone-based CRM upsert are now implemented.
 3. Add backend analytics aggregation and reporting APIs.
-4. Add order status notification preferences, official WhatsApp integration and delivery message templates.
+4. Preserve seller-status-based order tracking, receipt verification safeguards, guest recovery and email notifications when changing customer communication workflows.
 5. Expand the Business OS APIs and workspace: expenses, invoices, cashflow summary, supplier directory, purchase orders, stock adjustment journal, delivery assignments, referral codes and explainable seller-reviewed recommendations now have initial scoped endpoints and dashboard screens. These need deeper workflows, reconciliation and E2E validation before production use.
 6. Marketing attribution capture and referral-code management endpoints are present; attribution is not yet fully connected to checkout conversion, and abandoned-checkout session creation/recovery is not complete. Do not claim abandoned-cart recovery is live.
 7. Rules-based seller recommendations and approval/dismissal audit records are present. These are not an LLM agent and approvals do not execute actions. Expand audit context and approved-action workflows only with explicit seller confirmation.

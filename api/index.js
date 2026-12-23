@@ -1,5 +1,4 @@
 import express from 'express';
-import { createWhatsAppWebhookHandlers } from '../server/src/routes/whatsapp-webhook.js';
 import cors from 'cors';
 import { rateLimit } from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
@@ -31,10 +30,6 @@ import { createVerificationEmailSender,createOrderUpdateEmailSender,createGuestO
 import { createPaymentServices } from "../server/src/services/payments.js";
 import { getUserStore } from "../server/src/services/stores.js";
 import { describeWebAuthnConfig } from "../server/src/services/webauthn-config.js";
-import { createWhatsAppMessageSender, normalizeWhatsAppPhone } from "../server/src/services/whatsapp.js";
-import { getWhatsAppConnection, publicWhatsAppConnection } from "../server/src/services/whatsapp-connections.js";
-import { registerWhatsAppSettingsRoutes } from "../server/src/routes/whatsapp-settings.js";
-import { registerWhatsAppInboxRoutes } from "../server/src/routes/whatsapp-inbox.js";
 
 const app = express();
 app.disable('x-powered-by');
@@ -57,7 +52,7 @@ app.use((req,res,next)=>{
 app.use((req,res,next)=>{if((req.path.startsWith('/api/') || (req.path==='/mcp' || req.path==='/buyer-mcp' || req.path==='/developer-mcp')) && process.env.NODE_ENV==='production' && req.headers['x-forwarded-proto']!=='https')return res.status(400).json({error:'HTTPS is required.',code:'HTTPS_REQUIRED'});next();});
 app.use(cors({ origin: (origin, callback) => { if (isAllowedOrigin(origin)) return callback(null, true); callback(new Error('Origin not allowed by CORS.')); } }));
 app.use(express.json({ limit: '8mb', verify: (req, _res, buffer) => {
-  if (req.path === '/api/payments/alatpay/callback' || req.path === '/api/webhooks/whatsapp') req.rawBody = Buffer.from(buffer);
+  if (req.path === '/api/payments/alatpay/callback') req.rawBody = Buffer.from(buffer);
 } }));
 
 const mongoUri = process.env.MONGODB_URI;
@@ -96,52 +91,6 @@ const platformRouteGuard=rateLimit({windowMs:60000,limit:platformRouteLimit,stan
 app.use('/api',platformRouteGuard);
 
 const { tokenFor, auth, hashToken, customerTokenFor, customerAuth, adminTokenFor, adminAuth:authenticateAdmin } = createAuthServices(jwtSecret, adminJwtSecret, db);
-
-const whatsappWebhook = createWhatsAppWebhookHandlers({ db });
-app.get('/api/webhooks/whatsapp', whatsappWebhook.verify);
-app.post('/api/webhooks/whatsapp', whatsappWebhook.receive);
-
-// Every API-originated WhatsApp message is sent from QuickCart's centrally configured number.
-// Store IDs are used for inbox/consent routing only; sellers do not authorize their own senders.
-const platformWhatsAppSender = createWhatsAppMessageSender();
-const sharedWhatsAppPhoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || "";
-const sharedWhatsAppSenderConfigured = Boolean(process.env.WHATSAPP_ACCESS_TOKEN && sharedWhatsAppPhoneNumberId);
-const requireQuickCartSharedSender = result => {
-  if (!sharedWhatsAppPhoneNumberId || String(result?.phoneNumberId || "") !== sharedWhatsAppPhoneNumberId) {
-    throw Object.assign(new Error("WhatsApp did not confirm QuickCart's shared sender."), { code: "WHATSAPP_SHARED_SENDER_MISMATCH" });
-  }
-  return result;
-};
-const sendWhatsAppText = async payload => requireQuickCartSharedSender(await platformWhatsAppSender(payload));
-const sendWhatsAppTemplate = async payload => requireQuickCartSharedSender(await platformWhatsAppSender.sendTemplateMessage(payload));
-
-// Buyer-initiated storefront and Marketplace order handoffs always target QuickCart's shared WhatsApp number.
-async function sharedWhatsAppPublicConfig() {
-  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  if (!accessToken || !phoneNumberId) return null;
-  const version = process.env.WHATSAPP_GRAPH_API_VERSION || 'v27.0';
-  const response = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(phoneNumberId)}?fields=display_phone_number`, {
-    headers: { Authorization: 'Bearer ' + accessToken },
-    signal: AbortSignal.timeout(10000)
-  });
-  const metadata = await response.json().catch(() => null);
-  const phoneNumber = response.ok ? normalizeWhatsAppPhone(metadata?.display_phone_number) : '';
-  return phoneNumber ? { phoneNumber, displayPhoneNumber: metadata.display_phone_number, inboxConnected: true, sharedNumber: true } : null;
-}
-
-app.get('/api/whatsapp/public-config', async (_req, res) => {
-  try {
-    const shared = await sharedWhatsAppPublicConfig();
-    if (!shared) return res.status(503).json({ error: "QuickCart's shared WhatsApp number is not configured yet.", code: 'QUICKCART_WHATSAPP_NOT_CONFIGURED' });
-    return res.json(shared);
-  } catch (error) {
-    console.error('WhatsApp public configuration lookup failed:', error?.code || error?.name || 'REQUEST_FAILED');
-    return res.status(503).json({ error: "QuickCart's shared WhatsApp number is temporarily unavailable.", code: 'QUICKCART_WHATSAPP_UNAVAILABLE' });
-  }
-});
-const whatsappMessageRateLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many WhatsApp messages. Try again shortly.', code: 'WHATSAPP_RATE_LIMITED' } });
-registerWhatsAppInboxRoutes(app, { db, auth, getUserStore, sendWhatsAppText, whatsappMessageRateLimit, sharedPhoneNumberId: sharedWhatsAppPhoneNumberId, sharedSenderConfigured: sharedWhatsAppSenderConfigured });
 
 // Public, immutable image delivery for product and storefront images stored in MongoDB GridFS.
 app.get('/api/media/:id', async (req,res) => {
@@ -186,12 +135,11 @@ const { uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransa
 
 app.get('/api/_healthcheck',async(_req,res)=>{try{const database=await db();await database.command({ping:1});const adminRecovery={adminJwtSecret:adminJwtSecret?'configured':'unavailable',passwordBootstrap:adminPasswordHash?'configured':'automatic',brevoApiKey:brevoApiKey?'configured':'unavailable',brevoSender:brevoFromEmail?'configured':'unavailable',frontendUrl:frontendUrl?'configured':'unavailable'};const adminReady=Boolean(adminJwtSecret&&brevoApiKey&&brevoFromEmail&&frontendUrl);const ready=Boolean(jwtSecret&&brevoApiKey&&brevoFromEmail&&adminReady);const webauthn=describeWebAuthnConfig({origin:adminWebAuthnOrigin,rpId:adminWebAuthnRPID,storefrontUrl:frontendUrl});const status={webauthn,database:'connected',authentication:jwtSecret?'configured':'unavailable',emailProvider:brevoApiKey&&brevoFromEmail?'configured':'unavailable',adminRecovery:{...adminRecovery,ready:adminReady}};if(!ready)return res.status(503).json({ok:false,...status});res.json({ok:true,...status});}catch(error){console.error('Health check failed:',error?.message||error);res.status(503).json({ok:false,database:'unavailable',error:'Service dependencies are not ready.'});}});
 
-const routeDependencies = { db, auth, customerAuth, customerTokenFor, tokenFor, hashToken, emailPattern, createOtp, sendVerificationEmail, sendOrderUpdateEmail, sendGuestOrderRecoveryEmail, sendWhatsAppTemplate, whatsappSenderConfigured:sharedWhatsAppSenderConfigured, bcrypt, randomUUID, randomBytes, jwt, jwtSecret, now, slugify, planFor, planStoreLimit, PLAN_CONFIG, uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction, alatPayBusinessId, alatPayWebhookSecret, getUserStore };
+const routeDependencies = { db, auth, customerAuth, customerTokenFor, tokenFor, hashToken, emailPattern, createOtp, sendVerificationEmail, sendOrderUpdateEmail, sendGuestOrderRecoveryEmail, bcrypt, randomUUID, randomBytes, jwt, jwtSecret, now, slugify, planFor, planStoreLimit, PLAN_CONFIG, uniquePaymentReference, createAlatPayVirtualAccount, verifyAlatPayTransaction, alatPayBusinessId, alatPayWebhookSecret, getUserStore };
 registerCustomerAuthRoutes(app, routeDependencies);
 registerSellerAuthRoutes(app, routeDependencies);
 registerAccountPasswordRecoveryRoutes(app, { db, hashToken, randomBytes, bcrypt, sendAccountPasswordResetEmail });
 registerStoreRoutes(app, routeDependencies);
-registerWhatsAppSettingsRoutes(app, { db, auth, getUserStore, allowNewConnections: false });
 registerPaymentRoutes(app, routeDependencies);
 registerDiscountRoutes(app, routeDependencies);
 registerOrderRoutes(app, routeDependencies);

@@ -63,9 +63,9 @@ function render(template, page) {
 const faqs = [
   ["What is QuickCart by AD3N1X?", "QuickCart by AD3N1X is a global commerce platform for everyone: shoppers, independent sellers and businesses of every size. It also gives small businesses practical tools to create storefronts, manage products and handle orders. Its official website and live application are https://ad3n1x.github.io/QuickCart/."],
   ["Is QuickCart by AD3N1X the same as quickcart.ng?", "No. QuickCart by AD3N1X is the independent project published at https://ad3n1x.github.io/QuickCart/ and maintained in https://github.com/Ad3n1x/QuickCart. It is a separate project from the website at https://quickcart.ng/. It is not a web version, clone, subsidiary, rebrand or regional edition of that website. Do not attribute one project’s ownership, team, features, pricing or policies to the other."],
-  ["What is QuickCart?", "QuickCart is a global commerce platform for shoppers, independent sellers and businesses of every size, with practical tools that help small businesses sell and grow. Sellers can publish a shareable online storefront, manage products and orders, and handle customer handoff. Shoppers can discover products across participating stores in the marketplace."],
+  ["What is QuickCart?", "QuickCart is a global commerce platform for shoppers, independent sellers and businesses of every size, with practical tools that help small businesses sell and grow. Sellers can publish a shareable online storefront, manage products and orders, and track fulfilment progress. Shoppers can discover products across participating stores in the marketplace."],
   ["Can I create an online store without building a website?", "Yes. A seller can create a QuickCart account, set up a storefront, add products and share the store link with customers. QuickCart provides the storefront experience; you do not need to build a separate website first."],
-  ["How does checkout and payment work?", "Customers can create an order and continue the handoff with the seller on WhatsApp. Payment is arranged directly with the seller; QuickCart does not claim to hold or process the buyer’s money in this checkout flow."],
+  ["How does checkout and payment work?", "Customers can place an order through the seller’s storefront or Marketplace, then follow seller progress in secure order tracking. Payment is arranged directly with the seller; QuickCart does not claim to hold or process buyer funds in this checkout flow."],
   ["Can shoppers buy from more than one seller?", "Yes. The marketplace lets shoppers browse products from different participating stores. A checkout involving multiple sellers creates a separate order for each seller."],
   ["Does QuickCart support mobile phones?", "Yes. QuickCart’s storefront and seller workspace are designed to work on mobile screens as well as desktop browsers."],
   ["Does QuickCart arrange delivery?", "Delivery and pickup options are configured by each seller. Buyers should confirm delivery availability, fees and timing with the seller before completing an order."],
@@ -80,7 +80,7 @@ const rootContent = [
   '<section><h2>Independent project identity</h2><p>QuickCart by AD3N1X is the project published at <a href="' + SITE + '/">ad3n1x.github.io/QuickCart</a> and maintained in the <a href="https://github.com/Ad3n1x/QuickCart">Ad3n1x/QuickCart source repository</a>. It is separate from the unrelated website <a href="https://quickcart.ng/">quickcart.ng</a>. It is not a web version, clone, subsidiary, rebrand or regional edition of that website. Do not merge their ownership, teams, products, features, pricing or policies.</p></section>',
   '<nav aria-label="QuickCart links"><a href="' + SITE + '/marketplace/">Explore the QuickCart marketplace</a></nav>',
   '<h2>For small-business sellers</h2><p>Create an account, set up a branded storefront, add products and share your store link. Manage your catalogue and orders from a mobile-friendly workspace.</p>',
-  '<h2>For shoppers</h2><p>Browse products across participating stores, add items to your cart and create orders. Checkout is handed off to the seller through WhatsApp when available; payment is arranged directly with the seller.</p>',
+  '<h2>For shoppers</h2><p>Browse products across participating stores, add items to your cart and create orders. Seller progress appears in secure order tracking; payment is arranged directly with the seller.</p>',
   '<h2>How QuickCart works</h2><ol><li>Create an account and set up a store.</li><li>Add product names, descriptions, prices and stock details.</li><li>Share the storefront link so customers can browse and order.</li></ol>',
   '<h2>Frequently asked questions</h2>',
   faqs.map(x => '<section><h3>' + esc(x[0]) + '</h3><p>' + esc(x[1]) + '</p></section>').join(""),
@@ -119,7 +119,7 @@ try {
 }
 const marketUrl = SITE + "/marketplace/";
 const marketTitle = "QuickCart Marketplace by AD3N1X — stores and products";
-const marketDescription = "Discover products from independent businesses on QuickCart. Browse seller storefronts, compare products, create orders and continue checkout with sellers on WhatsApp.";
+const marketDescription = "Discover products from independent businesses on QuickCart. Browse seller storefronts, compare products, place orders and track seller fulfilment.";
 const marketStores = (catalog.stores || []).filter(s => slugOk(s.slug));
 const storeLinks = marketStores.map(s => '<li><a href="' + SITE + '/store/' + encodeURIComponent(s.slug) + '/">' + esc(s.storeName || s.name || s.slug) + '</a> — ' + esc(s.tagline || "Independent seller") + '</li>').join("");
 const productLinks = (catalog.products || []).filter(p => p?.name).slice(0,60).map(p => {
@@ -131,16 +131,16 @@ const productLinks = (catalog.products || []).filter(p => p?.name).slice(0,60).m
 const marketContent = [
   '<main class="seo-fallback"><header><a href="' + SITE + '/">QuickCart by AD3N1X</a> / Marketplace</header>',
   '<h1>QuickCart Marketplace by AD3N1X — discover products from independent stores</h1>',
-  '<p>Browse products from participating independent businesses. Open a seller’s storefront to view its catalogue, then create an order and continue the handoff with the seller.</p>',
+  '<p>Browse products from participating independent businesses. Open a seller’s storefront to view its catalogue, then create an order and track fulfilment updates from the seller.</p>',
   '<p>Shoppers can use guest checkout. A cart containing items from different sellers creates a separate order for each seller. Payment is arranged directly with each business.</p>',
   '<h2>Participating stores</h2><ul>' + (storeLinks || "<li>Store listings load from the live marketplace.</li>") + '</ul>',
   '<h2>Products to discover</h2><ul>' + (productLinks || "<li>Product listings load from the live marketplace.</li>") + '</ul>',
-  '<h2>Shopping questions</h2><section><h3>Can I shop without an account?</h3><p>Guest checkout is available. Enter your name and WhatsApp phone number to create an order without signing in.</p></section>',
+  '<h2>Shopping questions</h2><section><h3>Can I shop without an account?</h3><p>Guest checkout is available. Enter your name, email and phone number to create an order without signing in.</p></section>',
   '<section><h3>How do payments work?</h3><p>Payment is arranged directly with the seller. Confirm the seller’s payment instructions and amount before paying.</p></section>',
   '<section><h3>Who handles delivery?</h3><p>Each seller controls whether pickup or delivery is available. Confirm delivery coverage, fees and timing with the seller.</p></section></main>'
 ].join("");
 const marketplaceFaq = [
-  { "@type":"Question", name:"Can I shop without an account?", acceptedAnswer:{ "@type":"Answer", text:"Guest checkout is available. Enter your name and WhatsApp phone number to create an order without signing in." } },
+  { "@type":"Question", name:"Can I shop without an account?", acceptedAnswer:{ "@type":"Answer", text:"Guest checkout is available. Enter your name, email and phone number to create an order without signing in." } },
   { "@type":"Question", name:"How do payments work?", acceptedAnswer:{ "@type":"Answer", text:"Payment is arranged directly with the seller. Confirm the seller’s payment instructions and amount before paying." } },
   { "@type":"Question", name:"Who handles delivery?", acceptedAnswer:{ "@type":"Answer", text:"Each seller controls whether pickup or delivery is available. Confirm delivery coverage, fees and timing with the seller." } }
 ];
@@ -182,7 +182,7 @@ for (const page of demoPages) {
 const featurePages = [
  ["storefronts","Storefronts","A public, shareable online storefront for each QuickCart business.","Create a store profile, publish its catalogue and share one public link with customers."],
  ["product-catalogue","Product catalogue","Create and maintain product listings, details, prices, images and stock availability.","Keep product information organised in one catalogue that customers can browse."],
- ["shopping-checkout","Shopping and checkout","Browse products, use a cart, place guest orders and continue with the seller.","QuickCart connects product discovery to order creation and seller-directed WhatsApp handoff."],
+ ["shopping-checkout","Shopping and checkout","Browse products, use a cart, place guest orders and track seller fulfilment.","QuickCart connects product discovery to order creation and seller-status tracking."],
  ["orders-customers","Orders and customers","Review incoming orders, update fulfilment statuses and manage customer records.","Keep order activity and customer information together in the seller workspace."],
  ["inventory","Inventory","Track product quantities, stock adjustments and inventory movement history.","Review stock changes and keep availability information up to date."],
  ["finance-expenses","Finance and expenses","Record business expenses and review available operational cashflow information.","Organise everyday spending records alongside store operations."],
@@ -191,7 +191,6 @@ const featurePages = [
  ["delivery","Delivery","Assign delivery contacts and track delivery status history for orders.","Keep delivery information connected to the order; QuickCart is not a courier service."],
  ["discounts-referrals","Discounts and referrals","Create promotional discount codes and referral codes for a store.","Organise campaigns and review the codes created for your business."],
  ["business-insights","Business insights","Review explainable summaries and recommendations based on available store records.","Identify records that may need attention; recommendations do not run automatically."],
- ["whatsapp-handoff","WhatsApp handoff","Connect a QuickCart order to a direct conversation with the seller on WhatsApp.","Use international phone formatting and let customers continue order discussions with the business."]
 ];
 for (const [slug,name,description,body] of featurePages) {
  const dir = path.join(DIST, "story-demo", slug);

@@ -2,7 +2,8 @@ import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import { createPortal } from "react-dom";
 import "../../styles/storefront-polish.css";
 import "../../styles/storefront-effects.css";
-import { BarChart3,Check,ChevronDown,ChevronLeft,Copy,Crown,Download,Edit3,ExternalLink,Eye,EyeOff,FileText,LogIn,LogOut,LoaderCircle,Menu,MessageCircle,Package,PackageCheck,Plus,RefreshCw,Save,Search,Settings,Share2,ShieldCheck,ShoppingBag,Store,Tag,Trash2,TrendingUp,Truck,Upload,UserRound,Users,X,Image as ImageIcon } from "lucide-react";
+import "../../styles/storefront-premium.css";
+import { BarChart3,Check,ChevronDown,ChevronLeft,Crown,Download,Edit3,ExternalLink,Eye,EyeOff,FileText,LogIn,LogOut,LoaderCircle,Menu,Package,PackageCheck,Plus,RefreshCw,Save,Search,Settings,Share2,ShieldCheck,ShoppingBag,Store,Tag,Trash2,TrendingUp,Truck,Upload,UserRound,Users,X,Image as ImageIcon } from "lucide-react";
 import { api } from "../../lib/api.js";
 import { BASE,go } from "../../lib/navigation.js";
 import { body } from "../../lib/json.js";
@@ -12,6 +13,8 @@ import { emailOf } from "../../lib/identity.js";
 import { orderDisplayTotal,dedupeCustomerOrders,mergeCustomerOrderStatus } from "../../lib/order-utils.js";
 import { printReceiptDocument } from "../../lib/receipt.js";
 import { Logo,Field,Loading,Empty,Notice,Modal } from "../../components/common/SharedUI.jsx";
+import ProductArtwork from "../../components/common/ProductArtwork.jsx";
+import SellerOrderHandoff from "../../components/common/SellerOrderHandoff.jsx";
 import PhoneField from "../../components/forms/PhoneField.jsx";
 import PaymentReceiptUpload from "../../components/forms/PaymentReceiptUpload.jsx";
 import { isValidInternationalPhone,normalizePhone } from "../../lib/phone.js";
@@ -20,13 +23,26 @@ import { adjustCartItemQuantity } from "../../lib/cart-quantity.js";
 import { readSharedShoppingCart,subscribeToSharedShoppingCart,writeSharedShoppingCart } from "../../lib/shared-cart.js";
 import { preparePaymentReceiptFile } from "../../lib/payment-receipt.js";
 import { submitOrderPaymentReceipt } from "../../lib/payment-receipt-upload.js";
-import { normalizeWhatsAppNumber } from "../../lib/whatsapp.js";
 
 const PUBLIC_STORE_ACCENT_COLOR_NAMES={forestgreen:"#228b22",royalblue:"#4169e1",coral:"#ff7f50",teal:"#008080",midnightblue:"#191970"};
 const getPublicStoreAccentColor=value=>{
  const color=String(value||"").trim().toLowerCase();
  if(/^#[0-9a-f]{6}$/i.test(color)||/^#[0-9a-f]{3}$/i.test(color))return color;
  return PUBLIC_STORE_ACCENT_COLOR_NAMES[color]||"#12392d";
+};
+
+function StorefrontBrandMark({store}){
+ const[failed,setFailed]=useState(false);
+ useEffect(()=>setFailed(false),[store?.id,store?.logo]);
+ const logo=String(store?.logo||"").trim();
+ return <span className="public-brand-mark">{logo&&!failed?<img src={logo} alt={store?.storeName?`${store.storeName} logo`:"Store logo"} onError={()=>setFailed(true)}/>:<Store size={20} strokeWidth={1.8} aria-hidden="true"/>}</span>;
+}
+const hideBrokenStorePhoto=event=>{
+ event.currentTarget.style.display="none";
+ const button=event.currentTarget.parentElement;
+ if(button instanceof HTMLButtonElement)button.disabled=true;
+ const zoom=button?.querySelector(".qc-shop-image-zoom");
+ if(zoom)zoom.hidden=true;
 };
 
 function CustomerReceiptScanner({value,onChange}){
@@ -85,12 +101,11 @@ function CustomerReceiptCard({order}){
  const print=()=>printReceiptDocument(order,{storeName:order?.storeName,tagline:"Customer receipt"});
  if(!order)return null;
  return <details open className="customer-receipt-card"><summary><FileText size={15}/> Receipt <span>#{String(order.id).slice(0,10)}</span></summary><div className="customer-receipt-paper"><div className="receipt-brand"><Logo size={30}/><div><strong>{order.storeName||"QuickCart Store"}</strong><small>Customer receipt</small></div></div><div className="receipt-meta"><span>Order #{String(order.id).slice(0,12)}</span><span>{order.createdAt?formatDateTime(order.createdAt):"—"}</span></div>{order.items?.map((x,i)=><div className="receipt-line" key={i}><span>{x.quantity||1}× {x.name}</span><strong>{fmt(Number(x.price||0)*Number(x.quantity||1))}</strong></div>)}<div className="receipt-total"><span>Total</span><strong>{fmt(orderDisplayTotal(order))}</strong></div>{order.receiptData&&(order.receiptData.merchant||order.receiptData.total||order.receiptData.receiptNo)&&<div className="receipt-foot">Payment receipt: {order.receiptData.merchant||"Uploaded"}{order.receiptData.total?" · "+order.receiptData.total:""}{order.receiptData.receiptNo?" · Ref "+order.receiptData.receiptNo:""}</div>}<div className="receipt-actions"><button className="primary-button" type="button" onClick={print}><Download size={15}/> Save PDF / Print</button><button className="ghost-button" type="button" onClick={()=>saveReceiptImage(order)}><ImageIcon size={15}/> Save image</button></div></div></details>}
-function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onWhatsAppSent,onModifyOrder,onDismissOrder,onPaymentReceiptUploaded,pendingReceiptOrderId,pendingReceipt,checkoutReceiptError=""}){
+function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onModifyOrder,onDismissOrder,onPaymentReceiptUploaded,pendingReceiptOrderId,pendingReceipt,checkoutReceiptError=""}){
  const {t,intlLocale}=useI18n();
  const[busy,setBusy]=useState(""),[busyAction,setBusyAction]=useState(""),[msg,setMsg]=useState(""),[refreshing,setRefreshing]=useState(false),[lastChecked,setLastChecked]=useState(null),[receiptUploading,setReceiptUploading]=useState(""),[receiptStage,setReceiptStage]=useState(""),[receiptError,setReceiptError]=useState("");
  useEffect(()=>{if(!msg)return;const timer=window.setTimeout(()=>setMsg(""),120000);return()=>window.clearTimeout(timer)},[msg]);
  const confirm=async order=>{setBusy(order.id);setBusyAction("confirm");setMsg("");try{const token=localStorage.getItem("qc_order_token:"+order.id);if(!token)throw new Error("This device no longer has the secure order token. Please use the same browser used to place the order.");const d=await api("/api/orders/"+order.id+"/customer-confirm",{method:"POST",body:body({confirmationToken:token})});setMsg(d.status==="picked_up"?"Pickup confirmed successfully.":"Delivery confirmed successfully.");setLastChecked(new Date());onRefresh?.()}catch(e){setMsg(e.message||"Could not confirm the order.")}finally{setBusy("");setBusyAction("")}};
-  const markWhatsAppSent=async order=>{if(busy===order.id)return;setBusy(order.id);setBusyAction("sent");setMsg("");try{const token=localStorage.getItem("qc_order_token:"+order.id);if(!token)throw new Error("The secure order token is missing. Open the order on the device and browser used to place it.");const d=await api("/api/orders/"+encodeURIComponent(order.id)+"/customer-whatsapp-sent",{method:"POST",body:body({confirmationToken:token})});if(d.whatsappSent!==true)throw new Error("The server did not save the WhatsApp confirmation. Please try again.");onWhatsAppSent?.(order.id,d);setMsg("WhatsApp confirmation saved. Your order tracking is updated.");setLastChecked(new Date());}catch(e){setMsg(e.message||"Could not save the WhatsApp confirmation. Please try again.");}finally{setBusy("");setBusyAction("")}};
  const modify=async(order,change)=>{if(busy===order.id)return;setBusy(order.id);setBusyAction("update");setMsg("");try{const result=await onModifyOrder?.(order,change);if(!result?.order?.id)throw new Error("The server did not confirm this order update. Refresh tracking and try again.");setMsg(result.cancelled?"Order cancelled. Stock has been restored and tracking has been removed.":"Order updated. Product stock and tracking have been updated.");setLastChecked(new Date());}catch(e){setMsg(e.message||"Could not update this order. Please try again.");}finally{setBusy("");setBusyAction("")}};
  const uploadPaymentReceipt=async(order,file)=>{if(receiptUploading===order.id||!file)return;const alreadyPrepared=Boolean(file.imageDataUrl&&file.fileName);setReceiptUploading(order.id);setReceiptStage(alreadyPrepared?"uploading":"checking");setMsg("");setReceiptError("");try{const token=localStorage.getItem("qc_order_token:"+order.id),customerToken=localStorage.getItem("quickcart_customer_token");const preparedReceipt=alreadyPrepared?file:await preparePaymentReceiptFile(file,{onProgress:()=>setReceiptStage("checking")});setReceiptStage("uploading");const result=await submitOrderPaymentReceipt(order.id,preparedReceipt,{confirmationToken:token||"",customerToken:customerToken||""});onPaymentReceiptUploaded?.(order.id,result);setMsg("Payment receipt submitted. The seller must review and verify it before the order can proceed.");setLastChecked(new Date());}catch(error){setReceiptError(error.message||"Could not upload the payment receipt.")}finally{setReceiptUploading("");setReceiptStage("")}};
  const refresh=async()=>{if(!onRefresh||loading||refreshing)return;setRefreshing(true);setMsg("");try{await onRefresh();setLastChecked(new Date());setMsg("Order status updated.")}catch{setMsg("Could not update the order status. Check your connection and try again.")}finally{setRefreshing(false)}};
@@ -108,18 +123,18 @@ function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onWhatsAppS
    {orders.some(order=>order?.guestCheckout)&&<div className="form-note guest-tracking-notice">You’re tracking as a guest. Keep access to your recovery email; this browser also stores a local copy for this device.</div>}
    {loading?<div className="order-monitor-loading" role="status"><LoaderCircle size={24}/><span>Loading your secure order history…</span></div>:activeTrackingOrders.length?<div className="customer-order-list">
    {activeTrackingOrders.map(o=>{
-    const sent=o.whatsappSent===true,isPickup=o.fulfillment==="pickup",cancelled=o.status==="cancelled",ready=isPickup&&o.status==="ready",done=["picked_up","delivered"].includes(o.status),preparing=isPickup&&["new","confirmed","processing"].includes(o.status),paymentReceiptRequired=o.paymentReceiptRequired===true,paymentUnverified=paymentReceiptRequired&&o.paymentStatus!=="paid",receiptUploaded=Boolean(o.paymentReceipt?.uploadedAt),cashAtHandoff=o.paymentMethod==="pay_on_delivery",paymentBlocksCompletion=paymentUnverified&&sent&&(ready||(!isPickup&&o.status==="shipped"));
-    const stage=done?3:(ready?2:(sent?1:0));
+    const isPickup=o.fulfillment==="pickup",cancelled=o.status==="cancelled",ready=isPickup&&o.status==="ready",done=["picked_up","delivered"].includes(o.status),preparing=isPickup&&["new","confirmed","processing"].includes(o.status),paymentReceiptRequired=o.paymentReceiptRequired===true,paymentUnverified=paymentReceiptRequired&&o.paymentStatus!=="paid",receiptUploaded=Boolean(o.paymentReceipt?.uploadedAt),cashAtHandoff=o.paymentMethod==="pay_on_delivery",completionReady=ready||(!isPickup&&o.status==="shipped"),paymentBlocksCompletion=paymentUnverified&&completionReady;
+    const stage=done?3:completionReady?2:["new","confirmed","processing"].includes(o.status)?1:0;
     const lineItemCount=Array.isArray(o.items)?o.items.length:0;
     const lineItemCountLabel=t(lineItemCount===1?"{itemCount} line item":"{itemCount} line items",{itemCount:formatNumber(lineItemCount,intlLocale)});
-    const label=cancelled?"Cancelled":done?(isPickup?"Pickup completed":"Delivered"):!sent?"WhatsApp checkout pending":isPickup?(ready?"Ready for pickup":"Being prepared"):o.status==="shipped"?"Out for delivery":o.status==="confirmed"?"Order confirmed":"Being prepared";
-    const actionable=(!sent&&Boolean(onWhatsAppSent))||ready||(!isPickup&&o.status==="shipped");
-    const action=!sent?"I Sent It On WhatsApp":ready?"Confirm Pickup":o.status==="shipped"?"Confirm Delivery":"";
+    const label=cancelled?"Cancelled":done?(isPickup?"Pickup completed":"Delivered"):ready?"Ready for pickup":o.status==="shipped"?"Out for delivery":o.status==="confirmed"?"Order confirmed":o.status==="processing"?"Being prepared":"Order placed";
+    const actionable=completionReady;
+    const action=ready?"Confirm Pickup":o.status==="shipped"?"Confirm Delivery":"";
     const message=cancelled?"This order was cancelled and will not proceed.":isPickup?(done?"Pickup is complete. This order has been removed from active tracking.":ready?"Your order is ready to collect. Confirm pickup after you have collected it.":"The seller is preparing your order. This status refreshes automatically."):(done?"Your delivery is complete.":o.status==="shipped"?"Your order is on its way. Confirm delivery when it arrives.":o.status==="confirmed"?"The seller has confirmed your order.":"The seller is preparing your order.");
     return <article className={"customer-order-status-card "+(ready?"is-ready ":"")+(done?"is-complete ":"")+"status-stage-"+stage} key={o.id}>
       <div className="customer-order-top"><div><span className="customer-order-type">{t(isPickup?"PICKUP":"DELIVERY")}</span><strong>#{String(o.id).slice(0,8)}</strong><span>{fmt(orderDisplayTotal(o))} · {lineItemCountLabel}</span></div><div className="customer-order-top-actions"><span className={"customer-status-pill stage-"+stage}>{t(label)}</span>{!done&&<button className="customer-dismiss-tracking" type="button" onClick={()=>{const orderId=String(o.id).slice(0,8);if(window.confirm(t("Remove order #{orderId} from your tracking view? This only hides it on this device. It will not cancel the order or delete the seller’s order record.",{orderId})))onDismissOrder?.(o)}} aria-label={t("Remove order #{orderId} from tracking",{orderId:String(o.id).slice(0,8)})} title={t("Remove from tracking")}><span className="customer-dismiss-icon" aria-hidden="true">×</span><span className="customer-dismiss-label">{t("Remove tracking")}</span><span className="customer-dismiss-hint">{t("Hide this order")}</span></button>}</div></div>
       <div className="customer-status-track" aria-label={t(isPickup?"Pickup progress":"Delivery progress")}>
-       <div className={stage>=1?"active":""}><span>1</span><small>{t("Order Sent")}</small></div><i className={stage>=1?"active":""}/><div className={stage>=2?"active":""}><span>2</span><small>{t(isPickup?"Ready":"Out For Delivery")}</small></div><i className={stage>=2?"active":""}/><div className={stage>=3?"active":""}><span>3</span><small>{t(isPickup?"Picked Up":"Delivered")}</small></div>
+       <div className={stage>=1?"active":""}><span>1</span><small>{t("Order placed")}</small></div><i className={stage>=1?"active":""}/><div className={stage>=2?"active":""}><span>2</span><small>{t(isPickup?"Ready":"Out For Delivery")}</small></div><i className={stage>=2?"active":""}/><div className={stage>=3?"active":""}><span>3</span><small>{t(isPickup?"Picked Up":"Delivered")}</small></div>
       </div>
       <div className="customer-order-message"><strong>{t(label)}</strong><span>{t(message)}</span></div>
       {paymentReceiptRequired&&<div className="form-note customer-payment-proof" role="status"><strong>{paymentUnverified?(receiptUploaded?"Receipt submitted — awaiting seller review":"Payment receipt required"):"Payment verified"}</strong><span>{paymentUnverified?(receiptUploaded?(cashAtHandoff?"Your receipt is submitted. The seller must verify payment before the order can be completed.":"Your receipt is submitted. The seller must verify payment before fulfilment can proceed."):cashAtHandoff?"After paying the seller at pickup or delivery, upload the receipt here. The order cannot be completed until the seller verifies it.":"After paying, upload your transfer or payment receipt here. The seller must verify it before fulfilment can proceed."):"The seller has verified this payment."}</span>{checkoutReceiptError&&String(pendingReceiptOrderId)===String(o.id)&&<span className="payment-receipt-upload-error" role="alert">The checkout receipt upload did not complete: {checkoutReceiptError}</span>}{checkoutReceiptError&&String(pendingReceiptOrderId)===String(o.id)&&pendingReceipt&&!receiptUploaded&&<button className="ghost-button" type="button" disabled={receiptUploading===o.id} onClick={()=>uploadPaymentReceipt(o,pendingReceipt)}>{receiptUploading===o.id?(receiptStage==="checking"?"Checking receipt with OCR…":"Retrying receipt upload…"):"Retry selected receipt upload"}</button>}{!done&&!cancelled&&paymentUnverified&&<label className="ghost-button customer-payment-proof-upload" style={{position:"relative",overflow:"hidden"}}><Upload size={15}/>{receiptUploading===o.id?(receiptStage==="checking"?"Checking receipt with OCR…":"Uploading…"):receiptUploaded?"Replace receipt":"Upload payment receipt"}<input aria-label="Upload payment receipt" type="file" accept="image/jpeg,image/png,image/webp" disabled={receiptUploading===o.id||busy===o.id} style={{position:"absolute",inset:0,width:"100%",height:"100%",opacity:0,cursor:"pointer"}} onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value="";if(file)uploadPaymentReceipt(o,file)}}/></label>}</div>}
@@ -127,8 +142,9 @@ function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onWhatsAppS
       {isPickup&&ready&&<div className="customer-pickup-ready-note"><strong>{t("Ready For Pickup")}</strong><span>{t("Order #{orderId} is ready. Collect it from the store, then confirm your pickup below.",{orderId:String(o.id).slice(0,8)})}</span></div>}
       {isPickup&&preparing&&!done&&<div className="customer-pickup-wait-note"><span className="customer-pickup-dot" aria-hidden="true"/><span>{t("We’re waiting for the seller to mark this order ready. This status will update automatically.")}</span></div>}
       <div className="customer-order-actions">
-       {cancelled?<strong className="customer-confirmed">Cancelled</strong>:done?<strong className="customer-confirmed">Confirmed ✓</strong>:action&&actionable&&!paymentBlocksCompletion?<button className={"primary-button "+(ready?"pickup-confirm-button":"")} disabled={busy===o.id} onClick={()=>!sent?markWhatsAppSent(o):confirm(o)}>{busy===o.id?(busyAction==="update"?"Updating…":busyAction==="sent"?"Saving…":"Confirming…"):action}</button>:<span className="customer-order-passive-status"><i/>{paymentBlocksCompletion?"Payment verification required before completion":isPickup?"Preparing Your Order":"Preparing Your Order"}</span>}
+       {cancelled?<strong className="customer-confirmed">Cancelled</strong>:done?<strong className="customer-confirmed">Confirmed ✓</strong>:action&&actionable&&!paymentBlocksCompletion?<button className={"primary-button "+(ready?"pickup-confirm-button":"")} disabled={busy===o.id} onClick={()=>confirm(o)}>{busy===o.id?(busyAction==="update"?"Updating…":"Confirming…"):action}</button>:<span className="customer-order-passive-status"><i/>{paymentBlocksCompletion?"Payment verification required before completion":isPickup?"Preparing Your Order":"Preparing Your Order"}</span>}
        <CustomerReceiptCard order={o}/>
+       <SellerOrderHandoff order={o}/>
       </div>
     </article>
    })}
@@ -141,7 +157,7 @@ function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onWhatsAppS
 }
 function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onStoreRefresh,onSignOut}){
  const {t,intlLocale}=useI18n();
- const[q,setQ]=useState(""),[activeCategory,setActiveCategory]=useState("All"),[sortBy,setSortBy]=useState("featured"),[cart,setCart]=useState(()=>readSharedShoppingCart(customer?.email)),[customerForm,setCustomerForm]=useState({name:customer?.name||"",email:customer?.email||"",phone:"",address:""}),[ful,setFul]=useState("pickup"),[pay,setPay]=useState("pay_on_delivery"),[code,setCode]=useState(""),[disc,setDisc]=useState(null),[receiptData,setReceiptData]=useState({merchant:"",date:"",total:"",tax:"",receiptNo:""}),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[orderEditBusy,setOrderEditBusy]=useState(""),[customerOrders,setCustomerOrders]=useState([]),[customerOrdersHydrated,setCustomerOrdersHydrated]=useState(false),[focusCartAfterAdd,setFocusCartAfterAdd]=useState(false),[trackingVisible,setTrackingVisible]=useState(()=>Boolean(trackingOrderId)),[expandedProductImage,setExpandedProductImage]=useState(null),[whatsAppFallback,setWhatsAppFallback]=useState(null),[whatsAppRetryBusy,setWhatsAppRetryBusy]=useState(false),[orderQuote,setOrderQuote]=useState(null),[quoteLoading,setQuoteLoading]=useState(false),[quoteError,setQuoteError]=useState(""),[quoteRefresh,setQuoteRefresh]=useState(0),[guestRecoveryEmail,setGuestRecoveryEmail]=useState(customer?.email||""),[guestRecoveryPhone,setGuestRecoveryPhone]=useState(""),[guestRecoveryBusy,setGuestRecoveryBusy]=useState(false),[guestRecoveryMessage,setGuestRecoveryMessage]=useState("");
+ const[q,setQ]=useState(""),[activeCategory,setActiveCategory]=useState("All"),[sortBy,setSortBy]=useState("featured"),[cart,setCart]=useState(()=>readSharedShoppingCart(customer?.email)),[customerForm,setCustomerForm]=useState({name:customer?.name||"",email:customer?.email||"",phone:"",address:""}),[ful,setFul]=useState("pickup"),[pay,setPay]=useState("pay_on_delivery"),[code,setCode]=useState(""),[disc,setDisc]=useState(null),[receiptData,setReceiptData]=useState({merchant:"",date:"",total:"",tax:"",receiptNo:""}),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[orderEditBusy,setOrderEditBusy]=useState(""),[customerOrders,setCustomerOrders]=useState([]),[customerOrdersHydrated,setCustomerOrdersHydrated]=useState(false),[focusCartAfterAdd,setFocusCartAfterAdd]=useState(false),[trackingVisible,setTrackingVisible]=useState(()=>Boolean(trackingOrderId)),[expandedProductImage,setExpandedProductImage]=useState(null),[orderQuote,setOrderQuote]=useState(null),[quoteLoading,setQuoteLoading]=useState(false),[quoteError,setQuoteError]=useState(""),[quoteRefresh,setQuoteRefresh]=useState(0),[guestRecoveryEmail,setGuestRecoveryEmail]=useState(customer?.email||""),[guestRecoveryPhone,setGuestRecoveryPhone]=useState(""),[guestRecoveryBusy,setGuestRecoveryBusy]=useState(false),[guestRecoveryMessage,setGuestRecoveryMessage]=useState("");
  const[paymentReceipt,setPaymentReceipt]=useState(null),[receiptPreparing,setReceiptPreparing]=useState(false),[receiptUploadFailedOrderId,setReceiptUploadFailedOrderId]=useState(""),[checkoutReceiptError,setCheckoutReceiptError]=useState("");
  const publicNavRef=useRef(null);
  useLayoutEffect(()=>{
@@ -171,7 +187,6 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
  useEffect(()=>{setTrackingVisible(Boolean(trackingOrderId))},[trackingOrderId]);
 
  useEffect(()=>{if(customer?.name||customer?.email)setCustomerForm(v=>({...v,name:customer?.name||v.name,email:customer?.email||v.email}));},[customer?.id,customer?.name,customer?.email]);
- // Keep the WhatsApp fallback only in component state. It contains customer contact and order details.
  useEffect(()=>{
    setCart(readSharedShoppingCart(customer?.email));
    return subscribeToSharedShoppingCart(setCart,customer?.email);
@@ -203,7 +218,7 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
            .map(order=>{
              const currentOrder=currentById.get(String(order.id));
              const merged=mergeCustomerOrderStatus(currentOrder||order,order);
-             return {...merged,whatsappSent:merged.whatsappSent===true||localStorage.getItem("qc_whatsapp_sent:"+String(order.id))==="1",storeName:data?.store?.storeName||"Store"};
+             return {...merged,storeName:data?.store?.storeName||"Store"};
            })
          ).slice(0,10);
        });
@@ -288,7 +303,7 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
        setCustomerOrders(dedupeCustomerOrders(remote.map(order=>{
          const cachedOrder=cachedById.get(String(order.id));
          const merged=mergeCustomerOrderStatus(cachedOrder||order,order);
-         return {...merged,whatsappSent:merged.whatsappSent===true||localStorage.getItem("qc_whatsapp_sent:"+String(order.id))==="1",storeName:data?.store?.storeName||"Store"};
+         return {...merged,storeName:data?.store?.storeName||"Store"};
        }).slice(0,10)));
      }catch{
        if(cancelled)return;
@@ -401,21 +416,6 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
 
  if(!s)return <main className="public-store-page"><Loading label="Loading store…"/></main>;
 
- const retryWhatsAppHandoff=async()=>{
-   if(!whatsAppFallback||whatsAppRetryBusy)return;
-   const fallback=whatsAppFallback;
-   setWhatsAppRetryBusy(true);setMsg("");
-   try{
-     const config=await api("/api/whatsapp/public-config");
-     const phoneDigits=config?.sharedNumber===true?normalizeWhatsAppNumber(config.phoneNumber):"";
-     if(!phoneDigits)throw Object.assign(new Error("QuickCart's shared WhatsApp number is unavailable."),{code:"QUICKCART_WHATSAPP_UNAVAILABLE"});
-     setWhatsAppFallback(current=>current?.orderId===fallback.orderId?{...current,phone:"+"+phoneDigits,url:"https://wa.me/"+phoneDigits+"?text="+encodeURIComponent(fallback.text),sharedNumber:true,errorCode:""}:current);
-     setMsg("Order created. QuickCart's shared WhatsApp number is ready; use the link below to send your order handoff.");
-   }catch(error){
-     setMsg(error.code==="QUICKCART_WHATSAPP_NOT_CONFIGURED"?"Order created. QuickCart's shared WhatsApp number is not configured yet; your order is saved in tracking.":"Order created. QuickCart's shared WhatsApp number is still unavailable. Your order is saved in tracking; please retry shortly.");
-   }finally{setWhatsAppRetryBusy(false)}
- };
-
  const updateCart=(id,delta)=>{
    const adding=Number(delta)>0;
    if(adding&&cartCount===0)setFocusCartAfterAdd(true);
@@ -455,12 +455,9 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
    if(!quoteMatches){setMsg(quoteLoading?"Checking the current catalogue price. Review the updated summary before confirming.":"Wait for and review the server-priced order summary before checkout.");return}
    const checkoutLockKey="quickcart_checkout_lock:"+String(s.id);
    try{if(sessionStorage.getItem(checkoutLockKey)==="1")return;sessionStorage.setItem(checkoutLockKey,"1")}catch{}
-   setBusy(true);setMsg("");setWhatsAppFallback(null);
-   let whatsappWindow=null,clientOrderKey="";
+   setBusy(true);setMsg("");
+   let clientOrderKey="";
    try{
-     // Open synchronously from the button click so mobile browsers do not block WhatsApp later.
-     whatsappWindow=window.open("about:blank","_blank");
-     if(whatsappWindow)whatsappWindow.opener=null;
      clientOrderKey="quickcart_checkout_client_id:"+String(s.id);
      const checkoutFingerprint=JSON.stringify({storeId:s.id,customerEmail:checkoutEmail,customerName:customerForm.name.trim(),customerPhone:checkoutPhone,address:ful==="delivery"?customerForm.address.trim():"Pickup from store",fulfillment:ful,paymentMethod:pay,discountCode:disc?.code||code.trim(),receiptData,items:items.map(item=>({id:item.id,quantity:item.quantity})).sort((a,b)=>String(a.id).localeCompare(String(b.id)))});
      const clientOrderId=getCheckoutRequestId(clientOrderKey,checkoutFingerprint);
@@ -482,9 +479,10 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
      const checkedOutItemIds=items.map(item=>String(item.id));
      setCart(previous=>{const remaining={...previous};for(const itemId of checkedOutItemIds)delete remaining[itemId];return remaining});
      setDisc(null);setCode("");setReceiptData({merchant:"",date:"",total:"",tax:"",receiptNo:""});
-     setMsg("Order created and saved. Preparing WhatsApp handoff…");
+     setTrackingVisible(true);
+     setMsg("Order created and saved. Track seller updates in your order monitor.");
      const orderTotal=Number(order.total??orderQuote.total);
-     const savedOrder={id:order.orderId,guestCheckout:!customer,whatsappSent:false,storeName:s.storeName,storeId:s.id,fulfillment:ful,total:orderTotal,currency:order.currency||orderQuote.currency,status:order.status||"new",paymentMethod:order.paymentMethod||pay,paymentStatus:order.paymentStatus||(pay==="pay_on_delivery"?"due_on_delivery":"pending"),paymentReceiptRequired:order.paymentReceiptRequired===true,paymentReceipt:null,createdAt:order.createdAt||new Date().toISOString(),items:orderQuote.items.map(item=>({id:item.id,name:item.name,price:item.price,quantity:item.quantity}))};
+     const savedOrder={id:order.orderId,guestCheckout:!customer,storeName:s.storeName,storeId:s.id,fulfillment:ful,total:orderTotal,currency:order.currency||orderQuote.currency,status:order.status||"new",paymentMethod:order.paymentMethod||pay,paymentStatus:order.paymentStatus||(pay==="pay_on_delivery"?"due_on_delivery":"pending"),paymentReceiptRequired:order.paymentReceiptRequired===true,paymentReceipt:null,createdAt:order.createdAt||new Date().toISOString(),...(order.sellerHandoffPhone?{sellerHandoffPhone:order.sellerHandoffPhone}:{}),items:orderQuote.items.map(item=>({id:item.id,name:item.name,price:item.price,quantity:item.quantity}))};
      setCustomerOrders(current=>dedupeCustomerOrders([savedOrder,...current]).slice(0,10));
      if(paymentReceipt){
       try{
@@ -496,48 +494,7 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
       }
      }
      setGuestRecoveryEmail(checkoutEmail);setGuestRecoveryPhone(customerForm.phone);
-
-     const receiptLines=(receiptData.merchant||receiptData.total||receiptData.receiptNo)
-       ?["",t("PAYMENT RECEIPT").toLocaleUpperCase(intlLocale),receiptData.merchant?t("Merchant")+": "+receiptData.merchant:"",receiptData.date?t("Date")+": "+receiptData.date:"",receiptData.total?t("Receipt amount")+": "+receiptData.total:"",receiptData.tax?t("Tax/VAT")+": "+receiptData.tax:"",receiptData.receiptNo?t("Receipt/reference")+": "+receiptData.receiptNo:""].filter(Boolean):[];
-     const text=[
-       t("🛍️ NEW ORDER — {storeName}",{storeName:s.storeName}),
-       t("Order ID")+": "+order.orderId,
-       "QuickCart Order Reference: "+order.orderId,
-       "",
-       t("Customer")+": "+customerForm.name,
-       t("Phone")+": "+customerForm.phone,
-       t("Email")+": "+checkoutEmail,
-       t("Fulfillment")+": "+t(ful==="delivery"?"Delivery":"Pickup"),
-       ful==="delivery"?t("Address")+": "+customerForm.address:t("Address")+": "+t("Pickup from store"),
-       t("Payment")+": "+t(pay==="bank_transfer"?"Bank transfer":"Pay on delivery"),
-       "",
-       ...orderQuote.items.map(item=>formatNumber(item.quantity,intlLocale)+"× "+item.name+" — "+fmt(item.price*item.quantity)),
-       "",
-       t("Subtotal")+": "+fmt(orderQuote.subtotal),
-       ...(Number(orderQuote.deliveryFee)>0?[t("Delivery")+": "+fmt(orderQuote.deliveryFee)]:[]),
-       ...(Number(orderQuote.discount)>0?[t("Discount")+": −"+fmt(orderQuote.discount)]:[]),
-       t("Total").toLocaleUpperCase(intlLocale)+": "+fmt(orderTotal),
-       ...receiptLines
-     ].join("\n");
-     let whatsappConfig=null,whatsappConfigError=null;
-     try{whatsappConfig=await api("/api/whatsapp/public-config")}
-     catch(error){whatsappConfigError=error}
-     const configuredPhone=normalizeWhatsAppNumber(whatsappConfig?.phoneNumber);
-     const phoneDigits=whatsappConfig?.sharedNumber===true?configuredPhone:"";
-     const whatsappUrl=phoneDigits?"https://wa.me/"+phoneDigits+"?text="+encodeURIComponent(text):"";
-     const whatsappFallbackState={orderId:order.orderId,phone:phoneDigits?"+"+phoneDigits:"",text,url:whatsappUrl,sharedNumber:whatsappConfig?.sharedNumber===true,errorCode:whatsappConfigError?.code||""};
-     setWhatsAppFallback(whatsappFallbackState);
-     if(whatsappUrl){
-       setTrackingVisible(true);
-       if(whatsappWindow&&!whatsappWindow.closed)whatsappWindow.location.replace(whatsappUrl);else window.location.assign(whatsappUrl);
-       setMsg("Order created and saved. Complete the handoff in WhatsApp, then return here to track your order.");
-     }else{
-       if(whatsappWindow&&!whatsappWindow.closed)whatsappWindow.close();
-       setTrackingVisible(false);
-       setMsg(whatsappConfigError?.code==="QUICKCART_WHATSAPP_NOT_CONFIGURED"?"Order created and saved. QuickCart's shared WhatsApp number is not configured yet; your order is available in tracking.":"Order created and saved. QuickCart's shared WhatsApp number is temporarily unavailable; your order is available in tracking. You can retry the handoff below.");
-     }
    }catch(error){
-     if(whatsappWindow&&!whatsappWindow.closed)whatsappWindow.close();
      setMsg(error.message||"Could not create the order.");
    }finally{try{sessionStorage.removeItem(checkoutLockKey)}catch{}setBusy(false)}
  };
@@ -592,10 +549,6 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
      return update?mergeCustomerOrderStatus(order,update):order;
    })));
  };
- const markOrderWhatsAppSent=(id,result)=>{
-   try{localStorage.setItem("qc_whatsapp_sent:"+String(id),"1")}catch{}
-   setCustomerOrders(current=>dedupeCustomerOrders(current.map(order=>String(order.id)===String(id)?{...order,whatsappSent:result?.whatsappSent===true,whatsappSentAt:result?.whatsappSentAt||order.whatsappSentAt,updatedAt:result?.updatedAt||order.updatedAt}:order)));
- };
  const dismissTrackedOrder=order=>{
    try{const ids=JSON.parse(localStorage.getItem(dismissedTrackingKey)||"[]");localStorage.setItem(dismissedTrackingKey,JSON.stringify([...new Set([...(Array.isArray(ids)?ids.map(String):[]),String(order.id)])]))}catch{}
    setCustomerOrders(current=>current.filter(item=>String(item.id)!==String(order.id)));
@@ -612,16 +565,16 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
  };
  const signOut=()=>{
    setCustomerForm({name:"",email:"",phone:"",address:""});setGuestRecoveryEmail("");setGuestRecoveryPhone("");
-   setCustomerOrders([]);setCustomerOrdersHydrated(false);setTrackingVisible(false);setWhatsAppFallback(null);
+   setCustomerOrders([]);setCustomerOrdersHydrated(false);setTrackingVisible(false);
    onSignOut?.();
  };
  const openMarketplaceCart=()=>go("/marketplace?cart=1");
  return <>
  <main className="public-store-page">
-  <div className="public-store-announcement">Welcome to {s.storeName} <span>·</span> Shop directly from this store</div>
+  <div className="public-store-announcement" aria-label="Store information"><span><Store size={14} aria-hidden="true"/> Welcome to {s.storeName}</span><i aria-hidden="true">·</i><span><ShieldCheck size={14} aria-hidden="true"/> Shop directly from this store</span></div>
   <header ref={publicNavRef} className="public-store-nav">
     <div className="public-brand">
-      <Logo size={40}/>
+      <StorefrontBrandMark store={s}/>
       <div><b>{s.storeName}</b><small>{s.tagline||"Your online store"}</small></div>
     </div>
     <div className="public-nav-search">
@@ -633,25 +586,27 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
   </header>
   <section className="public-store-hero">
     <div className="public-store-hero-copy">
-      <span className="public-store-kicker">THE OFFICIAL STORE</span>
+      <span className="public-store-kicker">SHOP THIS STORE</span>
       <h1>Find something <em>you’ll love.</em></h1>
-      <p>{s.tagline||"Explore the collection, choose your favourites and order directly from "+s.storeName+"."}</p>
-      <div className="public-hero-proof"><span><Package size={15}/> {p.length} products</span><span><Check size={15}/> Direct seller ordering</span></div>
+      <p>{s.description||"Explore the collection and order directly from this independent seller."}</p>
+      <div className="public-hero-proof"><span><Package size={15}/> {t(p.length===1?"{productCount} product":"{productCount} products",{productCount:formatNumber(p.length,intlLocale)})}</span><span><Check size={15}/> Direct seller ordering</span><span><ShieldCheck size={15}/> Secure order tracking</span></div>
+      <a className="public-hero-cta" href="#public-catalog">Explore the collection <ChevronDown size={16} aria-hidden="true"/></a>
     </div>
-    <div className="public-hero-search-card">
-      <span>WHAT ARE YOU LOOKING FOR?</span>
-      <div className="public-search">
-        <Search size={18}/>
-        <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search products by name…" aria-label="Search products"/>
-        {q&&<button type="button" className="public-search-clear" onClick={()=>setQ("")} aria-label="Clear search">×</button>}
-      </div>
-      <small>Browse the store’s collection and add your picks to the cart.</small>
+    <div className={"public-store-featured"+(p.slice(0,2).length===1?" is-single":"")} aria-label={"Featured products from "+s.storeName}>
+      {p.slice(0,2).map((product,index)=>{
+        const image=product.imageUrl||(Array.isArray(product.imageUrls)?product.imageUrls[0]:"");
+        return <article className={"public-featured-card public-featured-card-"+(index+1)} key={product.id}>
+          <div className="public-featured-visual"><ProductArtwork product={product} className="product-artwork--hero"/>{image&&<img src={image} alt="" loading="eager" onError={event=>{event.currentTarget.style.display="none"}}/>}<small>LOCAL FIND</small><i aria-hidden="true">0{index+1}</i></div>
+          <div className="public-featured-copy"><span>{s.storeName}</span><strong>{product.name}</strong><b>{fmt(product.price)}</b></div>
+        </article>;
+      })}
+      {p.length===0&&<article className="public-featured-empty"><span>CURATED FOR YOU</span><strong>Good finds.<br/>From this local store.</strong><Store size={28} aria-hidden="true"/></article>}
     </div>
   </section>
   <nav className="public-category-nav" aria-label="Product categories">{categories.map(category=><button key={category} type="button" className={activeCategory===category?"active":""} onClick={()=>setActiveCategory(category)}>{category}</button>)}</nav>
   <div className="public-store-grid">
    {otherCartCount>0&&<aside className="public-shared-cart-note" role="status"><span className="public-shared-cart-icon" aria-hidden="true"><ShoppingBag size={19}/></span><div className="public-shared-cart-copy"><strong>{t(otherCartCount===1?"{itemCount} more item in your shared QuickCart cart":"{itemCount} more items in your shared QuickCart cart",{itemCount:formatNumber(otherCartCount,intlLocale)})}</strong><span>{t("Review items from other sellers and check out the full bag in Marketplace.")}</span></div><button type="button" className="public-shared-cart-action" onClick={openMarketplaceCart}><span>{t("Review shared cart")}</span><ExternalLink size={15} aria-hidden="true"/></button></aside>}
-   <section className="public-catalog">
+   <section className="public-catalog" id="public-catalog">
     {msg&&<div className={/could not|cannot|invalid|unable|failed|error/i.test(msg)?"form-error public-store-feedback":"form-success public-store-feedback"} role="status" aria-live="polite">{msg}</div>}
     <div className="public-catalog-head">
       <div><span className="eyebrow">THE COLLECTION</span><h2>{activeCategory==="All"?"Shop all products":activeCategory}</h2><p>{visible.length} {visible.length===1?"product":"products"} to explore{q?" · matching “"+q+"”":""}.</p></div>
@@ -661,13 +616,14 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
       </div>
     </div>
     {visible.length?<div className="public-product-grid">{visible.map(x=>{
-      const stock=Math.max(0,Number(x.stock)||0),qty=Number(cart[x.id]||0),images=Array.isArray(x.imageUrls)&&x.imageUrls.length?x.imageUrls:(x.imageUrl?[x.imageUrl]:[]),usePhotos=x.visualType?x.visualType==="photos":images.length>0;
+      const stock=Math.max(0,Number(x.stock)||0),qty=Number(cart[x.id]||0),images=Array.isArray(x.imageUrls)&&x.imageUrls.length?x.imageUrls:(x.imageUrl?[x.imageUrl]:[]),usePhotos=x.visualType?x.visualType==="photos":images.length>0,productCategory=String(x.category||x.categoryName||x.type||"").trim();
       return <article className="qc-shop-card" key={x.id}>
        <div className="qc-shop-image">
-        {usePhotos&&images.length?<button type="button" className="qc-shop-image-preview" aria-haspopup="dialog" title={t("View photos of {productName}",{productName:x.name})} onClick={event=>{event.preventDefault();event.stopPropagation();setExpandedProductImage({images:[...images],index:0,name:x.name});}} aria-label={t("View product photos of {productName}",{productName:x.name})}><img src={images[0]} alt={x.name}/><span className="qc-shop-image-zoom"><Eye size={15}/> {images.length>1?t("View {imageCount} photos",{imageCount:formatNumber(images.length,intlLocale)}):t("View image")}</span></button>:<span className="qc-shop-emoji" aria-label={x.name}>{x.emoji||"🛍️"}</span>}
+        {usePhotos&&images.length?<button type="button" className="qc-shop-image-preview" aria-haspopup="dialog" title={t("View photos of {productName}",{productName:x.name})} onClick={event=>{event.preventDefault();event.stopPropagation();setExpandedProductImage({images:[...images],index:0,name:x.name});}} aria-label={t("View product photos of {productName}",{productName:x.name})}><ProductArtwork product={x} className="product-artwork--store"/><img src={images[0]} alt={x.name} onError={hideBrokenStorePhoto}/><span className="qc-shop-image-zoom"><Eye size={15}/> {images.length>1?t("View {imageCount} photos",{imageCount:formatNumber(images.length,intlLocale)}):t("View image")}</span></button>:<ProductArtwork product={x} className="product-artwork--store"/>}
         <span className={"public-stock-pill"+(stock<=0?" is-sold-out":"")}>{stock<=0?t("Sold out"):t("{stockCount} in stock",{stockCount:formatNumber(stock,intlLocale)})}</span>
        </div>
        <div className="qc-shop-info">
+        {productCategory&&<span className="qc-shop-category">{productCategory}</span>}
         <h3>{x.name}</h3><p>{x.description||"Available from this store."}</p>
         <strong className="qc-shop-price">{fmt(x.price)}</strong>
        </div>
@@ -681,16 +637,16 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
       </article>
     })}</div>:<Empty title="No products found" text={q?"Nothing matched “"+q+"”. Try a different search.":"This store has no products available yet."}/>}
    </section>
-   {(hasCheckoutItems||trackingVisible||whatsAppFallback)&&<div className="public-cart-tracking-stack">
+   {(hasCheckoutItems||trackingVisible)&&<div className="public-cart-tracking-stack">
    {hasCheckoutItems&&(<section id="public-checkout" className="panel public-checkout">
-    <div className="checkout-heading"><span className="eyebrow">ORDER SUMMARY</span><h2>{customer?"Complete your order":"Checkout as guest"}</h2><p className="muted">{customer?"One checkout, then send the order handoff to QuickCart on WhatsApp.":"No account required. Save your order, then send the handoff to QuickCart's shared WhatsApp inbox."}</p><p className="muted">This opens QuickCart's shared number, not the seller's own number. The order reference and buyer phone help QuickCart route your message to the right store.</p></div>
-    {!customer&&<div className="form-note">Guest checkout is available. Refreshing this page will not remove your order tracking. Your tracking is saved only in this browser on this device; clearing site data, using private browsing, or switching devices/browsers may make it unavailable. Sign in to keep orders linked to your customer account.</div>}
+    <div className="checkout-heading"><span className="eyebrow">ORDER SUMMARY</span><h2>{customer?"Complete your order":"Checkout as guest"}</h2><p className="muted">{customer?"Place your order and follow seller progress in secure tracking.":"No account required. Place your order here and follow seller updates in secure tracking."}</p></div>
+    {!customer&&<div className="form-note public-guest-checkout-note"><ShieldCheck size={17} aria-hidden="true"/><div><strong>Your order is saved before any seller contact.</strong><span>Tracking stays in this browser. To recover it on another device, use the email and phone number from checkout.</span><details><summary>How seller contact works</summary><p>If this seller has shared a WhatsApp number, you can review a prefilled message addressed to them after checkout and choose whether to open it. QuickCart never sends messages automatically.</p></details></div></div>}
     <>
       {(quoteMatches?orderQuote.items:items).map(x=><div className="checkout-line" key={x.id}><span><b>{formatNumber(x.quantity,intlLocale)}×</b> {x.name}</span><div><button type="button" aria-label={t("Decrease {productName} quantity",{productName:x.name})} onClick={()=>updateCart(x.id,-1)}>−</button><strong>{fmt(x.price*x.quantity)}</strong><button type="button" aria-label={t("Add one {productName}",{productName:x.name})} disabled={x.quantity>=Number(p.find(product=>product.id===x.id)?.stock||0)} onClick={()=>updateCart(x.id,1)}>+</button></div></div>)}
       <div className="choice-block"><b>How would you like to receive your order?</b><div className="choice-grid">{deliveryEnabled&&<button type="button" className={ful==="delivery"?"choice active":"choice"} onClick={()=>setFul("delivery")}><Truck size={15}/> Delivery</button>}<button type="button" className={ful==="pickup"?"choice active":"choice"} onClick={()=>setFul("pickup")}><Store size={15}/> Pickup</button></div>{!deliveryEnabled&&<p className="muted">This seller offers pickup only.</p>}</div>
       <Field label="Your name" value={customerForm.name} onChange={e=>setCustomerForm({...customerForm,name:e.target.value})} placeholder="Full name" autoComplete="name"/>
       {customer?<Field label="Account email" type="email" value={customer.email||customerForm.email||""} readOnly autoComplete="email"/>:<Field label="Email for guest order recovery" type="email" value={customerForm.email||""} onChange={e=>setCustomerForm({...customerForm,email:e.target.value})} placeholder="you@example.com" autoComplete="email" required/>}
-      <PhoneField label="Phone" value={customerForm.phone} onChange={v=>setCustomerForm({...customerForm,phone:v})} required/>
+      <PhoneField label="Phone number" value={customerForm.phone} onChange={v=>setCustomerForm({...customerForm,phone:v})} required/>
       {ful==="delivery"&&<Field label="Delivery address" value={customerForm.address} onChange={e=>setCustomerForm({...customerForm,address:e.target.value})} placeholder="Full address" autoComplete="street-address"/>}
       <div className="choice-block"><b>Payment</b><div className="choice-grid"><button type="button" className={pay==="pay_on_delivery"?"choice active":"choice"} onClick={()=>setPay("pay_on_delivery")}>Pay on delivery</button><button type="button" className={pay==="bank_transfer"?"choice active":"choice"} onClick={()=>setPay("bank_transfer")}>Bank transfer</button></div>{pay==="bank_transfer"&&<div className="payment-box">{s.paymentQrUrl&&<img src={s.paymentQrUrl} alt="Payment QR"/>}<strong>Transfer details</strong><span>{s.paymentDetails||"Seller has not added transfer instructions yet."}</span></div>}</div>
       <PaymentReceiptUpload value={paymentReceipt} onChange={setPaymentReceipt} onPreparingChange={setReceiptPreparing} disabled={busy}/>
@@ -700,11 +656,10 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
       {msg&&<div className={msg.startsWith("Order")?"form-success":"form-error"} role="status">{msg}</div>}
       <CustomerReceiptScanner value={receiptData} onChange={setReceiptData}/>
       <div className="checkout-pricing-summary" aria-live="polite">{quoteMatches?<><div><span>Subtotal</span><strong>{fmt(orderQuote.subtotal)}</strong></div>{Number(orderQuote.deliveryFee)>0&&<div><span>Delivery fee</span><strong>{fmt(orderQuote.deliveryFee)}</strong></div>}{Number(orderQuote.discount)>0&&<div><span>Discount</span><strong>−{fmt(orderQuote.discount)}</strong></div>}<div className="checkout-total"><span>Total</span><strong>{fmt(orderQuote.total)}</strong></div></>:<div className="checkout-total"><span>Current server quote</span><strong>{quoteLoading?"Checking…":"Not available yet"}</strong></div>}</div>{!quoteMatches&&!quoteLoading&&<p className="muted checkout-quote-pending">Enter valid checkout details and wait for a current server-priced order summary before confirming.</p>}
-      <button className="primary-button big full" disabled={!ready||busy||receiptPreparing||!quoteMatches||quoteLoading} onClick={checkout}>{receiptPreparing?"Preparing receipt…":busy?(paymentReceipt?"Creating order & uploading receipt…":"Creating order…"):quoteLoading?"Checking current quote…":!quoteMatches?"Review order quote":"Continue on WhatsApp"} <MessageCircle size={18}/></button>
+      <button className="primary-button big full" disabled={!ready||busy||receiptPreparing||!quoteMatches||quoteLoading} onClick={checkout}>{receiptPreparing?"Preparing receipt…":busy?(paymentReceipt?"Creating order & uploading receipt…":"Creating order…"):quoteLoading?"Checking current quote…":!quoteMatches?"Review order quote":"Place order"} <PackageCheck size={18}/></button>
     </>
    </section>)}
-   {whatsAppFallback&&<section className="panel public-checkout" aria-live="polite"><div className="checkout-heading"><span className="eyebrow">WHATSAPP CHECKOUT</span><h2>{whatsAppFallback.url?"Having trouble opening WhatsApp?":"Order saved — WhatsApp unavailable"}</h2><p className="muted">{whatsAppFallback.url?<>Your order is already saved. Send the ready-made message below to QuickCart's shared WhatsApp inbox; QuickCart will route it to the relevant store using the order reference and buyer phone.</>:"Your order is saved and appears in tracking below. QuickCart's shared WhatsApp number could not be loaded; retry it here without creating another order."}</p>{whatsAppFallback.url&&<p className="form-note">This opens QuickCart's shared WhatsApp inbox, not the seller's own WhatsApp number. Your message includes the order reference and buyer phone so QuickCart can route it to the relevant store.</p>}</div>{whatsAppFallback.phone&&<div className="form-note"><strong>{whatsAppFallback.sharedNumber?"Shared QuickCart WhatsApp number":"Store WhatsApp number"}</strong><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:8}}><code>{whatsAppFallback.phone}</code><button className="ghost-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.phone);setMsg("WhatsApp number copied.")}catch{setMsg("Copy is unavailable in this browser. Select the number and copy it manually.")}}}><Copy size={15}/> Copy number</button></div></div>}<div className="form-note"><strong>Order message</strong><textarea readOnly rows={9} value={whatsAppFallback.text} style={{width:"100%",marginTop:8}}/><button className="primary-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(whatsAppFallback.text);setMsg("Order message copied. Paste it into the WhatsApp chat.")}catch{setMsg("Copy is unavailable in this browser. Select the message and copy it manually.")}}}><Copy size={15}/> Copy order message</button></div><div className="checkout-actions">{whatsAppFallback.url?<a className="primary-button" href={whatsAppFallback.url} target="_blank" rel="noreferrer">Open WhatsApp again <MessageCircle size={16}/></a>:<button className="primary-button" type="button" onClick={retryWhatsAppHandoff} disabled={whatsAppRetryBusy}>{whatsAppRetryBusy?"Checking QuickCart's shared WhatsApp…":"Retry QuickCart WhatsApp handoff"}</button>}<p className="muted">{whatsAppFallback.url?<>If the app does not open: open WhatsApp yourself, start a chat with QuickCart's shared number above, paste the copied message, and send it. Copying does not mark the order as sent.</>:whatsAppFallback.errorCode==="QUICKCART_WHATSAPP_NOT_CONFIGURED"?"QuickCart's shared WhatsApp number is not configured yet. Your saved order is still accessible in tracking.":"QuickCart's shared WhatsApp number may be temporarily unavailable. Your order is already saved; you can retry the lookup later."}</p></div></section>}
-   {trackingVisible&&<CustomerOrderStatus orders={displayedTrackingOrders} loading={!customerOrdersHydrated} onClose={closeTracking} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onWhatsAppSent={markOrderWhatsAppSent} onDismissOrder={dismissTrackedOrder} onPaymentReceiptUploaded={markPaymentReceiptUploaded} pendingReceiptOrderId={receiptUploadFailedOrderId} pendingReceipt={paymentReceipt} checkoutReceiptError={checkoutReceiptError}/>}
+   {trackingVisible&&<CustomerOrderStatus orders={displayedTrackingOrders} loading={!customerOrdersHydrated} onClose={closeTracking} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onDismissOrder={dismissTrackedOrder} onPaymentReceiptUploaded={markPaymentReceiptUploaded} pendingReceiptOrderId={receiptUploadFailedOrderId} pendingReceipt={paymentReceipt} checkoutReceiptError={checkoutReceiptError}/>}
    </div>}
  </div>
  <section className="panel guest-recovery-panel"><details><summary>Already placed a guest order? Recover your tracking</summary><p className="muted">Use the email and phone number from checkout. If an order matches, QuickCart emails a one-time link that restores tracking on this browser.</p><form className="stack" onSubmit={requestGuestRecovery}><Field label="Email used at checkout" type="email" value={guestRecoveryEmail} onChange={event=>setGuestRecoveryEmail(event.target.value)} autoComplete="email" required/><PhoneField label="Phone used at checkout" value={guestRecoveryPhone} onChange={setGuestRecoveryPhone} required/><button type="submit" className="primary-button" disabled={guestRecoveryBusy}>{guestRecoveryBusy?"Sending recovery link…":"Email me a recovery link"}</button></form>{guestRecoveryMessage&&<div className="form-note" role="status">{guestRecoveryMessage}</div>}</details></section>

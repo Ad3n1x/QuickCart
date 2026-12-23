@@ -37,12 +37,12 @@ QuickCart should serve both sides of commerce: people discovering and buying pro
 
 ## Non-negotiable operating constraints
 
-- The product should be usable by sellers and shoppers in different countries. WhatsApp-connected communication is the baseline requirement; country-specific payment and currency support must be clearly identified rather than assumed.
+- The product should be usable by sellers and shoppers in different countries. Secure order tracking and email notifications are platform workflows; checkout, tracking, receipts and guest recovery must not depend on an external chat service. Country-specific payment and currency support must be clearly identified rather than assumed.
 - Buyers and sellers are distinct account contexts with explicit ownership and authorization.
 - Every seller/business record must be scoped to the authenticated store on every read and write.
 - Buyer payments remain directly arranged with sellers in the current model. QuickCart must not imply escrow, custody of funds or guaranteed settlement.
 - ALATPay callbacks are untrusted until verified server-side against the stored transaction, order, amount, currency and provider status.
-- Storefront and Marketplace buyer order handoffs open a prefilled chat to QuickCart's shared WhatsApp number, not the seller's own number. The buyer must send it; the order reference and buyer phone support safe store routing. This is not proof of sending or delivery. Separately, an opted-in seller can receive a new-order template from QuickCart's shared sender at the seller's saved store contact number; this requires an approved template, configured sender and durable retry job. A provider message ID confirms API acceptance only, not handset delivery or reading. Seller-triggered status-message drafts are likewise not delivery proof, and customer delivery notifications must not be advertised unless a properly approved and verified integration exists.
+- Seller-managed status history is the authoritative source for buyer order tracking. Order creation, payment-receipt upload and seller verification safeguards, guest-order recovery and email notifications must remain usable without third-party messaging providers or credentials. Do not introduce provider-dependent order states or claim message delivery as order confirmation.
 - Guest checkout must not depend on a customer account, but order access must still use a secure confirmation mechanism.
 - Analytics must come from persisted records. Do not fabricate charts, seller counts, transaction totals or adoption claims.
 - Free-launch policy must not accidentally delete or corrupt existing monetization logic.
@@ -50,7 +50,7 @@ QuickCart should serve both sides of commerce: people discovering and buying pro
 
 ## Current implementation baseline
 
-The current repository documents and contains seller storefronts, product catalogues, seller order workflows, customer checkout/tracking, buyer-initiated WhatsApp handoffs to QuickCart's shared inbox, seller-triggered status-message drafts and an early Business OS area. The Business OS release-scope document records initial endpoints and UI for expenses, invoices, cashflow summaries, stock movements, suppliers, purchase orders, delivery assignments, referral codes and explainable rules-based recommendations.
+The current repository contains seller storefronts, product catalogues, seller order workflows, customer checkout and seller-status tracking, payment-receipt review safeguards, guest-order recovery and email notifications, alongside an early Business OS area. The Business OS release-scope document records initial endpoints and UI for expenses, invoices, cashflow summaries, stock movements, suppliers, purchase orders, delivery assignments, referral codes and explainable rules-based recommendations.
 
 Those initial screens and endpoints are not proof that the whole operating system is production-ready. The release-scope and implementation-audit documents still identify important gaps, including verified ALATPay sandbox evidence, immutable and transaction-safe finance/inventory ledgers, partial procurement workflows, proof of delivery, conversion attribution, abandoned-checkout recovery, audited AI action execution, comprehensive tenant-isolation tests, full browser E2E and production smoke tests.
 

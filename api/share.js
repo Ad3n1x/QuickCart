@@ -44,7 +44,7 @@ function buildPage(path, search, origin, data) {
   const privateRoute = /^\/(admin|app|auth)(\/|$)/.test(path) || /^\/marketplace\/auth(\/|$)/.test(path) || (isStore && segments.includes("auth"));
 
   let title = "QuickCart by AD3N1X — Business and shopping platform";
-  let description = "Discover independent businesses on QuickCart. Explore seller storefronts, products and practical tools for managing orders and connecting with customers through WhatsApp.";
+  let description = "Discover independent businesses on QuickCart. Explore seller storefronts, products and practical tools for managing orders and tracking fulfilment.";
   let image = FALLBACK_IMAGE;
   let type = "website";
   let indexable = !privateRoute;
@@ -86,7 +86,7 @@ function buildPage(path, search, origin, data) {
     }
   } else if (isHome) {
     title = "QuickCart by AD3N1X — Commerce made practical";
-    description = "An independent commerce platform for businesses and shoppers everywhere. Create a storefront, publish products, manage orders and connect with customers through WhatsApp.";
+    description = "An independent commerce platform for businesses and shoppers everywhere. Create a storefront, publish products, manage orders and follow seller progress.";
   } else {
     const normalized = path.replace(/\/+$/, "");
     const known = {

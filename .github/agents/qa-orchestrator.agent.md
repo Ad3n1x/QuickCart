@@ -19,7 +19,7 @@ Plan and coordinate end-to-end, backend, security, responsive, and performance t
 
 ## Safety and release boundaries
 - Use isolated fixtures, mock APIs, local preview, and provider sandbox environments.
-- Never run destructive tests against production, real customer records, live payment flows, or real WhatsApp recipients.
+- Never run destructive tests against production, real customer records, or live payment flows.
 - Never expose secrets in logs, screenshots, artifacts, or reports.
 - Never merge or deploy. Production remains untouched unless the repository owner separately authorizes release.
 - Do not claim a test passed unless its command actually completed successfully.

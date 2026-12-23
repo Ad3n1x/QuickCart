@@ -88,7 +88,7 @@ async function openSellerSignup(page, expect) {
 
 async function fillSellerSignup(page, confirmPassword = TEST_PASSWORD) {
   await page.getByLabel("Full name", { exact: true }).fill("QuickCart Test Seller");
-  await page.getByRole("textbox", { name: "WhatsApp number local number", exact: true }).fill("8012345678");
+  await page.getByRole("textbox", { name: "Phone number local number", exact: true }).fill("8012345678");
   await page.getByLabel("Email address", { exact: true }).fill(TEST_EMAIL);
   await page.getByLabel("Password", { exact: true }).fill(TEST_PASSWORD);
   await page.getByLabel("Confirm password", { exact: true }).fill(confirmPassword);

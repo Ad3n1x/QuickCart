@@ -22,10 +22,10 @@ It combines:
 - Seller storefronts and product catalogue tools.
 - Seller order and customer workflows.
 - A marketplace experience for discovering participating independent sellers.
-- Supported customer checkout and order tracking workflows.
-- Buyer-initiated WhatsApp order handoffs to QuickCart's shared inbox, plus seller-triggered message drafts.
+- Supported customer checkout, secure seller-status tracking, payment-receipt review and guest-order recovery by email.
+- Customer email notifications where delivery is configured.
 
-The positioning describes the product's current documented scope. Do not add AI-assisted decisions, autonomous actions, automatic WhatsApp delivery notifications, escrow, payment custody, guaranteed delivery, or other capabilities unless the implementation is shipped and verified.
+The positioning describes the product's current documented scope. Do not add AI-assisted decisions, autonomous actions, escrow, payment custody, guaranteed delivery, or other capabilities unless the implementation is shipped and verified. Keep checkout, secure seller-status tracking, receipt verification and guest recovery as built-in order workflows; customer email notifications remain available where configured.
 
 ## Brand personality
 
@@ -34,7 +34,7 @@ The positioning describes the product's current documented scope. Do not add AI-
 - Accessible: understandable to small businesses and everyday shoppers.
 - Trustworthy: transparent about payments, fulfilment, feature availability and product maturity.
 
-## Messaging
+## Product descriptions
 
 Primary description:
 
@@ -42,7 +42,7 @@ Primary description:
 
 Short description:
 
-> A business and shopping platform for independent commerce, with buyer-initiated WhatsApp order handoffs to QuickCart's shared inbox and seller communication tools.
+> A business and shopping platform for independent commerce, with secure seller-status tracking, receipt review, guest recovery and email notifications.
 
 Creator attribution:
 
@@ -51,7 +51,7 @@ Creator attribution:
 ## Accuracy rules
 
 1. Describe only features that are implemented and available in the current application.
-2. Distinguish buyer-sent WhatsApp handoffs to QuickCart's shared inbox, seller-triggered message drafts and automatic API sends; state who sends each message and who receives it.
+2. Treat seller-managed status history as the source of truth for order tracking; keep receipt review, guest recovery and email notifications independent of external chat integrations.
 3. State that buyers arrange payment directly with sellers in the current checkout model.
 4. Do not imply that QuickCart holds buyer funds, provides escrow, guarantees sellers or fulfils every delivery.
 5. Do not publish seller counts, customer counts, transaction totals, testimonials, ratings or growth claims without verifiable evidence.

@@ -3,8 +3,7 @@ import { rateLimit } from "express-rate-limit";
 import { isValidEmail } from "../utils/email.js";
 import { calculateOrderQuote, canonicalOrderRequest, fingerprintOrderRequest, fromMinorUnits, normalizeEmail, normalizePhone, normalizePaymentMethod, toMinorUnits, CheckoutError } from "../services/order-pricing.js";
 import { commitOrderInventory, ensureLegacyOrderInventoryReservations, releaseAdditionalInventory, releaseOrderInventory, reserveAdditionalInventory, reserveOrderInventory } from "../services/inventory.js";
-import { dispatchNotification, findDueNotifications, markNotificationDeliveryFailed, markNotificationNeedsConfiguration, skipNotification } from "../services/notification-outbox.js";
-import { normalizeWhatsAppPhone } from "../services/whatsapp.js";
+import { dispatchNotification, skipNotification } from "../services/notification-outbox.js";
 import { CUSTOMER_CANCELABLE_ORDER_STATUSES, CUSTOMER_CANCELLATION_LOCKED_PAYMENT_STATUSES, hasActiveCustomerPaymentInitialization, isCustomerCancellationPaymentLocked, isCustomerOrderCancellationEligible } from "../utils/order-cancellation-policy.js";
 
 const routeGuard=rateLimit({windowMs:60000,limit:1200,standardHeaders:false,legacyHeaders:false,message:{error:"Too many requests. Please try again shortly.",code:"RATE_LIMITED"}});
@@ -12,17 +11,7 @@ const checkoutLimit=rateLimit({windowMs:60000,limit:30,standardHeaders:true,lega
 const buyerMutationLimit=rateLimit({windowMs:60000,limit:60,standardHeaders:true,legacyHeaders:false,message:{error:"Too many order updates. Please wait and try again.",code:"ORDER_UPDATE_RATE_LIMITED"}});
 const recoveryLimit=rateLimit({windowMs:15*60_000,limit:5,standardHeaders:true,legacyHeaders:false,message:{error:"Too many order-recovery requests. Please wait before trying again.",code:"ORDER_RECOVERY_RATE_LIMITED"}});
 const UUID_V4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const internalOrderProjection={customerConfirmationTokenHash:0,checkoutOwnerKey:0,orderFingerprint:0,paymentInitializationLockId:0,paymentInitializationLockExpiresAt:0};
-
-async function recordSharedWhatsAppRoute(database,{phoneNumberId,recipient,storeId,orderId,updatedAt}){
- const sender=normalizeWhatsAppPhone(recipient);
- if(!phoneNumberId||!sender||!storeId)return;
- await database.collection("whatsapp_conversation_routes").updateOne(
-  {phoneNumberId,sender},
-  {$set:{phoneNumberId,sender,storeId:String(storeId),...(orderId?{lastOrderId:String(orderId)}:{}),updatedAt}},
-  {upsert:true}
- );
-}
+const internalOrderProjection={customerConfirmationTokenHash:0,checkoutOwnerKey:0,orderFingerprint:0,paymentInitializationLockId:0,paymentInitializationLockExpiresAt:0,whatsappOptIn:0,whatsappOptInAt:0,whatsappConsentSource:0,whatsappSent:0,whatsappSentByBuyer:0,whatsappSentAt:0};
 
 function safeLog(prefix,error){console.error(prefix,String(error?.code||error?.name||"REQUEST_FAILED").slice(0,80))}
 function validClientRequestId(value){return typeof value==="string"&&UUID_V4.test(value)}
@@ -88,8 +77,12 @@ function storedQuote(quote){return {storeId:quote.storeId,currency:quote.currenc
 function publicOrderSummary(order,confirmationToken=""){
  return {orderId:order.id,storeId:order.storeId,items:(order.items||[]).map(({id,name,price,quantity})=>({id,name,price,quantity})),currency:order.currency||"NGN",subtotal:Number(order.subtotal||0),deliveryFee:Number(order.deliveryFee||0),discount:Number(order.discount||0),discountDetails:order.discountDetails||null,total:Number(order.total||0),fulfillment:order.fulfillment,status:order.status,paymentMethod:order.paymentMethod,paymentStatus:order.paymentStatus,paymentReceiptRequired:order.paymentReceiptRequired===true,guestCheckout:order.guestCheckout===true,createdAt:order.createdAt,confirmationToken,replayed:true}
 }
+function orderCreationSummary(order,confirmationToken,store,extra={}){
+ const sellerHandoffPhone=normalizePhone(store?.contactPhone);
+ return {...publicOrderSummary(order,confirmationToken),...(sellerHandoffPhone?{sellerHandoffPhone}:{}),...extra};
+}
 function publicOrderDetails(order){
- return {id:order.id,storeId:order.storeId,customerId:order.customerId||null,customerEmail:order.customerEmail||"",customerName:order.customerName||"Customer",customerPhone:order.customerPhone||"",address:order.address||"",fulfillment:order.fulfillment||"pickup",paymentMethod:order.paymentMethod||"seller_direct",paymentStatus:order.paymentStatus||"pending",paymentReceiptRequired:order.paymentReceiptRequired===true,paymentReceipt:order.paymentReceipt||null,paymentVerifiedAt:order.paymentVerifiedAt||null,currency:order.currency||"NGN",items:Array.isArray(order.items)?order.items:[],subtotal:Number(order.subtotal||0),deliveryFee:Number(order.deliveryFee||0),discount:Number(order.discount||0),discountCode:order.discountCode||"",discountDetails:order.discountDetails||null,total:Number(order.total||0),status:order.status||"new",statusHistory:order.statusHistory||[],changeHistory:order.changeHistory||[],inventoryReservationStatus:order.inventoryReservationStatus||"legacy",guestCheckout:order.guestCheckout===true,whatsappSent:order.whatsappSent===true,whatsappSentAt:order.whatsappSentAt||null,receiptData:order.receiptData||null,createdAt:order.createdAt,updatedAt:order.updatedAt||order.createdAt}
+ return {id:order.id,storeId:order.storeId,customerId:order.customerId||null,customerEmail:order.customerEmail||"",customerName:order.customerName||"Customer",customerPhone:order.customerPhone||"",address:order.address||"",fulfillment:order.fulfillment||"pickup",paymentMethod:order.paymentMethod||"seller_direct",paymentStatus:order.paymentStatus||"pending",paymentReceiptRequired:order.paymentReceiptRequired===true,paymentReceipt:order.paymentReceipt||null,paymentVerifiedAt:order.paymentVerifiedAt||null,currency:order.currency||"NGN",items:Array.isArray(order.items)?order.items:[],subtotal:Number(order.subtotal||0),deliveryFee:Number(order.deliveryFee||0),discount:Number(order.discount||0),discountCode:order.discountCode||"",discountDetails:order.discountDetails||null,total:Number(order.total||0),status:order.status||"new",statusHistory:order.statusHistory||[],changeHistory:order.changeHistory||[],inventoryReservationStatus:order.inventoryReservationStatus||"legacy",guestCheckout:order.guestCheckout===true,receiptData:order.receiptData||null,createdAt:order.createdAt,updatedAt:order.updatedAt||order.createdAt}
 }
 function modifiedOrderTotals(order,items){
  const subtotalMinor=items.reduce((sum,item)=>sum+toMinorUnits(item.price,"order item price")*Number(item.quantity),0);
@@ -134,10 +127,9 @@ async function createAndSendGuestRecoveryLink(database,orders,{hashToken,randomB
  return {sent:true};
 }
 
-export function registerOrderRoutes(app,{db,auth,customerAuth,customerTokenFor,now,randomUUID,randomBytes,hashToken,getUserStore,jwt,jwtSecret,emailPattern,sendOrderUpdateEmail,sendGuestOrderRecoveryEmail,sendWhatsAppTemplate,whatsappSenderConfigured}) {
+export function registerOrderRoutes(app,{db,auth,customerAuth,customerTokenFor,now,randomUUID,randomBytes,hashToken,getUserStore,jwt,jwtSecret,emailPattern,sendOrderUpdateEmail,sendGuestOrderRecoveryEmail}) {
 app.use('/api/orders',routeGuard);
 app.use('/api/customer/orders',routeGuard);
-app.use('/api/store/whatsapp-order-alerts',routeGuard);
 const optionalCustomerAuth=(req,res,next)=>{
  const authorization=String(req.headers?.authorization||""),token=authorization.slice(0,7).toLowerCase()==="bearer "?authorization.slice(7).trim():"";
  if(!token)return next();
@@ -151,189 +143,15 @@ const notifyOrderUpdate=async(database,order,storeName)=>{
   if(!storeName)resolvedStoreName=(await database.collection("stores").findOne({id:order.storeId},{projection:{storeName:1}}))?.storeName||resolvedStoreName;
  }catch(error){safeLog("Order notification store lookup failed:",error)}
  const timestamp=()=>now?now():new Date();
- const eventKey=`order-status:${order.id}:${order.status}`;
- const emailKey=`${eventKey}:email`;
+ const key=`order-status:${order.id}:${order.status}:email`;
+ const payload={channel:"email",orderId:order.id,storeId:order.storeId,status:order.status};
  if(typeof sendOrderUpdateEmail!=="function"||!order.customerEmail){
-  await skipNotification(database,{key:emailKey,payload:{channel:"email",orderId:order.id,storeId:order.storeId,status:order.status},reason:order.customerEmail?"not_configured":"no_recipient",now:timestamp}).catch(error=>safeLog("Order email outbox skip could not be recorded:",error));
- }else{
-  const result=await dispatchNotification(database,{key:emailKey,payload:{channel:"email",orderId:order.id,storeId:order.storeId,status:order.status},now:timestamp,send:()=>sendOrderUpdateEmail(order,resolvedStoreName)});
-  if(result.failed)safeLog("Customer order email is queued for retry:",result.errorCode);
- }
- const whatsappKey=`${eventKey}:whatsapp`;
- const templateName=process.env.WHATSAPP_ORDER_UPDATE_TEMPLATE;
- let optedInCustomer=null;
- if(typeof sendWhatsAppTemplate==="function"&&templateName&&order.whatsappOptIn===true&&order.customerPhone){
-  try{
-   optedInCustomer=await database.collection("customers").findOne({storeId:order.storeId,phone:order.customerPhone,whatsappOptIn:true},{projection:{phone:1}});
-  }catch(error){safeLog("Order WhatsApp consent lookup failed:",error)}
- }
- if(!optedInCustomer){
-  const reason=order.whatsappOptIn!==true?"customer_not_opted_in":!templateName?"template_not_configured":typeof sendWhatsAppTemplate!=="function"?"sender_not_configured":"no_matching_consent";
-  await skipNotification(database,{key:whatsappKey,payload:{channel:"whatsapp",orderId:order.id,storeId:order.storeId,status:order.status},reason,now:timestamp}).catch(error=>safeLog("Order WhatsApp outbox skip could not be recorded:",error));
+  await skipNotification(database,{key,payload,reason:order.customerEmail?"not_configured":"no_recipient",now:timestamp}).catch(error=>safeLog("Order email outbox skip could not be recorded:",error));
   return;
  }
- const result=await dispatchNotification(database,{key:whatsappKey,payload:{channel:"whatsapp",orderId:order.id,storeId:order.storeId,status:order.status,templateName},now:timestamp,send:()=>sendWhatsAppTemplate({
-  storeId:order.storeId,
-  to:optedInCustomer.phone,
-  name:templateName,
-  languageCode:process.env.WHATSAPP_TEMPLATE_LANGUAGE||"en_US",
-  parameters:[String(order.customerName||"Customer"),String(order.id).slice(0,64),String(order.status).slice(0,80),String(resolvedStoreName).slice(0,160)]
- })});
- if(result.failed)safeLog("Customer WhatsApp order update is queued for retry:",result.errorCode);
- try{
-  const outbox=await database.collection("notification_outbox").findOne({_id:whatsappKey});
-  const providerResult=outbox?.state==="sent"?outbox.result:null;
-  if(providerResult?.messageId){
-   const sentAt=new Date(outbox.sentAt||timestamp());
-   const phoneNumberId=providerResult.phoneNumberId||process.env.WHATSAPP_PHONE_NUMBER_ID||"";
-   const recipient=normalizeWhatsAppPhone(providerResult.recipient||optedInCustomer.phone);
-   await database.collection("whatsapp_webhook_events").updateOne(
-    {eventKey},
-      {$setOnInsert:{eventKey,eventType:"outbound",phoneNumberId,messageId:providerResult.messageId,recipient,storeId:String(order.storeId),content:{type:"template",templateName,status:order.status},sentAt,createdAt:sentAt,deliveryStatus:"sent",expiresAt:new Date(sentAt.getTime()+30*24*60*60*1000)}},
-    {upsert:true}
-   );
-   await recordSharedWhatsAppRoute(database,{phoneNumberId,recipient,storeId:order.storeId,orderId:order.id,updatedAt:sentAt});
-  }
- }catch(error){safeLog("Outbound WhatsApp reply-correlation record could not be saved:",error)}
+ const result=await dispatchNotification(database,{key,payload,now:timestamp,send:()=>sendOrderUpdateEmail(order,resolvedStoreName)});
+ if(result.failed)safeLog("Customer order email is queued for retry:",result.errorCode);
 };
-const sellerAlertPayload=order=>({channel:"whatsapp",notificationType:"seller_new_order",orderId:String(order?.id||""),storeId:String(order?.storeId||"")});
-const sellerSenderIsConfigured=()=>typeof whatsappSenderConfigured==="boolean"?whatsappSenderConfigured:typeof sendWhatsAppTemplate==="function";
-const sellerAlertKey=order=>"seller-order-created:"+String(order?.id||"");
-const notifySellerOfNewOrder=async(database,order,store,{force=false}={})=>{
- if(!order?.id||!order?.storeId)return {skipped:true};
- const key=sellerAlertKey(order),payload=sellerAlertPayload(order),timestamp=()=>now?now():new Date();
- try{
-  if(store?.whatsappOrderNotificationsEnabled!==true){
-   await skipNotification(database,{key,payload,reason:"seller_opted_out",now:timestamp});
-   return {skipped:true,reason:"seller_opted_out"};
-  }
-  const recipient=normalizeWhatsAppPhone(store?.vendorPhone||"");
-  if(!recipient){
-   const reason=store?.vendorPhone?"SELLER_PHONE_INVALID":"SELLER_PHONE_REQUIRED";
-   return await markNotificationNeedsConfiguration(database,{key,payload,reason,now:timestamp});
-  }
-  const templateName=String(process.env.WHATSAPP_SELLER_ORDER_TEMPLATE||"").trim();
-  if(!templateName)return await markNotificationNeedsConfiguration(database,{key,payload:{...payload,recipient},reason:"SELLER_ORDER_TEMPLATE_NOT_CONFIGURED",now:timestamp});
-  if(!sellerSenderIsConfigured()||typeof sendWhatsAppTemplate!=="function")return await markNotificationNeedsConfiguration(database,{key,payload:{...payload,recipient,templateName},reason:"QUICKCART_WHATSAPP_SENDER_NOT_CONFIGURED",now:timestamp});
-
-  const events=database.collection("whatsapp_webhook_events"),eventKey=key;
-  if(await events.findOne({eventKey,deliveryStatus:"sent"}))return {sent:true,skipped:true,legacyAccepted:true};
-  const result=await dispatchNotification(database,{
-   key,
-   payload:{...payload,recipient,templateName},
-   now:timestamp,
-   force,
-   send:()=>sendWhatsAppTemplate({
-    storeId:String(store.id),
-    useSharedSender:true,
-    to:recipient,
-    name:templateName,
-    languageCode:process.env.WHATSAPP_TEMPLATE_LANGUAGE||"en_US",
-    parameters:[String(store.storeName||"QuickCart Store").slice(0,160),String(order.id||"").slice(0,64),String(order.customerName||"Customer").slice(0,160),String(order.total??0).slice(0,64)]
-   })
-  });
-  if(result.failed){
-   safeLog("Seller WhatsApp new-order alert is queued for retry:",{code:result.errorCode});
-   await events.updateOne({eventKey},{$set:{deliveryStatus:"failed",failureCode:result.errorCode,updatedAt:new Date(timestamp())}}).catch(error=>safeLog("Seller alert event status could not be updated:",error));
-   return result;
-  }
-  if(result.sent&&result.result?.messageId){
-   const providerResult=result.result,sentAt=new Date(timestamp());
-   const phoneNumberId=providerResult.phoneNumberId||process.env.WHATSAPP_PHONE_NUMBER_ID||"";
-   const sentRecipient=normalizeWhatsAppPhone(providerResult.recipient||recipient);
-   await events.updateOne({eventKey},{$setOnInsert:{eventKey,eventType:"outbound",notificationType:"seller_new_order",createdAt:sentAt,expiresAt:new Date(sentAt.getTime()+30*24*60*60*1000)},$set:{storeId:String(store.id),phoneNumberId,messageId:providerResult.messageId,recipient:sentRecipient,content:{type:"template",templateName},deliveryStatus:"sent",sentAt,updatedAt:sentAt},$unset:{failureCode:"",deliveryErrors:"",deliveryTimestamp:"",deliveryUpdatedAt:""}},{upsert:true});
-   const providerStatuses=await events.find({eventType:"status",phoneNumberId,messageId:providerResult.messageId},{projection:{status:1,timestamp:1,errors:1,receivedAt:1}}).sort({receivedAt:-1}).limit(1).toArray();
-   const latestProviderStatus=providerStatuses[0];
-   if(latestProviderStatus?.status){
-    const deliveryUpdatedAt=latestProviderStatus.receivedAt||sentAt;
-    await events.updateOne({eventKey},{$set:{deliveryStatus:latestProviderStatus.status,deliveryTimestamp:latestProviderStatus.timestamp||"",deliveryErrors:Array.isArray(latestProviderStatus.errors)?latestProviderStatus.errors:[],deliveryUpdatedAt,updatedAt:deliveryUpdatedAt}});
-    if(latestProviderStatus.status==="failed")await markNotificationDeliveryFailed(database,{key,providerCode:latestProviderStatus.errors?.[0]?.code,now:()=>deliveryUpdatedAt});
-   }
-  }
-  return result;
- }catch(error){
-  safeLog("Seller WhatsApp new-order notification could not be processed:",error);
-  return {failed:true,errorCode:String(error?.code||"SELLER_ALERT_PROCESSING_FAILED").slice(0,80)};
- }
-};
-const processSellerAlertRecord=async(database,record,{force=false}={})=>{
- const [order,store]=await Promise.all([
-  database.collection("orders").findOne({id:String(record.orderId||""),storeId:String(record.storeId||"")}),
-  database.collection("stores").findOne({id:String(record.storeId||"")})
- ]);
- if(!order||!store){
-  await skipNotification(database,{key:String(record._id),payload:sellerAlertPayload({id:record.orderId,storeId:record.storeId}),reason:"order_or_store_unavailable",now:()=>now?now():new Date()});
-  return {skipped:true,reason:"order_or_store_unavailable"};
- }
- return notifySellerOfNewOrder(database,order,store,{force});
-};
-const processDueSellerAlerts=async(database,{storeId,force=false,limit=20}={})=>{
- const rows=force
-  ?await database.collection("notification_outbox").find({notificationType:"seller_new_order",storeId:String(storeId||""),state:{$in:["failed","needs_configuration"]}}).sort({createdAt:1}).limit(limit).toArray()
-  :await findDueNotifications(database,{notificationType:"seller_new_order",now:()=>now?now():new Date(),limit});
- const results=await Promise.all(rows.map(record=>processSellerAlertRecord(database,record,{force})));
- return {
-  scanned:rows.length,
-  sent:results.filter(result=>result?.sent).length,
-  failed:results.filter(result=>result?.failed).length,
-  deferred:results.filter(result=>result?.deferred||result?.state==="needs_configuration").length,
-  skipped:results.filter(result=>result?.skipped).length
- };
-};
-app.get('/api/store/whatsapp-order-alerts',auth,async(req,res)=>{
- try{
-  const database=await db(),store=await getUserStore(database,req);
-  if(!store)return res.status(404).json({error:"Store not found."});
-  const filter={storeId:String(store.id),notificationType:"seller_new_order"},outbox=database.collection("notification_outbox");
-  const [sent,failed,needsConfiguration,sending,recent]=await Promise.all([
-   outbox.countDocuments({...filter,state:"sent"}),
-   outbox.countDocuments({...filter,state:"failed"}),
-   outbox.countDocuments({...filter,state:"needs_configuration"}),
-   outbox.countDocuments({...filter,state:"sending"}),
-   outbox.find(filter,{projection:{orderId:1,state:1,attempts:1,lastErrorCode:1,configurationReason:1,createdAt:1,updatedAt:1}}).sort({createdAt:-1}).limit(8).toArray()
-  ]);
-  const eventKeys=recent.map(record=>"seller-order-created:"+String(record.orderId||""));
-  const deliveryEvents=eventKeys.length?await database.collection("whatsapp_webhook_events").find({eventKey:{$in:eventKeys}},{projection:{eventKey:1,deliveryStatus:1,deliveryErrors:1,deliveryTimestamp:1,deliveryUpdatedAt:1}}).toArray():[];
-  const deliveryByEventKey=new Map(deliveryEvents.map(event=>[event.eventKey,event]));
-  const sellerPhoneConfigured=Boolean(normalizeWhatsAppPhone(store.vendorPhone||""));
-  const templateConfigured=Boolean(String(process.env.WHATSAPP_SELLER_ORDER_TEMPLATE||"").trim());
-  const sharedSenderConfigured=sellerSenderIsConfigured()&&typeof sendWhatsAppTemplate==="function";
-  const enabled=store.whatsappOrderNotificationsEnabled===true;
-  const configurationIssues=[];
-  if(!enabled)configurationIssues.push("SELLER_ALERTS_DISABLED");
-  else{
-   if(!sellerPhoneConfigured)configurationIssues.push("SELLER_PHONE_REQUIRED");
-   if(!templateConfigured)configurationIssues.push("SELLER_ORDER_TEMPLATE_NOT_CONFIGURED");
-   if(!sharedSenderConfigured)configurationIssues.push("QUICKCART_WHATSAPP_SENDER_NOT_CONFIGURED");
-  }
-  return res.json({
-   enabled,
-   readiness:{sellerPhoneConfigured,templateConfigured,sharedSenderConfigured,configurationIssues},
-   counts:{sent,failed,needsConfiguration,sending,attention:failed+needsConfiguration},
-   recent:recent.map(record=>{const delivery=deliveryByEventKey.get("seller-order-created:"+String(record.orderId||""));return {orderId:String(record.orderId||""),state:record.state,attempts:Number(record.attempts)||0,lastErrorCode:record.lastErrorCode||"",configurationReason:record.configurationReason||"",providerDeliveryStatus:delivery?.deliveryStatus||"",providerDeliveryErrors:Array.isArray(delivery?.deliveryErrors)?delivery.deliveryErrors.map(error=>String(error?.code||"").slice(0,32)).filter(Boolean):[],deliveryUpdatedAt:delivery?.deliveryUpdatedAt||null,createdAt:record.createdAt||null,updatedAt:record.updatedAt||null}})
-  });
- }catch(error){safeLog("Seller WhatsApp alert status lookup failed:",error);return res.status(503).json({error:"WhatsApp alert status is temporarily unavailable."})}
-});
-app.post('/api/store/whatsapp-order-alerts/retry',auth,async(req,res)=>{
- try{
-  const database=await db(),store=await getUserStore(database,req);
-  if(!store)return res.status(404).json({error:"Store not found."});
-  if(store.whatsappOrderNotificationsEnabled!==true)return res.status(409).json({error:"Enable WhatsApp new-order alerts and save your store settings before retrying.",code:"SELLER_ALERTS_DISABLED"});
-  const result=await processDueSellerAlerts(database,{storeId:String(store.id),force:true,limit:25});
-  return res.json({retried:true,...result});
- }catch(error){safeLog("Seller WhatsApp alert retry failed:",error);return res.status(503).json({error:"Seller WhatsApp alerts could not be retried right now."})}
-});
-app.get('/api/jobs/retry-seller-order-alerts',async(req,res)=>{
- const expected=String(process.env.CRON_SECRET||""),authorization=String(req.headers?.authorization||"");
- const hasBearerScheme=authorization.slice(0,6).toLowerCase()==="bearer"&&/\s/.test(authorization[6]||"");
- const provided=Buffer.from(hasBearerScheme?authorization.slice(7).trim():""),expectedBytes=Buffer.from(expected);
- if(!expected)return res.status(503).json({error:"Scheduled alert retry is not configured.",code:"CRON_SECRET_NOT_CONFIGURED"});
- if(!hasBearerScheme||provided.length!==expectedBytes.length||!timingSafeEqual(provided,expectedBytes))return res.status(401).json({error:"Unauthorized.",code:"CRON_UNAUTHORIZED"});
- try{
-  const database=await db(),result=await processDueSellerAlerts(database,{limit:20});
-  return res.json({ok:true,...result});
- }catch(error){safeLog("Scheduled seller alert retry failed:",error);return res.status(503).json({error:"Seller alert retry job failed."})}
-});
 app.post('/api/orders/quote',checkoutLimit,async(req,res)=>{
  try{
   const database=await db();
@@ -373,8 +191,7 @@ app.post('/api/orders',checkoutLimit,async(req,res)=>{
    }
    const store=await database.collection("stores").findOne({id:existing.storeId});
    await notifyOrderUpdate(database,existing,store?.storeName);
-   await notifySellerOfNewOrder(database,existing,store);
-   return res.status(200).json(publicOrderSummary(existing,confirmationToken));
+   return res.status(200).json(orderCreationSummary(existing,confirmationToken,store));
   }
 
   attemptId=attemptDocumentId(request.storeId,clientOrderId,hashToken);
@@ -440,7 +257,7 @@ app.post('/api/orders',checkoutLimit,async(req,res)=>{
   const order={
    id:orderId,storeId:request.storeId,clientOrderId,checkoutOwnerKey:ownerKey,orderFingerprint:fingerprint,
    source:"marketplace",customerId:request.customerId,customerEmail:request.customerEmail,
-   customerName:request.customerName,customerPhone:request.customerPhone,whatsappOptIn:request.whatsappOptIn,
+   customerName:request.customerName,customerPhone:request.customerPhone,
    address:request.address,fulfillment:request.fulfillment,paymentMethod,
    paymentArrangement:paymentMethod==="seller_direct"?"Arrange payment directly with the seller.":paymentMethod==="bank_transfer"?"Seller-provided bank transfer; payment is not automatically verified.":"Payment is due to the seller at handoff.",
    items:quote.items.map(({id,name,price,priceMinor,quantity})=>({id,name,price,priceMinor,quantity,inventoryTracked:true})),
@@ -459,7 +276,7 @@ app.post('/api/orders',checkoutLimit,async(req,res)=>{
    const committed=await orders.findOne({storeId:request.storeId,clientOrderId});
    if(committed&&committed.orderFingerprint===fingerprint&&committed.checkoutOwnerKey===ownerKey){
     const replayToken=confirmationTokenFor(committed,jwtSecret);
-    return res.status(200).json(publicOrderSummary(committed,replayToken));
+    return res.status(200).json(orderCreationSummary(committed,replayToken,store));
    }
    if(committed)throw new CheckoutError(409,"ORDER_ALREADY_EXISTS","An order with this request identifier already exists. Use its secure tracking link or guest recovery.");
    // A failed write can be ambiguous. Keep the durable inventory reservations so
@@ -471,12 +288,11 @@ app.post('/api/orders',checkoutLimit,async(req,res)=>{
   await attempts.updateOne({_id:attemptId},{$set:{state:"created",orderId,updatedAt:timestamp()}});
   try{
    const customerCollection=database.collection("customers");
-   await customerCollection.updateOne({storeId:request.storeId,customerEmail:request.customerEmail},{$set:{storeId:request.storeId,customerId:request.customerId,customerEmail:request.customerEmail,name:request.customerName,phone:request.customerPhone,address:request.address,updatedAt:timestamp(),...(request.whatsappOptIn?{whatsappOptIn:true,whatsappOptInAt:timestamp(),whatsappConsentSource:"checkout"}:{})},$setOnInsert:{createdAt:timestamp()}},{upsert:true});
+   await customerCollection.updateOne({storeId:request.storeId,customerEmail:request.customerEmail},{$set:{storeId:request.storeId,customerId:request.customerId,customerEmail:request.customerEmail,name:request.customerName,phone:request.customerPhone,address:request.address,updatedAt:timestamp(),},$setOnInsert:{createdAt:timestamp()}},{upsert:true});
   }catch(error){safeLog("Order customer profile update failed:",error)}
   try{await notifyOrderUpdate(database,order,store.storeName)}catch(error){safeLog("Order status notification failed:",error)}
-  try{await notifySellerOfNewOrder(database,order,store)}catch(error){safeLog("Seller WhatsApp notification failed:",error)}
   if(!customer&&typeof sendGuestOrderRecoveryEmail==="function")try{await createAndSendGuestRecoveryLink(database,[order],{hashToken,randomBytes:typeof randomBytes==="function"?randomBytes:cryptoRandomBytes,sendGuestOrderRecoveryEmail,now:timestamp})}catch(error){safeLog("Guest order recovery email failed:",error)}
-  return res.status(201).json({...publicOrderSummary(order,confirmationToken),replayed:false,quoteVersion:quote.quoteVersion,clientOrderId});
+  return res.status(201).json(orderCreationSummary(order,confirmationToken,store,{replayed:false,quoteVersion:quote.quoteVersion,clientOrderId}));
  }catch(error){
   if(error instanceof CheckoutError)return res.status(error.status).json({error:error.message,code:error.code,...(error.details?{details:error.details}:{})});
   safeLog("Marketplace order creation failed:",error);
@@ -668,25 +484,9 @@ app.post('/api/orders/:id/customer-confirm',buyerMutationLimit,async(req,res)=>{
   return res.status(503).json({error:"Unable to confirm the order right now.",code:"ORDER_CONFIRM_UNAVAILABLE"});
  }
 });
-app.post('/api/orders/:id/customer-status',async(req,res)=>{try{const database=await db(),order=await database.collection('orders').findOne({id:req.params.id});if(!order)return res.status(404).json({error:'Order not found.'});if(!req.body?.confirmationToken||!equalDigest(hashToken(String(req.body.confirmationToken)),order.customerConfirmationTokenHash))return res.status(403).json({error:'Invalid customer confirmation token.'});res.json({orderId:order.id,status:order.status,fulfillment:order.fulfillment,total:order.total,currency:order.currency||'NGN',paymentStatus:order.paymentStatus||'pending',paymentMethod:order.paymentMethod||'seller_direct',paymentReceiptRequired:order.paymentReceiptRequired===true,paymentReceipt:order.paymentReceipt||null,paymentVerifiedAt:order.paymentVerifiedAt||null,whatsappSent:order.whatsappSent===true,whatsappSentByBuyer:order.whatsappSentByBuyer===true,whatsappSentAt:order.whatsappSentAt||null,updatedAt:order.updatedAt||order.createdAt});}catch(error){console.error(error);res.status(500).json({error:'Unable to retrieve order status.'});}});
-app.post('/api/orders/:id/customer-whatsapp-sent',buyerMutationLimit,async(req,res)=>{
- try{
-  const database=await db(),orders=database.collection("orders"),order=await orders.findOne({id:req.params.id});
-  if(!order)return res.status(404).json({error:"Order not found."});
-  if(!req.body?.confirmationToken||!equalDigest(hashToken(String(req.body.confirmationToken)),order.customerConfirmationTokenHash))return res.status(403).json({error:"Invalid customer confirmation token."});
-  if(order.status==="cancelled")return res.status(409).json({error:"This order was cancelled and cannot be marked as sent."});
-  if(order.whatsappSent===true)return res.json({orderId:order.id,whatsappSent:true,whatsappSentByBuyer:order.whatsappSentByBuyer===true,whatsappSentAt:order.whatsappSentAt||null,updatedAt:order.updatedAt||order.createdAt,note:"This records the buyer's confirmation only; QuickCart cannot verify WhatsApp delivery."});
-  const sentAt=now?now():new Date().toISOString();
-  const result=await orders.updateOne({id:order.id,storeId:order.storeId,status:order.status,whatsappSent:{$ne:true}},{$set:{whatsappSent:true,whatsappSentByBuyer:true,whatsappSentAt:sentAt,updatedAt:sentAt}});
-  const updated=await orders.findOne({id:order.id,storeId:order.storeId});
-  if(!updated)return res.status(404).json({error:"Order not found."});
-  if(!result.modifiedCount&&updated.whatsappSent!==true)return res.status(409).json({error:"Order changed while confirming. Refresh and try again."});
-  return res.json({orderId:updated.id,whatsappSent:updated.whatsappSent===true,whatsappSentByBuyer:updated.whatsappSentByBuyer===true,whatsappSentAt:updated.whatsappSentAt||null,updatedAt:updated.updatedAt||updated.createdAt,note:"This records the buyer's confirmation only; QuickCart cannot verify WhatsApp delivery."});
- }catch(error){safeLog("Buyer WhatsApp handoff confirmation failed:",error);return res.status(503).json({error:"Unable to save the WhatsApp handoff confirmation."})}
-});
-
+app.post('/api/orders/:id/customer-status',async(req,res)=>{try{const database=await db(),order=await database.collection('orders').findOne({id:req.params.id});if(!order)return res.status(404).json({error:'Order not found.'});if(!req.body?.confirmationToken||!equalDigest(hashToken(String(req.body.confirmationToken)),order.customerConfirmationTokenHash))return res.status(403).json({error:'Invalid customer confirmation token.'});res.json({orderId:order.id,status:order.status,fulfillment:order.fulfillment,total:order.total,currency:order.currency||'NGN',paymentStatus:order.paymentStatus||'pending',paymentMethod:order.paymentMethod||'seller_direct',paymentReceiptRequired:order.paymentReceiptRequired===true,paymentReceipt:order.paymentReceipt||null,paymentVerifiedAt:order.paymentVerifiedAt||null,updatedAt:order.updatedAt||order.createdAt});}catch(error){console.error(error);res.status(500).json({error:'Unable to retrieve order status.'});}});
 app.get('/api/customer/orders',customerAuth,async(req,res)=>{try{const database=await db(),email=String(req.customer.email||'').trim().toLowerCase();if(!isValidEmail(email))return res.status(401).json({error:'Customer email is missing from this session.',code:'INVALID_CUSTOMER_EMAIL'});const orders=await database.collection('orders').find({customerEmail:email}, {projection:internalOrderProjection}).sort({createdAt:-1}).limit(100).toArray();res.json({orders});}catch(error){console.error(error);res.status(500).json({error:'Unable to load customer order history.'});}});
-// Seller-created orders: useful for phone, walk-in, Instagram and WhatsApp sales.
+// Seller-created orders: useful for phone, walk-in and social-media sales.
 // Seller-created orders support catalogue items (with stock reservation) and custom one-off items.
 app.post('/api/orders/manual',auth,async(req,res)=>{
  const clock=()=>now?now():new Date().toISOString();
@@ -731,9 +531,8 @@ app.post('/api/orders/manual',auth,async(req,res)=>{
   const deliveryFeeMinor=fulfillment==="delivery"?toMinorUnits(store.deliveryFee??0,"delivery fee"):0;
   const totalMinor=subtotalMinor+deliveryFeeMinor;
   if(!Number.isSafeInteger(totalMinor)||totalMinor>100_000_000_000)return res.status(400).json({error:"This manual order exceeds the supported total amount."});
-  const whatsappOptIn=req.body?.whatsappOptIn===true;
   const ownerKey=hashToken(`quickcart-manual-order-owner-v1:${store.id}:${String(req.user?.sub||"")}`);
-  const fingerprint=hashToken(JSON.stringify({source:"manual",storeId:store.id,ownerKey,customerName,customerPhone,customerEmail,address,fulfillment,paymentMethod,whatsappOptIn,items}));
+  const fingerprint=hashToken(JSON.stringify({source:"manual",storeId:store.id,ownerKey,customerName,customerPhone,customerEmail,address,fulfillment,paymentMethod,items}));
   const attemptId=hashToken(`quickcart-manual-order-attempt-v1:${store.id}:${clientOrderId}`);
   const orders=database.collection("orders"),attempts=database.collection("checkout_attempts");
   const existing=await orders.findOne({storeId:store.id,clientOrderId});
@@ -748,7 +547,7 @@ app.post('/api/orders/manual',auth,async(req,res)=>{
   // Seller-created manual orders have no buyer checkout credential for customer receipt uploads.
   const order=attempt?.draftOrder||{
    id:orderId,storeId:store.id,clientOrderId,checkoutOwnerKey:ownerKey,orderFingerprint:fingerprint,source:"manual",
-   customerId:null,customerEmail,customerName,customerPhone,whatsappOptIn,
+   customerId:null,customerEmail,customerName,customerPhone,
    address:address||"Pickup from store",fulfillment,paymentMethod,
    paymentArrangement:"Payment is arranged directly between the seller and customer.",items,
    subtotal:fromMinorUnits(subtotalMinor),deliveryFee:fromMinorUnits(deliveryFeeMinor),discount:0,discountCode:"",discountDetails:null,
@@ -785,7 +584,7 @@ app.post('/api/orders/manual',auth,async(req,res)=>{
    return res.status(503).json({error:"The manual order may already have been saved. Retry the same draft; do not create a new request identifier.",code:"MANUAL_ORDER_WRITE_PENDING"});
   }
   await attempts.updateOne({_id:attemptId},{$set:{state:"created",updatedAt:clock()}});
-  try{await database.collection("customers").updateOne({storeId:store.id,phone:customerPhone},{$set:{storeId:store.id,name:customerName,phone:customerPhone,email:customerEmail,address,updatedAt:clock(),...(whatsappOptIn?{whatsappOptIn:true,whatsappOptInAt:clock(),whatsappConsentSource:"seller-recorded"}:{})},$setOnInsert:{createdAt:clock()}},{upsert:true})}catch(error){safeLog("Manual order customer profile update failed:",error)}
+  try{await database.collection("customers").updateOne({storeId:store.id,phone:customerPhone},{$set:{storeId:store.id,name:customerName,phone:customerPhone,email:customerEmail,address,updatedAt:clock()},$setOnInsert:{createdAt:clock()}},{upsert:true})}catch(error){safeLog("Manual order customer profile update failed:",error)}
   try{await notifyOrderUpdate(database,order,store.storeName)}catch(error){safeLog("Manual order notification failed:",error)}
   return res.status(201).json({order:publicOrderDetails(order),replayed:false});
  }catch(error){

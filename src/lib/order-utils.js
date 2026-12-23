@@ -18,7 +18,7 @@ export function mergeCustomerOrderStatus(order, update){
   };
   const currentAt=Math.max(timestamp(order.updatedAt),timestamp(order.createdAt),timestamp(order.paymentReceipt?.uploadedAt),timestamp(order.paymentVerifiedAt));
   const incomingAt=Math.max(timestamp(update.updatedAt),timestamp(update.paymentReceipt?.uploadedAt),timestamp(update.paymentVerifiedAt));
-  if(currentAt&&incomingAt&&incomingAt<currentAt)return update.whatsappSent===true&&order.whatsappSent!==true?{...order,whatsappSent:true}:order;
+  if(currentAt&&incomingAt&&incomingAt<currentAt)return order;
 
   // Receipt uploads are monotonic: a status response racing the upload may still
   // carry a null receipt, so only a concrete uploaded receipt can replace it.
@@ -34,9 +34,6 @@ export function mergeCustomerOrderStatus(order, update){
     paymentVerifiedAt:update.paymentVerifiedAt||order.paymentVerifiedAt||null,
     updatedAt:update.updatedAt||order.updatedAt
   };
-  if(order.whatsappSent===true||update.whatsappSent===true)next.whatsappSent=true;
-  else if(order.whatsappSent===undefined)delete next.whatsappSent;
-  else next.whatsappSent=order.whatsappSent;
   const keys=new Set([...Object.keys(order),...Object.keys(next)]);
   return [...keys].every(key=>Object.is(order[key],next[key]))?order:next;
 }

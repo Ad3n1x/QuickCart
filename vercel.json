@@ -2,12 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "crons": [
-    {
-      "path": "/api/jobs/retry-seller-order-alerts",
-      "schedule": "0 8 * * *"
-    }
-  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -109,7 +103,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": "(?i)(bot|crawler|spider|facebookexternalhit|facebot|twitterbot|linkedinbot|slackbot|whatsapp|telegrambot|discordbot|pinterest|redditbot|embedly|quora link preview|skypeuripreview|vkshare)"
+          "value": "(?i)(bot|crawler|spider|facebookexternalhit|facebot|twitterbot|linkedinbot|slackbot|telegrambot|discordbot|pinterest|redditbot|embedly|quora link preview|skypeuripreview|vkshare)"
         },
         {
           "type": "header",
