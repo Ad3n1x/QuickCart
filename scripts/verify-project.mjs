@@ -361,7 +361,7 @@ check("Seller order alerts target the saved seller phone from QuickCart's shared
   /api\/store\/whatsapp-order-alerts/.test(api) &&
   /whatsappSenderConfigured:sharedWhatsAppSenderConfigured/.test(apiIndex) &&
   !/vendorPhone|whatsappPhone|whatsappInboxConnected/.test(publicStoreRoutes) &&
-  vercel.crons?.some(cron=>cron.path==="/api/jobs/retry-seller-order-alerts"&&cron.schedule==="*/5 * * * *"));
+  vercel.crons?.some(cron=>cron.path==="/api/jobs/retry-seller-order-alerts"&&cron.schedule==="0 8 * * *"));
 
 check("Storefront order creation completes before optional shared WhatsApp lookup; unavailable handoff retains tracking and a retry path",
   app.indexOf('whatsappWindow=window.open("about:blank","_blank")') >= 0 &&
