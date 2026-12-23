@@ -589,7 +589,8 @@
   .public-store-page .public-store-hero-copy>p { font-size:13px; }
   .public-store-page .public-hero-cta { margin-top:18px; }
   .public-store-page .public-store-featured { width:min(100%,560px);margin:0 auto;padding:4px 3px 13px; }
-  .public-store-page .public-featured-card-2 { transform:rotate(3deg) translateY(10px); }
+  .public-store-page .public-featured-card-1 { transform:translateY(-2px); }
+  .public-store-page .public-featured-card-2 { transform:translateY(10px); }
 }
 @media(max-width:440px) {
   .public-store-page .public-store-announcement { gap:6px;padding-inline:8px;font-size:8px; }

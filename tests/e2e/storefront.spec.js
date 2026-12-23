@@ -422,9 +422,10 @@ test("storefront View image opens the product gallery and its close button works
 test("product search filters the catalogue without removing the search control", async ({ page }) => {
   await openStore(page);
   const search = page.getByPlaceholder("Search products…");
+  const catalog = page.locator(".public-catalog");
   await search.fill("Classic");
-  await expect(page.getByText("Classic Test Shirt")).toBeVisible();
-  await expect(page.getByText("Canvas Test Bag")).toHaveCount(0);
+  await expect(catalog.getByRole("heading", { name: "Classic Test Shirt" })).toBeVisible();
+  await expect(catalog.getByRole("heading", { name: "Canvas Test Bag" })).toHaveCount(0);
   await expect(search).toBeVisible();
 });
 
@@ -733,11 +734,28 @@ test("unauthenticated visitors cannot enter the private seller dashboard", async
 test("storefront and Marketplace have no horizontal page overflow at mobile viewport width", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await openStore(page);
+  await expect(page.locator(".public-featured-card")).toHaveCount(2);
   const storeDimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
     content: document.documentElement.scrollWidth
   }));
   expect(storeDimensions.content).toBeLessThanOrEqual(storeDimensions.viewport + 1);
+  const featuredCardLayout = await page.evaluate(() => {
+    const hero = document.querySelector(".public-store-hero").getBoundingClientRect();
+    return [...document.querySelectorAll(".public-featured-card")].map(card => {
+      const rect = card.getBoundingClientRect();
+      const transform = new DOMMatrixReadOnly(getComputedStyle(card).transform);
+      return {
+        insideHero: rect.left >= hero.left - 1 && rect.right <= hero.right + 1 && rect.top >= hero.top - 1 && rect.bottom <= hero.bottom + 1,
+        rotation: Math.abs(transform.b) + Math.abs(transform.c)
+      };
+    });
+  });
+  expect(featuredCardLayout).toHaveLength(2);
+  for (const card of featuredCardLayout) {
+    expect(card.insideHero).toBe(true);
+    expect(card.rotation).toBeLessThan(0.001);
+  }
 
   await openMarketplace(page);
   await expect(page.locator(".market-hero-art .market-art-product")).toHaveCount(2);
