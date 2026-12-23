@@ -324,9 +324,11 @@ app.post('/api/store/whatsapp-order-alerts/retry',auth,async(req,res)=>{
  }catch(error){safeLog("Seller WhatsApp alert retry failed:",error);return res.status(503).json({error:"Seller WhatsApp alerts could not be retried right now."})}
 });
 app.get('/api/jobs/retry-seller-order-alerts',async(req,res)=>{
- const expected=String(process.env.CRON_SECRET||""),match=String(req.headers?.authorization||"").match(/^Bearer\s+(.+)$/i),provided=Buffer.from(match?.[1]?.trim()||""),expectedBytes=Buffer.from(expected);
+ const expected=String(process.env.CRON_SECRET||""),authorization=String(req.headers?.authorization||"");
+ const hasBearerScheme=authorization.slice(0,6).toLowerCase()==="bearer"&&/\s/.test(authorization[6]||"");
+ const provided=Buffer.from(hasBearerScheme?authorization.slice(7).trim():""),expectedBytes=Buffer.from(expected);
  if(!expected)return res.status(503).json({error:"Scheduled alert retry is not configured.",code:"CRON_SECRET_NOT_CONFIGURED"});
- if(!match||provided.length!==expectedBytes.length||!timingSafeEqual(provided,expectedBytes))return res.status(401).json({error:"Unauthorized.",code:"CRON_UNAUTHORIZED"});
+ if(!hasBearerScheme||provided.length!==expectedBytes.length||!timingSafeEqual(provided,expectedBytes))return res.status(401).json({error:"Unauthorized.",code:"CRON_UNAUTHORIZED"});
  try{
   const database=await db(),result=await processDueSellerAlerts(database,{limit:20});
   return res.json({ok:true,...result});

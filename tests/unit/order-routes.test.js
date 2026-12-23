@@ -351,7 +351,7 @@ test("failed seller alerts retry from the durable outbox through the protected s
   const unauthorized=await fetch((await h.url)+"/api/jobs/retry-seller-order-alerts");
   assert.equal(unauthorized.status,401);
   alert.nextAttemptAt=new Date(Date.now()-1000);
-  const retry=await fetch((await h.url)+"/api/jobs/retry-seller-order-alerts",{headers:{authorization:"Bearer test-cron-secret"}});
+  const retry=await fetch((await h.url)+"/api/jobs/retry-seller-order-alerts",{headers:{authorization:"Bearer "+" ".repeat(64)+"test-cron-secret"}});
   const retryData=await retry.json();
   assert.equal(retry.status,200);
   assert.deepEqual({scanned:retryData.scanned,sent:retryData.sent,failed:retryData.failed},{scanned:1,sent:1,failed:0});
