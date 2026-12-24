@@ -122,6 +122,44 @@ test("storefront shared-cart navigation and review notice stay usable on narrow 
   await expect(page.getByRole("dialog", { name: /Shopping cart/ })).toBeVisible();
 });
 
+test("storefront order summary opens as a usable popup on a narrow viewport", async ({ page }) => {
+  await page.route("**/api/storefront/popup-store", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      store: { id: "popup-store", storeName: "Popup Store", slug: "popup-store", deliveryEnabled: true },
+      products: [{ id: "popup-item", name: "Popup Test Item", price: 1400, stock: 2, active: true }]
+    })
+  }));
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/store/popup-store");
+  await page.getByRole("button", { name: "Increase Popup Test Item quantity" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Order summary" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  await expect(dialog.getByText("Popup Test Item")).toBeVisible();
+  const dimensions = await page.evaluate(() => {
+    const dialog = document.querySelector(".public-store-checkout-modal");
+    return {
+      viewport: document.documentElement.clientWidth,
+      page: document.documentElement.scrollWidth,
+      left: dialog.getBoundingClientRect().left,
+      right: dialog.getBoundingClientRect().right,
+      client: dialog.clientWidth,
+      content: dialog.scrollWidth
+    };
+  });
+  expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport + 1);
+  expect(dimensions.left).toBeGreaterThanOrEqual(-1);
+  expect(dimensions.right).toBeLessThanOrEqual(dimensions.viewport + 1);
+  expect(dimensions.content).toBeLessThanOrEqual(dimensions.client + 1);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".public-cart-button")).toHaveAttribute("aria-expanded", "false");
+});
+
 test("marketplace catalogue remains within a 320px viewport", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.route("**/api/marketplace", route => route.fulfill({
