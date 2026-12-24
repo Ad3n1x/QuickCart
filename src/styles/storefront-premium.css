@@ -769,3 +769,33 @@
   .public-store-page .customer-order-details-copy small { max-width:145px; }
   .public-store-page .customer-order-details-action { gap:3px; }
 }
+
+/* Keep the My Orders popup scrollable as one padded panel so the last order actions never get clipped. */
+.public-store-page .qc-modal.customer-tracking-modal {
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  max-height:calc(100dvh - 24px);
+  overflow:hidden;
+}
+.public-store-page .qc-modal.customer-tracking-modal>.qc-modal-body {
+  box-sizing:border-box;
+  flex:1 1 auto;
+  min-height:0;
+  max-height:none;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  padding:clamp(18px,2.2vw,28px) !important;
+  padding-bottom:calc(clamp(26px,3vw,36px) + env(safe-area-inset-bottom)) !important;
+}
+.public-store-page .qc-modal.customer-tracking-modal .customer-order-status-popup,
+.public-store-page .qc-modal.customer-tracking-modal .customer-order-status-card { overflow:visible; }
+@media(max-width:620px) {
+  .public-store-page .qc-modal.customer-tracking-modal { max-height:calc(100dvh - 16px); }
+  .public-store-page .qc-modal.customer-tracking-modal>.qc-modal-body { padding:16px 14px calc(28px + env(safe-area-inset-bottom)) !important; }
+}
+@media(max-width:360px) {
+  .public-store-page .qc-modal.customer-tracking-modal>.qc-modal-body { padding-inline:12px !important; }
+}
