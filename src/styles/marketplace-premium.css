@@ -626,3 +626,36 @@ html[data-theme="contrast"] .marketplace-page .market-order-cancellation-policy 
   .marketplace-page .market-add-button,
   .marketplace-page .market-favorite-button { transition:none; }
 }
+
+/* Give desktop browsing and the empty hero artwork more room to breathe. */
+@media(min-width:761px) {
+  .marketplace-page .market-hero-art { width:min(100%,600px); }
+  .marketplace-page .market-art-empty {
+    grid-column:1 / -1;
+    width:100%;
+    min-height:250px;
+    padding:30px 34px;
+  }
+  .marketplace-page .market-art-empty > strong {
+    max-width:24ch;
+    font-size:clamp(26px,3vw,40px);
+    line-height:1.12;
+  }
+}
+
+@media(min-width:1001px) {
+  .marketplace-page .market-content,
+  .marketplace-page .market-results {
+    max-width:1520px;
+    padding-left:clamp(24px,4vw,72px);
+    padding-right:clamp(24px,4vw,72px);
+  }
+  .marketplace-page .market-product-grid { gap:clamp(18px,1.8vw,26px); }
+  .marketplace-page .market-product-info { padding:20px 20px 16px; }
+  .marketplace-page .market-product-info h3 { font-size:16px;line-height:1.4; }
+  .marketplace-page .market-store-grid { gap:18px; }
+  .marketplace-page .market-faq-list { gap:16px; }
+  .marketplace-page .market-faq-list details { padding:22px 24px; }
+  .marketplace-page .market-cart-panel { width:min(620px,100%);padding:28px; }
+  .marketplace-page .market-cart-panel>header { margin-bottom:24px; }
+}

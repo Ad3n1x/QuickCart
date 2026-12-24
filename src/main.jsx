@@ -4,6 +4,7 @@ import App from "./App.jsx";
 import "./index.css";
 import "./styles/ui-responsiveness.css";
 import "./styles/i18n.css";
+import "./styles/spacious-density.css";
 
 const root = document.getElementById("root");
 
