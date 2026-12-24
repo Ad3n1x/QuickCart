@@ -159,6 +159,7 @@ test("checkout receipt details show the explanation beneath the title", async ({
 });
 
 test("storefront order tracking opens in an accessible popup and Escape restores focus", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 520 });
   const order = {
     id: "qa-store-order-001", guestCheckout: true, storeName: "QuickCart QA Store", storeId: "qa-store-001",
     fulfillment: "pickup", total: 2500, currency: "NGN", status: "processing", paymentMethod: "seller_direct",
@@ -177,6 +178,19 @@ test("storefront order tracking opens in an accessible popup and Escape restores
   const dialog = page.getByRole("dialog", { name: "My orders & updates" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
+  const dialogBody = dialog.locator(".qc-modal-body");
+  const popupMetrics = await dialogBody.evaluate(node => {
+    const style = getComputedStyle(node);
+    return {
+      clientHeight: node.clientHeight,
+      scrollHeight: node.scrollHeight,
+      overflowY: style.overflowY,
+      paddingBottom: Number.parseFloat(style.paddingBottom)
+    };
+  });
+  expect(popupMetrics.scrollHeight).toBeGreaterThan(popupMetrics.clientHeight);
+  expect(popupMetrics.overflowY).toBe("auto");
+  expect(popupMetrics.paddingBottom).toBeGreaterThanOrEqual(24);
   const closeButton = dialog.getByRole("button", { name: "Close order monitoring" });
   await expect(closeButton).toBeFocused();
   const orderCard = dialog.locator(".customer-order-status-card");
@@ -189,6 +203,9 @@ test("storefront order tracking opens in an accessible popup and Escape restores
   await expect(orderCard.locator(".customer-order-full-details")).toBeVisible();
   await expect(orderCard.locator(".customer-order-message")).toContainText("The seller is preparing your order.");
   await expect(orderCard.locator(".customer-payment-proof")).toContainText("Payment receipt required");
+  await dialogBody.evaluate(node => node.scrollTo(0, node.scrollHeight));
+  await expect(orderCard.locator(".customer-order-actions")).toBeInViewport();
+  await expect(dialog.locator(".customer-tracking-trust-note")).toBeInViewport();
   await orderCard.getByRole("button", { name: "Save image" }).focus();
   await page.keyboard.press("Tab");
   await expect(closeButton).toBeFocused();
