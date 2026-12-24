@@ -605,3 +605,44 @@
   .public-store-page .public-featured-copy>b { font-size:11px; }
   .public-store-page .public-featured-visual>small { left:6px;bottom:6px;padding:5px 6px;font-size:7px; }
 }
+
+/* A more spacious editorial storefront grid on wider desktop screens. */
+@media(min-width:1001px) {
+  .public-store-page .public-store-hero {
+    width:min(1480px,calc(100% - 64px));
+    grid-template-columns:minmax(0,1.12fr) minmax(340px,.78fr);
+    gap:clamp(32px,3.2vw,48px);
+    padding-top:clamp(38px,4.8vw,66px);
+    padding-bottom:38px;
+  }
+  .public-store-page .public-store-hero-copy {
+    min-height:310px;
+    padding:clamp(36px,4.2vw,62px);
+    border-radius:32px;
+  }
+  .public-store-page .public-store-hero-copy h1 {
+    margin-top:20px;
+    margin-bottom:14px;
+    font-size:clamp(46px,5vw,74px);
+    line-height:1.03;
+  }
+  .public-store-page .public-store-hero-copy>p { font-size:16px;line-height:1.75; }
+  .public-store-page .public-hero-proof { gap:10px;margin-top:28px; }
+  .public-store-page .public-hero-proof span { min-height:36px;padding:8px 12px;font-size:11px; }
+  .public-store-page .public-hero-search-card {
+    min-height:310px;
+    padding:clamp(30px,3.5vw,46px);
+    border-radius:32px !important;
+  }
+  .public-store-page .public-hero-search-card .public-search { min-height:56px;margin-block:19px 12px; }
+  .public-store-page .public-category-nav { padding-block:14px 17px; }
+  .public-store-page .public-store-grid { width:min(1480px,calc(100% - 64px));gap:32px; }
+  .public-store-page .public-catalog-head { margin-bottom:24px; }
+  .public-store-page .public-catalog-head h2 { font-size:clamp(30px,2.8vw,40px); }
+  .public-store-page .public-product-grid { gap:clamp(18px,1.6vw,26px); }
+  .public-store-page .qc-shop-card { border-radius:24px; }
+  .public-store-page .qc-shop-info { padding:21px 21px 14px; }
+  .public-store-page .qc-shop-info h3 { font-size:clamp(17px,1.35vw,20px);line-height:1.4; }
+  .public-store-page .qc-shop-info p { font-size:13px;line-height:1.65; }
+  .public-store-page .qc-shop-price { padding-top:11px;font-size:21px; }
+}

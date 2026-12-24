@@ -27,6 +27,44 @@ test("landing navigation expands accessibly without narrow-screen overflow", asy
   await expect(page.getByRole("button", { name: "Open navigation menu" })).toHaveAttribute("aria-expanded", "false");
 });
 
+test("desktop sign-in and marketplace layouts have roomier content without overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/auth/login");
+
+  const signInCard = page.locator(".auth-card");
+  await expect(signInCard).toBeVisible();
+  const signInWidth = await signInCard.evaluate(element => element.getBoundingClientRect().width);
+  expect(signInWidth).toBeGreaterThanOrEqual(520);
+
+  await page.route("**/api/marketplace", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ stores: [], products: [] })
+  }));
+  await page.goto("/marketplace");
+
+  const featureArtwork = page.locator(".market-hero-art");
+  const emptyArtwork = page.locator(".market-art-empty");
+  await expect(emptyArtwork).toBeVisible();
+  const layout = await page.evaluate(() => {
+    const bounds = selector => {
+      const rect = document.querySelector(selector).getBoundingClientRect();
+      return { width: rect.width, left: rect.left, right: rect.right };
+    };
+    return {
+      viewport: document.documentElement.clientWidth,
+      page: document.documentElement.scrollWidth,
+      artwork: bounds(".market-hero-art"),
+      empty: bounds(".market-art-empty")
+    };
+  });
+  expect(layout.artwork.width).toBeGreaterThanOrEqual(540);
+  expect(layout.empty.width).toBeGreaterThanOrEqual(layout.artwork.width - 20);
+  expect(layout.empty.right).toBeLessThanOrEqual(layout.viewport + 1);
+  expect(layout.page).toBeLessThanOrEqual(layout.viewport + 1);
+  await expect(featureArtwork).toBeVisible();
+});
+
 test("storefront shared-cart navigation and review notice stay usable on narrow screens", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("qc_marketplace_cart", JSON.stringify({ "other-seller-item": 2 })));
   await page.route("**/api/storefront/responsive-store", route => route.fulfill({

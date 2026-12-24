@@ -449,6 +449,64 @@ test("guest can increase an in-stock product and keep cart quantity and totals i
   await expect(page.locator(".checkout-line")).toContainText(/10,000/);
 });
 
+test("storefront order summary updates with the cart and switches to the live server quote like Marketplace", async ({ page }) => {
+  const quoteRequests = [];
+  await page.route("**/api/orders/quote", async route => {
+    const request = route.request().postDataJSON();
+    quoteRequests.push(request);
+    const items = request.items.map(item => {
+      const product = storeFixture.products.find(candidate => candidate.id === item.id);
+      return { id: item.id, name: product.name, price: product.price, quantity: item.quantity };
+    });
+    const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    const deliveryFee = request.fulfillment === "delivery" ? storeFixture.store.deliveryFee : 0;
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      storeId: request.storeId, currency: "NGN", fulfillment: request.fulfillment, items,
+      subtotal, deliveryFee, discount: 0, total: subtotal + deliveryFee,
+      quoteVersion: "qa-storefront-quote-" + quoteRequests.length
+    }) });
+  });
+
+  await openStore(page);
+  await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
+  const summary = page.locator(".checkout-pricing-summary");
+  const checkoutButton = page.locator("#public-checkout .primary-button.big.full");
+  await expect(summary).toHaveAttribute("aria-label", "Estimated order summary");
+  await expect(summary).toContainText("Estimated subtotal");
+  await expect(summary).toContainText("Estimated total");
+  await expect(summary).toContainText(/2,500/);
+  await expect(checkoutButton).toBeDisabled();
+
+  await page.getByLabel("Your name").fill("Ada Test");
+  await page.getByLabel("Email for guest order recovery").fill("ada@example.com");
+  await page.getByLabel("Phone number local number").fill("8012345678");
+  await expect(summary).toHaveAttribute("aria-label", "Server-priced order summary", { timeout: 20_000 });
+  await expect(summary).toContainText("Subtotal");
+  await expect(summary).toContainText("Total");
+  await expect(summary).toContainText(/2,500/);
+  await expect(checkoutButton).toBeEnabled();
+
+  await page.locator(".checkout-line").getByRole("button", { name: "Add one Classic Test Shirt" }).click();
+  await expect(checkoutButton).toBeDisabled();
+  await expect.poll(() => quoteRequests.at(-1)?.items[0]?.quantity).toBe(2);
+  await expect(summary).toHaveAttribute("aria-label", "Server-priced order summary", { timeout: 20_000 });
+  await expect(summary).toContainText(/5,000/);
+  await expect(checkoutButton).toBeEnabled();
+
+  await page.getByRole("button", { name: "Delivery", exact: true }).click();
+  await expect(summary).toHaveAttribute("aria-label", "Estimated order summary");
+  await expect(summary).toContainText("Estimated delivery fee");
+  await expect(summary).toContainText(/300/);
+  await expect(checkoutButton).toBeDisabled();
+  await page.getByLabel("Delivery address").fill("12 Market Road");
+  await expect.poll(() => quoteRequests.at(-1)?.fulfillment).toBe("delivery");
+  await expect.poll(() => quoteRequests.at(-1)?.address).toBe("12 Market Road");
+  await expect(summary).toHaveAttribute("aria-label", "Server-priced order summary", { timeout: 20_000 });
+  await expect(summary).toContainText("Delivery fee");
+  await expect(summary).toContainText(/5,300/);
+  await expect(checkoutButton).toBeEnabled();
+});
+
 test("storefront order creation and seller-status tracking work without an external messaging service", async ({ page }) => {
   test.setTimeout(120_000);
   await page.addInitScript(() => {
