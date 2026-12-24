@@ -207,9 +207,10 @@ check("Storefront stock reconciliation prunes only its own products and preserve
   /if\(qty>0\)next\[x\.id\]=qty;else delete next\[x\.id\]/.test(app) &&
   /return changed\?next:prev/.test(app));
 
-check("Adding the first product automatically focuses the cart without a cart/tracking toggle",
-  /const adding=Number\(delta\)>0;\s*if\(adding&&cartCount===0\)setFocusCartAfterAdd\(true\)/.test(app) &&
-  /if\(!focusCartAfterAdd\|\|!items\.length\)return;setFocusCartAfterAdd\(false\);requestAnimationFrame\(\(\)=>document\.getElementById\("public-checkout"\)\?\.scrollIntoView/.test(app) &&
+check("Adding the first product opens the accessible storefront order summary popup",
+  /const adding=Number\(delta\)>0;\s*if\(adding&&cartCount===0\)setOpenCheckoutAfterAdd\(true\)/.test(app) &&
+  /if\(!openCheckoutAfterAdd\|\|!items\.length\)return;setOpenCheckoutAfterAdd\(false\);setCheckoutOpen\(true\)/.test(app) &&
+  app.includes('checkoutOpen&&hasCheckoutItems&&<Modal title="Order summary"') &&
   !/setPanelsExpanded|panelsExpanded|panelsPreferenceStore/.test(app));
 check("Legacy guest and matching customer storefront carts merge into the shared bag without importing another customer’s cart",
   /owner !== "guest" && \(!email \|\| owner !== email\)/.test(app) &&
@@ -223,6 +224,13 @@ check("Storefront order tracking opens on demand in an accessible modal while pr
   /onPaymentReceiptUploaded=\{markPaymentReceiptUploaded\}/.test(app) &&
   /aria-haspopup="dialog" aria-expanded=\{trackingVisible\}/.test(app) &&
   /trackingOrders=customerOrders\.filter/.test(app));
+
+check("Storefront My orders shows order summaries with one expanded full-tracking dropdown at a time",
+  /trackingDetailsIdPrefix=useId\(\)/.test(app) &&
+  /aria-expanded=\{expanded\}/.test(app) &&
+  /hidden=\{!expanded\}/.test(app) &&
+  /setExpandedOrderId\(current=>current===orderId\?"":orderId\)/.test(app) &&
+  /initialExpandedOrderId=\{trackingOrderId\}/.test(app));
 
 check("Marketplace My orders expands one tracking dropdown at a time without route navigation",
   /data-order-id=\{orderId\}/.test(marketplace) &&
@@ -249,10 +257,10 @@ check("Successful storefront checkout opens the order-monitoring modal",
   /className="customer-tracking-modal"/.test(app) &&
   /id="customer-order-tracking" className="customer-order-status customer-order-status-popup"/.test(app));
 
-check("First product added focuses the automatically visible cart while quantity adjustments preserve rapid increments",
-  /\[focusCartAfterAdd,setFocusCartAfterAdd\]=useState\(false\)/.test(app) &&
-  /if\(adding&&cartCount===0\)setFocusCartAfterAdd\(true\)/.test(app) &&
-  /if\(!focusCartAfterAdd\|\|!items\.length\)return;setFocusCartAfterAdd\(false\);requestAnimationFrame\(\(\)=>document\.getElementById\("public-checkout"\)\?\.scrollIntoView/.test(app) &&
+check("First product opens the storefront order summary popup while quantity adjustments preserve rapid increments",
+  /\[openCheckoutAfterAdd,setOpenCheckoutAfterAdd\]=useState\(false\)/.test(app) &&
+  /if\(adding&&cartCount===0\)setOpenCheckoutAfterAdd\(true\)/.test(app) &&
+  /if\(!openCheckoutAfterAdd\|\|!items\.length\)return;setOpenCheckoutAfterAdd\(false\);setCheckoutOpen\(true\)/.test(app) &&
   /updateCart=\(id,delta\)/.test(app) &&
   /adjustCartItemQuantity\(prev,id,delta,product\?\.stock\)/.test(app) &&
   /onClick=\{\(\)=>updateCart\(x\.id,1\)\}/.test(app));
@@ -321,12 +329,13 @@ check("Guest checkout is available without a customer account and keeps order tr
   /qc_guest_orders:/.test(app) &&
   /guestCheckout:!customer/.test(app) &&
   !/if\(!customer\)\{onLogin\?\.\("login"\);return;\}/.test(app));
-check("Checkout summary appears only when populated and order tracking is modal-based on demand",
+check("Storefront checkout summary opens in a populated, accessible popup; order tracking remains on demand",
   app.includes("const hasCheckoutItems=items.length>0") &&
-  app.includes('hasCheckoutItems&&(<section id="public-checkout" className="panel public-checkout">') &&
+  app.includes('checkoutOpen&&hasCheckoutItems&&<Modal title="Order summary"') &&
+  app.includes('items.length?setCheckoutOpen(true):openMarketplaceCart()') &&
+  app.includes("setOpenCheckoutAfterAdd(true)") &&
   /className="customer-tracking-modal"/.test(app) &&
   /trackingVisible&&<CustomerOrderStatus/.test(app) &&
-  /\(hasCheckoutItems\|\|trackingVisible\)&&/.test(app) &&
   /saved\.filter\(o=>o&&o\.id!=null&&o\.storeId!=null&&String\(o\.storeId\)===String\(storeId\)\)/.test(app));
 
 check("Customer order tracking deduplicates repeated order IDs, idempotency keys, and immediate duplicate submissions",

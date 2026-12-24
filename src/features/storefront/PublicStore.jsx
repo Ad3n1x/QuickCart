@@ -1,4 +1,4 @@
-import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
+import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from "react";
 import { createPortal } from "react-dom";
 import "../../styles/storefront-polish.css";
 import "../../styles/storefront-effects.css";
@@ -101,9 +101,10 @@ function CustomerReceiptCard({order}){
  const print=()=>printReceiptDocument(order,{storeName:order?.storeName,tagline:"Customer receipt"});
  if(!order)return null;
  return <details open className="customer-receipt-card"><summary><FileText size={15}/> Receipt <span>#{String(order.id).slice(0,10)}</span></summary><div className="customer-receipt-paper"><div className="receipt-brand"><Logo size={30}/><div><strong>{order.storeName||"QuickCart Store"}</strong><small>Customer receipt</small></div></div><div className="receipt-meta"><span>Order #{String(order.id).slice(0,12)}</span><span>{order.createdAt?formatDateTime(order.createdAt):"—"}</span></div>{order.items?.map((x,i)=><div className="receipt-line" key={i}><span>{x.quantity||1}× {x.name}</span><strong>{fmt(Number(x.price||0)*Number(x.quantity||1))}</strong></div>)}<div className="receipt-total"><span>Total</span><strong>{fmt(orderDisplayTotal(order))}</strong></div>{order.receiptData&&(order.receiptData.merchant||order.receiptData.total||order.receiptData.receiptNo)&&<div className="receipt-foot">Payment receipt: {order.receiptData.merchant||"Uploaded"}{order.receiptData.total?" · "+order.receiptData.total:""}{order.receiptData.receiptNo?" · Ref "+order.receiptData.receiptNo:""}</div>}<div className="receipt-actions"><button className="primary-button" type="button" onClick={print}><Download size={15}/> Save PDF / Print</button><button className="ghost-button" type="button" onClick={()=>saveReceiptImage(order)}><ImageIcon size={15}/> Save image</button></div></div></details>}
-function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onModifyOrder,onDismissOrder,onPaymentReceiptUploaded,pendingReceiptOrderId,pendingReceipt,checkoutReceiptError=""}){
+function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onModifyOrder,onDismissOrder,onPaymentReceiptUploaded,pendingReceiptOrderId,pendingReceipt,checkoutReceiptError="",initialExpandedOrderId=""}){
  const {t,intlLocale}=useI18n();
- const[busy,setBusy]=useState(""),[busyAction,setBusyAction]=useState(""),[msg,setMsg]=useState(""),[refreshing,setRefreshing]=useState(false),[lastChecked,setLastChecked]=useState(null),[receiptUploading,setReceiptUploading]=useState(""),[receiptStage,setReceiptStage]=useState(""),[receiptError,setReceiptError]=useState("");
+ const trackingDetailsIdPrefix=useId();
+ const[busy,setBusy]=useState(""),[busyAction,setBusyAction]=useState(""),[msg,setMsg]=useState(""),[refreshing,setRefreshing]=useState(false),[lastChecked,setLastChecked]=useState(null),[receiptUploading,setReceiptUploading]=useState(""),[receiptStage,setReceiptStage]=useState(""),[receiptError,setReceiptError]=useState(""),[expandedOrderId,setExpandedOrderId]=useState(()=>String(initialExpandedOrderId||""));
  useEffect(()=>{if(!msg)return;const timer=window.setTimeout(()=>setMsg(""),120000);return()=>window.clearTimeout(timer)},[msg]);
  const confirm=async order=>{setBusy(order.id);setBusyAction("confirm");setMsg("");try{const token=localStorage.getItem("qc_order_token:"+order.id);if(!token)throw new Error("This device no longer has the secure order token. Please use the same browser used to place the order.");const d=await api("/api/orders/"+order.id+"/customer-confirm",{method:"POST",body:body({confirmationToken:token})});setMsg(d.status==="picked_up"?"Pickup confirmed successfully.":"Delivery confirmed successfully.");setLastChecked(new Date());onRefresh?.()}catch(e){setMsg(e.message||"Could not confirm the order.")}finally{setBusy("");setBusyAction("")}};
  const modify=async(order,change)=>{if(busy===order.id)return;setBusy(order.id);setBusyAction("update");setMsg("");try{const result=await onModifyOrder?.(order,change);if(!result?.order?.id)throw new Error("The server did not confirm this order update. Refresh tracking and try again.");setMsg(result.cancelled?"Order cancelled. Stock has been restored and tracking has been removed.":"Order updated. Product stock and tracking have been updated.");setLastChecked(new Date());}catch(e){setMsg(e.message||"Could not update this order. Please try again.");}finally{setBusy("");setBusyAction("")}};
@@ -122,17 +123,28 @@ function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onModifyOrd
    <div className="customer-order-status-toolbar"><div><span className="customer-live-indicator"><i/>{t("LIVE UPDATES")}</span><span className="customer-last-checked">{lastChecked?t("Last checked {time}",{time:formatTime(lastChecked,undefined,intlLocale)}):t("Syncing automatically")}</span></div><button className="order-monitor-refresh-button" type="button" onClick={refresh} disabled={loading||refreshing}><RefreshCw size={15} className={refreshing?"is-spinning":""}/>{refreshing?t("Refreshing…"):t("Refresh status")}</button></div>
    {orders.some(order=>order?.guestCheckout)&&<div className="form-note guest-tracking-notice">You’re tracking as a guest. Keep access to your recovery email; this browser also stores a local copy for this device.</div>}
    {loading?<div className="order-monitor-loading" role="status"><LoaderCircle size={24}/><span>Loading your secure order history…</span></div>:activeTrackingOrders.length?<div className="customer-order-list">
-   {activeTrackingOrders.map(o=>{
+   {activeTrackingOrders.map((o,index)=>{
     const isPickup=o.fulfillment==="pickup",cancelled=o.status==="cancelled",ready=isPickup&&o.status==="ready",done=["picked_up","delivered"].includes(o.status),preparing=isPickup&&["new","confirmed","processing"].includes(o.status),paymentReceiptRequired=o.paymentReceiptRequired===true,paymentUnverified=paymentReceiptRequired&&o.paymentStatus!=="paid",receiptUploaded=Boolean(o.paymentReceipt?.uploadedAt),cashAtHandoff=o.paymentMethod==="pay_on_delivery",completionReady=ready||(!isPickup&&o.status==="shipped"),paymentBlocksCompletion=paymentUnverified&&completionReady;
     const stage=done?3:completionReady?2:["new","confirmed","processing"].includes(o.status)?1:0;
     const lineItemCount=Array.isArray(o.items)?o.items.length:0;
     const lineItemCountLabel=t(lineItemCount===1?"{itemCount} line item":"{itemCount} line items",{itemCount:formatNumber(lineItemCount,intlLocale)});
+    const orderId=String(o.id),detailsId=`${trackingDetailsIdPrefix}-order-${index}`,expanded=expandedOrderId===orderId;
+    const paymentLabel=o.paymentStatus==="paid"?"Payment verified":o.paymentStatus==="due_on_delivery"?"Due on delivery":o.paymentStatus==="pending"?"Not verified":String(o.paymentStatus||"pending").replaceAll("_"," ").replace(/\b\w/g,letter=>letter.toUpperCase());
+    const updated=o.updatedAt||o.createdAt,updatedLabel=updated&&!Number.isNaN(new Date(updated).getTime())?formatDateTime(updated):"—";
     const label=cancelled?"Cancelled":done?(isPickup?"Pickup completed":"Delivered"):ready?"Ready for pickup":o.status==="shipped"?"Out for delivery":o.status==="confirmed"?"Order confirmed":o.status==="processing"?"Being prepared":"Order placed";
     const actionable=completionReady;
     const action=ready?"Confirm Pickup":o.status==="shipped"?"Confirm Delivery":"";
     const message=cancelled?"This order was cancelled and will not proceed.":isPickup?(done?"Pickup is complete. This order has been removed from active tracking.":ready?"Your order is ready to collect. Confirm pickup after you have collected it.":"The seller is preparing your order. This status refreshes automatically."):(done?"Your delivery is complete.":o.status==="shipped"?"Your order is on its way. Confirm delivery when it arrives.":o.status==="confirmed"?"The seller has confirmed your order.":"The seller is preparing your order.");
-    return <article className={"customer-order-status-card "+(ready?"is-ready ":"")+(done?"is-complete ":"")+"status-stage-"+stage} key={o.id}>
-      <div className="customer-order-top"><div><span className="customer-order-type">{t(isPickup?"PICKUP":"DELIVERY")}</span><strong>#{String(o.id).slice(0,8)}</strong><span>{fmt(orderDisplayTotal(o))} · {lineItemCountLabel}</span></div><div className="customer-order-top-actions"><span className={"customer-status-pill stage-"+stage}>{t(label)}</span>{!done&&<button className="customer-dismiss-tracking" type="button" onClick={()=>{const orderId=String(o.id).slice(0,8);if(window.confirm(t("Remove order #{orderId} from your tracking view? This only hides it on this device. It will not cancel the order or delete the seller’s order record.",{orderId})))onDismissOrder?.(o)}} aria-label={t("Remove order #{orderId} from tracking",{orderId:String(o.id).slice(0,8)})} title={t("Remove from tracking")}><span className="customer-dismiss-icon" aria-hidden="true">×</span><span className="customer-dismiss-label">{t("Remove tracking")}</span><span className="customer-dismiss-hint">{t("Hide this order")}</span></button>}</div></div>
+    return <article className={"customer-order-status-card "+(ready?"is-ready ":"")+(done?"is-complete ":"")+"status-stage-"+stage} key={o.id} data-order-id={orderId}>
+      <div className="customer-order-top"><div><span className="customer-order-type">{t(isPickup?"PICKUP":"DELIVERY")}</span><strong>#{String(o.id).slice(0,8)}</strong><span>{lineItemCountLabel}</span></div><div className="customer-order-top-actions"><span className={"customer-status-pill stage-"+stage}>{t(label)}</span>{!done&&<button className="customer-dismiss-tracking" type="button" onClick={()=>{const shortOrderId=String(o.id).slice(0,8);if(window.confirm(t("Remove order #{orderId} from your tracking view? This only hides it on this device. It will not cancel the order or delete the seller’s order record.",{orderId:shortOrderId})))onDismissOrder?.(o)}} aria-label={t("Remove order #{orderId} from tracking",{orderId:String(o.id).slice(0,8)})} title={t("Remove from tracking")}><span className="customer-dismiss-icon" aria-hidden="true">×</span><span className="customer-dismiss-label">{t("Remove tracking")}</span><span className="customer-dismiss-hint">{t("Hide this order")}</span></button>}</div></div>
+      <div className="customer-order-summary-grid" aria-label={t("Order overview")}>
+       <div><small>{t("Fulfilment")}</small><strong>{t(isPickup?"Pickup":"Delivery")}</strong></div>
+       <div><small>{t("Payment")}</small><strong>{t(paymentLabel)}</strong></div>
+       <div><small>{t("Total")}</small><strong>{fmt(orderDisplayTotal(o))}</strong></div>
+       <div><small>{t("Last update")}</small><strong>{updatedLabel}</strong></div>
+      </div>
+      <button className="customer-order-details-toggle" type="button" aria-expanded={expanded} aria-controls={detailsId} onClick={()=>setExpandedOrderId(current=>current===orderId?"":orderId)}><span>{t(expanded?"Hide full order tracking":"Open full order tracking")}</span><ChevronDown size={15} aria-hidden="true"/></button>
+      <section id={detailsId} className="customer-order-full-details" aria-label={t("Order tracking details for {orderId}",{orderId})} hidden={!expanded}>
       <div className="customer-status-track" aria-label={t(isPickup?"Pickup progress":"Delivery progress")}>
        <div className={stage>=1?"active":""}><span>1</span><small>{t("Order placed")}</small></div><i className={stage>=1?"active":""}/><div className={stage>=2?"active":""}><span>2</span><small>{t(isPickup?"Ready":"Out For Delivery")}</small></div><i className={stage>=2?"active":""}/><div className={stage>=3?"active":""}><span>3</span><small>{t(isPickup?"Picked Up":"Delivered")}</small></div>
       </div>
@@ -146,6 +158,7 @@ function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onModifyOrd
        <CustomerReceiptCard order={o}/>
        <SellerOrderHandoff order={o}/>
       </div>
+      </section>
     </article>
    })}
    </div>:<div className="customer-tracking-empty"><span><PackageCheck size={22}/></span><strong>No active orders to show</strong><p>When a seller updates your order, it will appear here automatically.</p></div>}
@@ -157,7 +170,7 @@ function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onModifyOrd
 }
 function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onStoreRefresh,onSignOut}){
  const {t,intlLocale}=useI18n();
- const[q,setQ]=useState(""),[activeCategory,setActiveCategory]=useState("All"),[sortBy,setSortBy]=useState("featured"),[cart,setCart]=useState(()=>readSharedShoppingCart(customer?.email)),[customerForm,setCustomerForm]=useState({name:customer?.name||"",email:customer?.email||"",phone:"",address:""}),[ful,setFul]=useState("pickup"),[pay,setPay]=useState("pay_on_delivery"),[code,setCode]=useState(""),[disc,setDisc]=useState(null),[receiptData,setReceiptData]=useState({merchant:"",date:"",total:"",tax:"",receiptNo:""}),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[orderEditBusy,setOrderEditBusy]=useState(""),[customerOrders,setCustomerOrders]=useState([]),[customerOrdersHydrated,setCustomerOrdersHydrated]=useState(false),[focusCartAfterAdd,setFocusCartAfterAdd]=useState(false),[trackingVisible,setTrackingVisible]=useState(()=>Boolean(trackingOrderId)),[expandedProductImage,setExpandedProductImage]=useState(null),[orderQuote,setOrderQuote]=useState(null),[quoteLoading,setQuoteLoading]=useState(false),[quoteError,setQuoteError]=useState(""),[quoteRefresh,setQuoteRefresh]=useState(0),[guestRecoveryEmail,setGuestRecoveryEmail]=useState(customer?.email||""),[guestRecoveryPhone,setGuestRecoveryPhone]=useState(""),[guestRecoveryBusy,setGuestRecoveryBusy]=useState(false),[guestRecoveryMessage,setGuestRecoveryMessage]=useState("");
+ const[q,setQ]=useState(""),[activeCategory,setActiveCategory]=useState("All"),[sortBy,setSortBy]=useState("featured"),[cart,setCart]=useState(()=>readSharedShoppingCart(customer?.email)),[customerForm,setCustomerForm]=useState({name:customer?.name||"",email:customer?.email||"",phone:"",address:""}),[ful,setFul]=useState("pickup"),[pay,setPay]=useState("pay_on_delivery"),[code,setCode]=useState(""),[disc,setDisc]=useState(null),[receiptData,setReceiptData]=useState({merchant:"",date:"",total:"",tax:"",receiptNo:""}),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[orderEditBusy,setOrderEditBusy]=useState(""),[customerOrders,setCustomerOrders]=useState([]),[customerOrdersHydrated,setCustomerOrdersHydrated]=useState(false),[openCheckoutAfterAdd,setOpenCheckoutAfterAdd]=useState(false),[checkoutOpen,setCheckoutOpen]=useState(false),[trackingVisible,setTrackingVisible]=useState(()=>Boolean(trackingOrderId)),[expandedProductImage,setExpandedProductImage]=useState(null),[orderQuote,setOrderQuote]=useState(null),[quoteLoading,setQuoteLoading]=useState(false),[quoteError,setQuoteError]=useState(""),[quoteRefresh,setQuoteRefresh]=useState(0),[guestRecoveryEmail,setGuestRecoveryEmail]=useState(customer?.email||""),[guestRecoveryPhone,setGuestRecoveryPhone]=useState(""),[guestRecoveryBusy,setGuestRecoveryBusy]=useState(false),[guestRecoveryMessage,setGuestRecoveryMessage]=useState("");
  const[paymentReceipt,setPaymentReceipt]=useState(null),[receiptPreparing,setReceiptPreparing]=useState(false),[receiptUploadFailedOrderId,setReceiptUploadFailedOrderId]=useState(""),[checkoutReceiptError,setCheckoutReceiptError]=useState("");
  const publicNavRef=useRef(null);
  useLayoutEffect(()=>{
@@ -391,7 +404,8 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
    });
  },[data?.store?.id,p.map(x=>x.id+":"+x.stock).join("|")]);
 
- useEffect(()=>{if(!focusCartAfterAdd||!items.length)return;setFocusCartAfterAdd(false);requestAnimationFrame(()=>document.getElementById("public-checkout")?.scrollIntoView({behavior:"smooth",block:"start"}))},[focusCartAfterAdd,items.length]);
+ useEffect(()=>{if(!openCheckoutAfterAdd||!items.length)return;setOpenCheckoutAfterAdd(false);setCheckoutOpen(true)},[openCheckoutAfterAdd,items.length]);
+ useEffect(()=>{if(!hasCheckoutItems)setCheckoutOpen(false)},[hasCheckoutItems]);
 
  useEffect(()=>{
    if(!data?.store?.id||!customerOrders.length)return;
@@ -418,7 +432,7 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
 
  const updateCart=(id,delta)=>{
    const adding=Number(delta)>0;
-   if(adding&&cartCount===0)setFocusCartAfterAdd(true);
+   if(adding&&cartCount===0)setOpenCheckoutAfterAdd(true);
    const product=p.find(x=>x.id===id);
    setCart(prev=>adjustCartItemQuantity(prev,id,delta,product?.stock));
    setDisc(null);
@@ -478,7 +492,7 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
      clearCheckoutRequestId(clientOrderKey);
      const checkedOutItemIds=items.map(item=>String(item.id));
      setCart(previous=>{const remaining={...previous};for(const itemId of checkedOutItemIds)delete remaining[itemId];return remaining});
-     setDisc(null);setCode("");setReceiptData({merchant:"",date:"",total:"",tax:"",receiptNo:""});
+     setCheckoutOpen(false);setDisc(null);setCode("");setReceiptData({merchant:"",date:"",total:"",tax:"",receiptNo:""});
      setTrackingVisible(true);
      setMsg("Order created and saved. Track seller updates in your order monitor.");
      const orderTotal=Number(order.total??orderQuote.total);
@@ -565,7 +579,7 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
  };
  const signOut=()=>{
    setCustomerForm({name:"",email:"",phone:"",address:""});setGuestRecoveryEmail("");setGuestRecoveryPhone("");
-   setCustomerOrders([]);setCustomerOrdersHydrated(false);setTrackingVisible(false);
+   setCustomerOrders([]);setCustomerOrdersHydrated(false);setTrackingVisible(false);setCheckoutOpen(false);
    onSignOut?.();
  };
  const openMarketplaceCart=()=>go("/marketplace?cart=1");
@@ -582,7 +596,7 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
       <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search products…" aria-label="Search products"/>
       {q&&<button type="button" onClick={()=>setQ("")} aria-label="Clear search">×</button>}
     </div>
-    <div className="public-nav-actions">{customer?<><span className="public-customer-name"><UserRound size={14}/> {customer.name}</span><button className="public-nav-link public-orders-link" type="button" aria-haspopup="dialog" aria-expanded={trackingVisible} onClick={()=>setTrackingVisible(true)}><span>My Orders</span>{activeTrackingCount>0?<b className="customer-orders-count">{activeTrackingCount}</b>:null}</button><button className="public-nav-link" type="button" onClick={signOut}>Sign out</button></>:<button className="public-nav-link public-signin-link" type="button" onClick={()=>onLogin?.("login")}>Sign in</button>}<a className="public-nav-link public-marketplace-link" href={BASE+"/marketplace"} aria-label={t("Browse all stores in the Marketplace")} title={t("Browse all stores in the Marketplace")} onClick={event=>{event.preventDefault();go("/marketplace")}}><Store size={15} aria-hidden="true"/><span className="public-marketplace-desktop-label">Marketplace</span><span className="public-marketplace-mobile-label">Shop</span></a><button className="public-cart-button" type="button" disabled={!sharedCartCount} title={items.length?t("Jump to checkout for this seller"):t("Open your shared Marketplace cart")} aria-label={items.length?t("Cart; checkout this seller or review the shared bag"):t("Open shared Marketplace cart")} onClick={()=>items.length?document.getElementById("public-checkout")?.scrollIntoView({behavior:"smooth",block:"start"}):openMarketplaceCart()}><ShoppingBag size={17}/><span>{t("Cart")}</span><b>{sharedCartCount}</b></button></div>
+    <div className="public-nav-actions">{customer?<><span className="public-customer-name"><UserRound size={14}/> {customer.name}</span><button className="public-nav-link public-orders-link" type="button" aria-haspopup="dialog" aria-expanded={trackingVisible} onClick={()=>{setCheckoutOpen(false);setTrackingVisible(true)}}><span>My Orders</span>{activeTrackingCount>0?<b className="customer-orders-count">{activeTrackingCount}</b>:null}</button><button className="public-nav-link" type="button" onClick={signOut}>Sign out</button></>:<button className="public-nav-link public-signin-link" type="button" onClick={()=>onLogin?.("login")}>Sign in</button>}<a className="public-nav-link public-marketplace-link" href={BASE+"/marketplace"} aria-label={t("Browse all stores in the Marketplace")} title={t("Browse all stores in the Marketplace")} onClick={event=>{event.preventDefault();go("/marketplace")}}><Store size={15} aria-hidden="true"/><span className="public-marketplace-desktop-label">Marketplace</span><span className="public-marketplace-mobile-label">Shop</span></a><button className="public-cart-button" type="button" disabled={!sharedCartCount} aria-haspopup={items.length?"dialog":undefined} aria-expanded={items.length?checkoutOpen:undefined} title={items.length?t("Open this store’s order summary"):t("Open your shared Marketplace cart")} aria-label={items.length?t("Open this store’s order summary"):t("Open shared Marketplace cart")} onClick={()=>items.length?setCheckoutOpen(true):openMarketplaceCart()}><ShoppingBag size={17}/><span>{t("Cart")}</span><b>{sharedCartCount}</b></button></div>
   </header>
   <section className="public-store-hero">
     <div className="public-store-hero-copy">
@@ -637,38 +651,39 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
       </article>
     })}</div>:<Empty title="No products found" text={q?"Nothing matched “"+q+"”. Try a different search.":"This store has no products available yet."}/>}
    </section>
-   {(hasCheckoutItems||trackingVisible)&&<div className="public-cart-tracking-stack">
-   {hasCheckoutItems&&(<section id="public-checkout" className="panel public-checkout">
-    <div className="checkout-heading"><span className="eyebrow">ORDER SUMMARY</span><h2>{customer?"Complete your order":"Checkout as guest"}</h2><p className="muted">{customer?"Place your order and follow seller progress in secure tracking.":"No account required. Place your order here and follow seller updates in secure tracking."}</p></div>
-    {!customer&&<div className="form-note public-guest-checkout-note"><ShieldCheck size={17} aria-hidden="true"/><div><strong>Your order is saved before any seller contact.</strong><span>Tracking stays in this browser. To recover it on another device, use the email and phone number from checkout.</span><details><summary>How seller contact works</summary><p>If this seller has shared a WhatsApp number, you can review a prefilled message addressed to them after checkout and choose whether to open it. QuickCart never sends messages automatically.</p></details></div></div>}
-    <>
-      {(quoteMatches?orderQuote.items:items).map(x=><div className="checkout-line" key={x.id}><span><b>{formatNumber(x.quantity,intlLocale)}×</b> {x.name}</span><div><button type="button" aria-label={t("Decrease {productName} quantity",{productName:x.name})} onClick={()=>updateCart(x.id,-1)}>−</button><strong>{fmt(x.price*x.quantity)}</strong><button type="button" aria-label={t("Add one {productName}",{productName:x.name})} disabled={x.quantity>=Number(p.find(product=>product.id===x.id)?.stock||0)} onClick={()=>updateCart(x.id,1)}>+</button></div></div>)}
-      <div className="choice-block"><b>How would you like to receive your order?</b><div className="choice-grid">{deliveryEnabled&&<button type="button" className={ful==="delivery"?"choice active":"choice"} onClick={()=>setFul("delivery")}><Truck size={15}/> Delivery</button>}<button type="button" className={ful==="pickup"?"choice active":"choice"} onClick={()=>setFul("pickup")}><Store size={15}/> Pickup</button></div>{!deliveryEnabled&&<p className="muted">This seller offers pickup only.</p>}</div>
-      <Field label="Your name" value={customerForm.name} onChange={e=>setCustomerForm({...customerForm,name:e.target.value})} placeholder="Full name" autoComplete="name"/>
-      {customer?<Field label="Account email" type="email" value={customer.email||customerForm.email||""} readOnly autoComplete="email"/>:<Field label="Email for guest order recovery" type="email" value={customerForm.email||""} onChange={e=>setCustomerForm({...customerForm,email:e.target.value})} placeholder="you@example.com" autoComplete="email" required/>}
-      <PhoneField label="Phone number" value={customerForm.phone} onChange={v=>setCustomerForm({...customerForm,phone:v})} required/>
-      {ful==="delivery"&&<Field label="Delivery address" value={customerForm.address} onChange={e=>setCustomerForm({...customerForm,address:e.target.value})} placeholder="Full address" autoComplete="street-address"/>}
-      <div className="choice-block"><b>Payment</b><div className="choice-grid"><button type="button" className={pay==="pay_on_delivery"?"choice active":"choice"} onClick={()=>setPay("pay_on_delivery")}>Pay on delivery</button><button type="button" className={pay==="bank_transfer"?"choice active":"choice"} onClick={()=>setPay("bank_transfer")}>Bank transfer</button></div>{pay==="bank_transfer"&&<div className="payment-box">{s.paymentQrUrl&&<img src={s.paymentQrUrl} alt="Payment QR"/>}<strong>Transfer details</strong><span>{s.paymentDetails||"Seller has not added transfer instructions yet."}</span></div>}</div>
-      <PaymentReceiptUpload value={paymentReceipt} onChange={setPaymentReceipt} onPreparingChange={setReceiptPreparing} disabled={busy}/>
-      <div className="discount-row"><input value={code} onChange={e=>{setCode(e.target.value.toUpperCase());setDisc(null)}} placeholder="Discount code" aria-label="Discount code"/><button type="button" className="ghost-button" disabled={!code.trim()||!items.length} onClick={apply}>Apply</button></div>
-      {quoteError&&<div className="form-error" role="status">{quoteError} <button type="button" className="ghost-button" onClick={()=>setQuoteRefresh(value=>value+1)}>Refresh quote</button></div>}
-      {msg&&<div className={msg.startsWith("Order")?"form-success":"form-error"} role="status">{msg}</div>}
-      <CustomerReceiptScanner value={receiptData} onChange={setReceiptData}/>
-      <div className="checkout-pricing-summary" aria-live="polite" aria-label={quoteMatches?"Server-priced order summary":"Estimated order summary"}>
-       <div><span>{quoteMatches?"Subtotal":"Estimated subtotal"}</span><strong>{fmt(quoteMatches?orderQuote.subtotal:subtotal)}</strong></div>
-       {(quoteMatches?Number(orderQuote.deliveryFee):delivery)>0&&<div><span>{quoteMatches?"Delivery fee":"Estimated delivery fee"}</span><strong>{fmt(quoteMatches?orderQuote.deliveryFee:delivery)}</strong></div>}
-       {(quoteMatches?Number(orderQuote.discount):discount)>0&&<div><span>{quoteMatches?"Discount":"Estimated discount"}</span><strong>−{fmt(quoteMatches?orderQuote.discount:discount)}</strong></div>}
-       <div className="checkout-total"><span>{quoteMatches?"Total":"Estimated total"}</span><strong>{fmt(quoteMatches?orderQuote.total:total)}</strong></div>
-       {!quoteMatches&&<p className="muted checkout-quote-pending" role="status">{quoteLoading?"Checking current server prices…":quoteEligible?"This estimate is not confirmed. Refresh the server quote before placing your order.":"Estimate only. Complete valid checkout details to receive the current server-priced total."}</p>}
-      </div>
-      <button className="primary-button big full" disabled={!ready||busy||receiptPreparing||!quoteMatches||quoteLoading} onClick={checkout}>{receiptPreparing?"Preparing receipt…":busy?(paymentReceipt?"Creating order & uploading receipt…":"Creating order…"):quoteLoading?"Checking current quote…":!quoteMatches?"Review order quote":"Place order"} <PackageCheck size={18}/></button>
-    </>
-   </section>)}
-   {trackingVisible&&<CustomerOrderStatus orders={displayedTrackingOrders} loading={!customerOrdersHydrated} onClose={closeTracking} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onDismissOrder={dismissTrackedOrder} onPaymentReceiptUploaded={markPaymentReceiptUploaded} pendingReceiptOrderId={receiptUploadFailedOrderId} pendingReceipt={paymentReceipt} checkoutReceiptError={checkoutReceiptError}/>}
-   </div>}
+   {trackingVisible&&<CustomerOrderStatus orders={displayedTrackingOrders} loading={!customerOrdersHydrated} onClose={closeTracking} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onDismissOrder={dismissTrackedOrder} onPaymentReceiptUploaded={markPaymentReceiptUploaded} pendingReceiptOrderId={receiptUploadFailedOrderId} pendingReceipt={paymentReceipt} checkoutReceiptError={checkoutReceiptError} initialExpandedOrderId={trackingOrderId}/>}
  </div>
  <section className="panel guest-recovery-panel"><details><summary>Already placed a guest order? Recover your tracking</summary><p className="muted">Use the email and phone number from checkout. If an order matches, QuickCart emails a one-time link that restores tracking on this browser.</p><form className="stack" onSubmit={requestGuestRecovery}><Field label="Email used at checkout" type="email" value={guestRecoveryEmail} onChange={event=>setGuestRecoveryEmail(event.target.value)} autoComplete="email" required/><PhoneField label="Phone used at checkout" value={guestRecoveryPhone} onChange={setGuestRecoveryPhone} required/><button type="submit" className="primary-button" disabled={guestRecoveryBusy}>{guestRecoveryBusy?"Sending recovery link…":"Email me a recovery link"}</button></form>{guestRecoveryMessage&&<div className="form-note" role="status">{guestRecoveryMessage}</div>}</details></section>
+ {checkoutOpen&&hasCheckoutItems&&<Modal title="Order summary" eyebrow="YOUR ORDER" subtitle="Review your cart and checkout details before placing your order." icon={ShoppingBag} closeLabel="Close order summary" onClose={()=>setCheckoutOpen(false)} wide className="public-store-checkout-modal">
+  <section id="public-checkout" className="public-checkout">
+   <div className="checkout-heading"><h2>{customer?"Complete your order":"Checkout as guest"}</h2><p className="muted">{customer?"Place your order and follow seller progress in secure tracking.":"No account required. Place your order here and follow seller updates in secure tracking."}</p></div>
+   {!customer&&<div className="form-note public-guest-checkout-note"><ShieldCheck size={17} aria-hidden="true"/><div><strong>Your order is saved before any seller contact.</strong><span>Tracking stays in this browser. To recover it on another device, use the email and phone number from checkout.</span><details><summary>How seller contact works</summary><p>If this seller has shared a WhatsApp number, you can review a prefilled message addressed to them after checkout and choose whether to open it. QuickCart never sends messages automatically.</p></details></div></div>}
+   <>
+     {(quoteMatches?orderQuote.items:items).map(x=><div className="checkout-line" key={x.id}><span><b>{formatNumber(x.quantity,intlLocale)}×</b> {x.name}</span><div><button type="button" aria-label={t("Decrease {productName} quantity",{productName:x.name})} onClick={()=>updateCart(x.id,-1)}>−</button><strong>{fmt(x.price*x.quantity)}</strong><button type="button" aria-label={t("Add one {productName}",{productName:x.name})} disabled={x.quantity>=Number(p.find(product=>product.id===x.id)?.stock||0)} onClick={()=>updateCart(x.id,1)}>+</button></div></div>)}
+     <div className="choice-block"><b>How would you like to receive your order?</b><div className="choice-grid">{deliveryEnabled&&<button type="button" className={ful==="delivery"?"choice active":"choice"} onClick={()=>setFul("delivery")}><Truck size={15}/> Delivery</button>}<button type="button" className={ful==="pickup"?"choice active":"choice"} onClick={()=>setFul("pickup")}><Store size={15}/> Pickup</button></div>{!deliveryEnabled&&<p className="muted">This seller offers pickup only.</p>}</div>
+     <Field label="Your name" value={customerForm.name} onChange={e=>setCustomerForm({...customerForm,name:e.target.value})} placeholder="Full name" autoComplete="name"/>
+     {customer?<Field label="Account email" type="email" value={customer.email||customerForm.email||""} readOnly autoComplete="email"/>:<Field label="Email for guest order recovery" type="email" value={customerForm.email||""} onChange={e=>setCustomerForm({...customerForm,email:e.target.value})} placeholder="you@example.com" autoComplete="email" required/>}
+     <PhoneField label="Phone number" value={customerForm.phone} onChange={v=>setCustomerForm({...customerForm,phone:v})} required/>
+     {ful==="delivery"&&<Field label="Delivery address" value={customerForm.address} onChange={e=>setCustomerForm({...customerForm,address:e.target.value})} placeholder="Full address" autoComplete="street-address"/>}
+     <div className="choice-block"><b>Payment</b><div className="choice-grid"><button type="button" className={pay==="pay_on_delivery"?"choice active":"choice"} onClick={()=>setPay("pay_on_delivery")}>Pay on delivery</button><button type="button" className={pay==="bank_transfer"?"choice active":"choice"} onClick={()=>setPay("bank_transfer")}>Bank transfer</button></div>{pay==="bank_transfer"&&<div className="payment-box">{s.paymentQrUrl&&<img src={s.paymentQrUrl} alt="Payment QR"/>}<strong>Transfer details</strong><span>{s.paymentDetails||"Seller has not added transfer instructions yet."}</span></div>}</div>
+     <PaymentReceiptUpload value={paymentReceipt} onChange={setPaymentReceipt} onPreparingChange={setReceiptPreparing} disabled={busy}/>
+     <div className="discount-row"><input value={code} onChange={e=>{setCode(e.target.value.toUpperCase());setDisc(null)}} placeholder="Discount code" aria-label="Discount code"/><button type="button" className="ghost-button" disabled={!code.trim()||!items.length} onClick={apply}>Apply</button></div>
+     {quoteError&&<div className="form-error" role="status">{quoteError} <button type="button" className="ghost-button" onClick={()=>setQuoteRefresh(value=>value+1)}>Refresh quote</button></div>}
+     {msg&&<div className={msg.startsWith("Order")?"form-success":"form-error"} role="status">{msg}</div>}
+     <CustomerReceiptScanner value={receiptData} onChange={setReceiptData}/>
+     <div className="checkout-pricing-summary" aria-live="polite" aria-label={quoteMatches?"Server-priced order summary":"Estimated order summary"}>
+      <div><span>{quoteMatches?"Subtotal":"Estimated subtotal"}</span><strong>{fmt(quoteMatches?orderQuote.subtotal:subtotal)}</strong></div>
+      {(quoteMatches?Number(orderQuote.deliveryFee):delivery)>0&&<div><span>{quoteMatches?"Delivery fee":"Estimated delivery fee"}</span><strong>{fmt(quoteMatches?orderQuote.deliveryFee:delivery)}</strong></div>}
+      {(quoteMatches?Number(orderQuote.discount):discount)>0&&<div><span>{quoteMatches?"Discount":"Estimated discount"}</span><strong>−{fmt(quoteMatches?orderQuote.discount:discount)}</strong></div>}
+      <div className="checkout-total"><span>{quoteMatches?"Total":"Estimated total"}</span><strong>{fmt(quoteMatches?orderQuote.total:total)}</strong></div>
+      {!quoteMatches&&<p className="muted checkout-quote-pending" role="status">{quoteLoading?"Checking current server prices…":quoteEligible?"This estimate is not confirmed. Refresh the server quote before placing your order.":"Estimate only. Complete valid checkout details to receive the current server-priced total."}</p>}
+     </div>
+     <button className="primary-button big full" disabled={!ready||busy||receiptPreparing||!quoteMatches||quoteLoading} onClick={checkout}>{receiptPreparing?"Preparing receipt…":busy?(paymentReceipt?"Creating order & uploading receipt…":"Creating order…"):quoteLoading?"Checking current quote…":!quoteMatches?"Review order quote":"Place order"} <PackageCheck size={18}/></button>
+   </>
+  </section>
+ </Modal>}
  </main>
+
  {expandedProductImage&&createPortal(<div className="qc-image-lightbox" role="dialog" aria-modal="true" aria-label={"Product photos: "+expandedProductImage.name} onClick={()=>setExpandedProductImage(null)}>
   <div className="qc-image-lightbox-panel qc-product-gallery-lightbox" onClick={event=>event.stopPropagation()}>
    <button type="button" className="qc-image-lightbox-close" onClick={()=>setExpandedProductImage(null)} aria-label="Close enlarged image"><X size={21}/></button>

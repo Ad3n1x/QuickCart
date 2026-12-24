@@ -177,17 +177,79 @@ test("storefront order tracking opens in an accessible popup and Escape restores
   const dialog = page.getByRole("dialog", { name: "My orders & updates" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
-  await expect(dialog.getByText("#qa-store", { exact: true })).toBeVisible();
-  await expect(dialog.locator(".customer-order-message")).toContainText("The seller is preparing your order.");
-  await expect(dialog.locator(".customer-payment-proof")).toContainText("Payment receipt required");
   const closeButton = dialog.getByRole("button", { name: "Close order monitoring" });
   await expect(closeButton).toBeFocused();
-  await dialog.getByRole("button", { name: "Save image" }).focus();
+  const orderCard = dialog.locator(".customer-order-status-card");
+  await expect(orderCard.getByText("#qa-store", { exact: true })).toBeVisible();
+  const detailsToggle = orderCard.getByRole("button", { name: "Open full order tracking" });
+  await expect(detailsToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(orderCard.locator(".customer-order-full-details")).toBeHidden();
+  await detailsToggle.click();
+  await expect(orderCard.getByRole("button", { name: "Hide full order tracking" })).toHaveAttribute("aria-expanded", "true");
+  await expect(orderCard.locator(".customer-order-full-details")).toBeVisible();
+  await expect(orderCard.locator(".customer-order-message")).toContainText("The seller is preparing your order.");
+  await expect(orderCard.locator(".customer-payment-proof")).toContainText("Payment receipt required");
+  await orderCard.getByRole("button", { name: "Save image" }).focus();
   await page.keyboard.press("Tab");
   await expect(closeButton).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
+});
+
+test("storefront My Orders expands only the selected order details dropdown", async ({ page }) => {
+  const orders = [
+    {
+      id: "store-a-order-001", guestCheckout: true, storeName: "QuickCart QA Store", storeId: "qa-store-001",
+      fulfillment: "pickup", total: 5000, currency: "NGN", status: "processing", paymentMethod: "seller_direct",
+      paymentStatus: "pending", paymentReceiptRequired: true, createdAt: "2026-12-18T00:00:00.000Z",
+      items: [{ id: "qa-shirt", name: "First order item", price: 2500, quantity: 2 }]
+    },
+    {
+      id: "store-b-order-002", guestCheckout: true, storeName: "QuickCart QA Store", storeId: "qa-store-001",
+      fulfillment: "delivery", total: 3200, currency: "NGN", status: "confirmed", paymentMethod: "bank_transfer",
+      paymentStatus: "awaiting_transfer", paymentReceiptRequired: false, createdAt: "2026-12-18T01:00:00.000Z",
+      items: [{ id: "qa-shirt", name: "Second order item", price: 3200, quantity: 1 }]
+    }
+  ];
+  await page.addInitScript(savedOrders => {
+    for (const order of savedOrders) localStorage.setItem("qc_order_token:" + order.id, "c".repeat(64));
+    localStorage.setItem("qc_guest_orders:" + savedOrders[0].storeId, JSON.stringify(savedOrders));
+  }, orders);
+  await openStore(page);
+  await page.getByRole("button", { name: "Track my orders" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "My orders & updates" });
+  await expect(dialog).toBeVisible();
+  const cards = dialog.locator(".customer-order-status-card");
+  await expect(cards).toHaveCount(2);
+  const first = cards.nth(0);
+  const second = cards.nth(1);
+  for (const card of [first, second]) {
+    await expect(card.locator(".customer-order-summary-grid")).toContainText("Fulfilment");
+    await expect(card.locator(".customer-order-summary-grid")).toContainText("Payment");
+    await expect(card.locator(".customer-order-summary-grid")).toContainText("Last update");
+    await expect(card.getByRole("button", { name: "Open full order tracking" })).toHaveAttribute("aria-expanded", "false");
+    await expect(card.locator(".customer-order-full-details")).toBeHidden();
+  }
+
+  await first.getByRole("button", { name: "Open full order tracking" }).click();
+  await expect(first.locator(".customer-order-full-details")).toBeVisible();
+  await expect(first.locator(".customer-order-full-details")).toContainText("First order item");
+  await expect(second.locator(".customer-order-full-details")).toBeHidden();
+
+  await second.getByRole("button", { name: "Open full order tracking" }).click();
+  await expect(second.locator(".customer-order-full-details")).toBeVisible();
+  await expect(second.locator(".customer-order-full-details")).toContainText("Second order item");
+  await expect(first.locator(".customer-order-full-details")).toBeHidden();
+  await dialog.getByRole("button", { name: "Close order monitoring" }).click();
+
+  await page.goto("/store/qa-store?trackingOrderId=store-b-order-002");
+  const linkedDialog = page.getByRole("dialog", { name: "My orders & updates" });
+  const linkedCard = linkedDialog.locator('[data-order-id="store-b-order-002"]');
+  await expect(linkedCard).toBeVisible();
+  await expect(linkedCard.getByRole("button", { name: "Hide full order tracking" })).toHaveAttribute("aria-expanded", "true");
+  await expect(linkedCard.locator(".customer-order-full-details")).toBeVisible();
 });
 
 test("Marketplace My orders expands only the selected guest-order tracking dropdown", async ({ page }) => {
@@ -431,8 +493,10 @@ test("product search filters the catalogue without removing the search control",
 
 test("guest can increase an in-stock product and keep cart quantity and totals in sync", async ({ page }) => {
   await openStore(page);
-  const increase = page.getByRole("button", { name: "Increase Classic Test Shirt quantity" });
-  await increase.click();
+  await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
+  const orderSummary = page.getByRole("dialog", { name: "Order summary" });
+  await expect(orderSummary).toBeVisible();
+  const increase = orderSummary.getByRole("button", { name: "Add one Classic Test Shirt" });
   await increase.click();
   await increase.click();
   await expect(page.locator(".qc-shop-stepper strong")).toHaveText("3");
@@ -469,8 +533,20 @@ test("storefront order summary updates with the cart and switches to the live se
 
   await openStore(page);
   await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
-  const summary = page.locator(".checkout-pricing-summary");
-  const checkoutButton = page.locator("#public-checkout .primary-button.big.full");
+  const summaryDialog = page.getByRole("dialog", { name: "Order summary" });
+  const cartTrigger = page.locator(".public-cart-button");
+  await expect(summaryDialog).toBeVisible();
+  await expect(summaryDialog).toHaveAttribute("aria-modal", "true");
+  await expect(cartTrigger).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(summaryDialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Increase Classic Test Shirt quantity" })).toBeFocused();
+  await expect(cartTrigger).toHaveAttribute("aria-expanded", "false");
+  await cartTrigger.click();
+  await expect(summaryDialog).toBeVisible();
+
+  const summary = summaryDialog.locator(".checkout-pricing-summary");
+  const checkoutButton = summaryDialog.locator(".primary-button.big.full");
   await expect(summary).toHaveAttribute("aria-label", "Estimated order summary");
   await expect(summary).toContainText("Estimated subtotal");
   await expect(summary).toContainText("Estimated total");
@@ -550,7 +626,10 @@ test("storefront order creation and seller-status tracking work without an exter
   await expect.poll(() => orderRequests.length, { timeout: 10_000 }).toBe(1);
   const orderMonitor = page.getByRole("dialog", { name: "My orders & updates" });
   await expect(orderMonitor).toBeVisible();
-  await expect(orderMonitor.locator(".customer-order-status-card")).toContainText("#qa-status");
+  const orderCard = orderMonitor.locator(".customer-order-status-card");
+  await expect(orderCard).toContainText("#qa-status");
+  await orderCard.getByRole("button", { name: "Open full order tracking" }).click();
+  await expect(orderCard.locator(".customer-order-full-details")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Order created and saved. Track seller updates" })).toBeVisible();
   const handoff = orderMonitor.getByRole("link", { name: "Open in WhatsApp" });
   await expect(handoff).toBeVisible();
@@ -627,9 +706,12 @@ test("storefront checkout uploads buyer payment proof only after creating the or
   await expect.poll(() => events, { timeout: 15_000 }).toEqual(["order-created", "receipt-uploaded"]);
   expect(uploadedBody.fileName).toBe("bank-transfer.png");
   expect(uploadedBody.imageDataUrl).toMatch(/^data:image\/png;base64,/);
-  await expect(page.locator(".customer-payment-proof").getByText("Receipt submitted — awaiting seller review", { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("Payment verified", { exact: true })).toHaveCount(0);
-  await expect(page.locator(".seller-order-handoff")).toHaveCount(0);
+  const orderMonitor = page.getByRole("dialog", { name: "My orders & updates" });
+  const orderCard = orderMonitor.locator(".customer-order-status-card");
+  await orderCard.getByRole("button", { name: "Open full order tracking" }).click();
+  await expect(orderCard.locator(".customer-payment-proof").getByText("Receipt submitted — awaiting seller review", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(orderMonitor.getByText("Payment verified", { exact: true })).toHaveCount(0);
+  await expect(orderMonitor.locator(".seller-order-handoff")).toHaveCount(0);
 });
 
 test("buyer receipt upload blocks an image OCR does not recognize as a receipt", async ({ page }) => {
@@ -729,7 +811,12 @@ test("storefront cart additions persist in the shared shopping cart and restore 
   await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("qc_marketplace_cart") || "{}"))).toEqual({ "qa-shirt": 1 });
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Checkout as guest" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Order summary" })).toHaveCount(0);
+  await expect(page.locator(".public-cart-button")).toContainText("1");
+  await page.locator(".public-cart-button").click();
+  const orderSummary = page.getByRole("dialog", { name: "Order summary" });
+  await expect(orderSummary).toBeVisible();
+  await expect(orderSummary.getByRole("heading", { name: "Checkout as guest" })).toBeVisible();
 });
 
 test("shared cart follows shoppers between Marketplace and seller storefronts", async ({ page }) => {
@@ -772,6 +859,7 @@ test("shared cart follows shoppers between Marketplace and seller storefronts", 
   await expect(page).toHaveURL(/\/store\/qa-store$/);
   await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
   await expect(page.locator(".public-cart-button")).toContainText("2");
+  await page.getByRole("button", { name: "Close order summary" }).click();
   await page.getByRole("link", { name: "Browse all stores in the Marketplace" }).click();
   const cartButton = page.getByRole("button", { name: "Open shopping cart, 2 items" });
   await expect(cartButton).toBeVisible();
