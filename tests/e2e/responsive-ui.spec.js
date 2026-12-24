@@ -123,22 +123,31 @@ test("storefront shared-cart navigation and review notice stay usable on narrow 
 });
 
 test("storefront order summary opens as a usable popup on a narrow viewport", async ({ page }) => {
+  const longProductName = "PopupItemWithAnExtremelyLongUnbrokenProductNameForResponsiveCartText";
   await page.route("**/api/storefront/popup-store", route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
       store: { id: "popup-store", storeName: "Popup Store", slug: "popup-store", deliveryEnabled: true },
-      products: [{ id: "popup-item", name: "Popup Test Item", price: 1400, stock: 2, active: true }]
+      products: [{ id: "popup-item", name: longProductName, price: 1400, stock: 2, active: true }]
     })
   }));
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/store/popup-store");
-  await page.getByRole("button", { name: "Increase Popup Test Item quantity" }).click();
+  await page.getByRole("button", { name: `Increase ${longProductName} quantity` }).click();
 
   const dialog = page.getByRole("dialog", { name: "Order summary" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
-  await expect(dialog.getByText("Popup Test Item")).toBeVisible();
+  await expect(dialog.getByText(longProductName)).toBeVisible();
+  const checkoutText = await dialog.locator(".checkout-line > span").evaluate(node => ({
+    width: node.clientWidth,
+    scrollWidth: node.scrollWidth,
+    height: node.getBoundingClientRect().height,
+    lineHeight: Number.parseFloat(getComputedStyle(node).lineHeight)
+  }));
+  expect(checkoutText.scrollWidth).toBeLessThanOrEqual(checkoutText.width + 1);
+  expect(checkoutText.height).toBeGreaterThan(checkoutText.lineHeight * 2);
   const dimensions = await page.evaluate(() => {
     const dialog = document.querySelector(".public-store-checkout-modal");
     return {
@@ -160,20 +169,23 @@ test("storefront order summary opens as a usable popup on a narrow viewport", as
   await expect(page.locator(".public-cart-button")).toHaveAttribute("aria-expanded", "false");
 });
 
-test("marketplace catalogue remains within a 320px viewport", async ({ page }) => {
+test("marketplace cart wraps long product and seller names at narrow widths", async ({ page }) => {
+  const longStoreName = "Responsive Cart Studio with an Extraordinarily Long Shop Name";
+  const longProductName = "ResponsiveSuperLongProductNameWithoutNaturalWordBreaksForCartLayout";
+  const store = { id: "responsive-store", storeName: longStoreName, slug: "responsive-store" };
   await page.setViewportSize({ width: 320, height: 740 });
   await page.route("**/api/marketplace", route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
-      stores: [{ id: "responsive-store", storeName: "Responsive Store", slug: "responsive-store" }],
+      stores: [store],
       products: [{
         id: "responsive-product",
-        name: "Responsive test item",
+        name: longProductName,
         description: "Fixture used to verify the narrow marketplace layout.",
         price: 2400,
         stock: 3,
-        store: { id: "responsive-store", storeName: "Responsive Store", slug: "responsive-store" }
+        store
       }]
     })
   }));
@@ -183,7 +195,7 @@ test("marketplace catalogue remains within a 320px viewport", async ({ page }) =
   const marketplaceBrand = page.locator(".market-nav .market-brand");
   await expect(marketplaceBrand).toBeVisible();
   expect((await marketplaceBrand.getAttribute("href"))?.endsWith("/")).toBe(true);
-  await expect(page.getByRole("heading", { name: "Responsive test item" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: longProductName })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add to cart" })).toBeVisible();
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
@@ -195,14 +207,35 @@ test("marketplace catalogue remains within a 320px viewport", async ({ page }) =
   await page.getByRole("button", { name: /Open shopping cart/ }).click();
   const cart = page.getByRole("dialog", { name: /Shopping cart/ });
   await expect(cart).toBeVisible();
-  const cartDimensions = await cart.evaluate(element => ({
-    viewport: document.documentElement.clientWidth,
-    panel: Math.ceil(element.getBoundingClientRect().width),
-    content: element.scrollWidth,
-    client: element.clientWidth
-  }));
-  expect(cartDimensions.panel).toBeLessThanOrEqual(cartDimensions.viewport + 1);
-  expect(cartDimensions.content).toBeLessThanOrEqual(cartDimensions.client + 1);
+  await expect(cart.locator(".market-cart-group>header>b")).toContainText(longStoreName);
+  await expect(cart.locator(".market-cart-line>span")).toContainText(longProductName);
+
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 740 });
+    const cartTextLayout = await cart.evaluate(element => {
+      const itemName = element.querySelector(".market-cart-line>span");
+      const storeName = element.querySelector(".market-cart-group>header>b");
+      return {
+        viewport: document.documentElement.clientWidth,
+        panel: Math.ceil(element.getBoundingClientRect().width),
+        content: element.scrollWidth,
+        client: element.clientWidth,
+        itemClient: itemName.clientWidth,
+        itemScroll: itemName.scrollWidth,
+        itemHeight: itemName.getBoundingClientRect().height,
+        itemLineHeight: Number.parseFloat(getComputedStyle(itemName).lineHeight),
+        itemWrap: getComputedStyle(itemName).overflowWrap,
+        storeClient: storeName.clientWidth,
+        storeScroll: storeName.scrollWidth
+      };
+    });
+    expect(cartTextLayout.panel).toBeLessThanOrEqual(cartTextLayout.viewport + 1);
+    expect(cartTextLayout.content).toBeLessThanOrEqual(cartTextLayout.client + 1);
+    expect(cartTextLayout.itemScroll).toBeLessThanOrEqual(cartTextLayout.itemClient + 1);
+    expect(cartTextLayout.itemHeight).toBeGreaterThan(cartTextLayout.itemLineHeight * 2);
+    expect(cartTextLayout.itemWrap).toBe("anywhere");
+    expect(cartTextLayout.storeScroll).toBeLessThanOrEqual(cartTextLayout.storeClient + 1);
+  }
   await page.keyboard.press("Escape");
   await expect(cart).toHaveCount(0);
 });
