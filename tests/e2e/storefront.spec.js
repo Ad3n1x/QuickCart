@@ -212,6 +212,7 @@ test("storefront My Orders expands only the selected order details dropdown", as
       items: [{ id: "qa-shirt", name: "Second order item", price: 3200, quantity: 1 }]
     }
   ];
+  await page.setViewportSize({ width: 320, height: 740 });
   await page.addInitScript(savedOrders => {
     for (const order of savedOrders) localStorage.setItem("qc_order_token:" + order.id, "c".repeat(64));
     localStorage.setItem("qc_guest_orders:" + savedOrders[0].storeId, JSON.stringify(savedOrders));
@@ -221,6 +222,14 @@ test("storefront My Orders expands only the selected order details dropdown", as
 
   const dialog = page.getByRole("dialog", { name: "My orders & updates" });
   await expect(dialog).toBeVisible();
+  const dimensions = await dialog.evaluate(node => ({
+    viewport: document.documentElement.clientWidth,
+    page: document.documentElement.scrollWidth,
+    dialog: node.clientWidth,
+    content: node.scrollWidth
+  }));
+  expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport + 1);
+  expect(dimensions.content).toBeLessThanOrEqual(dimensions.dialog + 1);
   const cards = dialog.locator(".customer-order-status-card");
   await expect(cards).toHaveCount(2);
   const first = cards.nth(0);
