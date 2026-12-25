@@ -2,6 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {LANGUAGE_OPTIONS,LANGUAGE_STORAGE_KEY,getIntlLocale,getLocaleDirection,getOpenGraphLocale,getStoredLocale,normalizeLocale,resolveTranslationRecord,shouldLocalizeDocumentAttribute,shouldSkipDocumentAttributeLocalization,shouldSkipDocumentLocalization,shouldSkipDocumentTextLocalization,translateText} from "../../src/lib/i18n.js";
 import {fmt,formatCurrency,formatDate,formatDateTime,formatNumber,formatTime} from "../../src/lib/format.js";
+import {landingLocaleSupplementRows} from "../../src/lib/landing-translations.js";
+import {appPageLocaleRows} from "../../src/lib/app-page-translations.js";
+import {demoPageLocaleRows} from "../../src/lib/demo-page-translations.js";
+import {storyExperienceLocaleRows} from "../../src/lib/story-experience-translations.js";
+import {pageCopyLocaleRows} from "../../src/lib/page-copy-translations.js";
+import {staticPageLocaleRows} from "../../src/lib/static-page-translations.js";
+import {pageMetadataLocaleRows} from "../../src/lib/page-metadata-translations.js";
 
 test("language catalog contains English, major global languages, and the core Nigerian set",()=>{
  const codes=LANGUAGE_OPTIONS.map(language=>language.code);
@@ -83,9 +90,16 @@ test("document localization translates UI attributes but never rewrites editable
  const textInput={matches:()=>false};
  assert.equal(shouldLocalizeDocumentAttribute(actionInput,"value"),true);
  assert.equal(shouldLocalizeDocumentAttribute(textInput,"value"),false);
- for(const attribute of ["aria-label","aria-description","aria-placeholder","aria-valuetext","aria-roledescription","placeholder","title","alt","content"]){
+ for(const attribute of ["aria-label","aria-description","aria-placeholder","aria-valuetext","aria-roledescription","placeholder","title","alt"]){
   assert.equal(shouldLocalizeDocumentAttribute(textInput,attribute),true,`${attribute} should be localized`);
  }
+ const descriptionMeta={tagName:"META",getAttribute:name=>name==="name"?"description":null};
+ const ogTitleMeta={tagName:"META",getAttribute:name=>name==="property"?"og:title":null};
+ const machineMeta={tagName:"META",getAttribute:name=>name==="name"?"robots":null};
+ assert.equal(shouldLocalizeDocumentAttribute(descriptionMeta,"content"),true);
+ assert.equal(shouldLocalizeDocumentAttribute(ogTitleMeta,"content"),true);
+ assert.equal(shouldLocalizeDocumentAttribute(machineMeta,"content"),false,"machine-readable metadata must not be rewritten");
+ assert.equal(shouldLocalizeDocumentAttribute(textInput,"content"),false,"generic content attributes must not be rewritten");
  assert.equal(shouldLocalizeDocumentAttribute(textInput,"style"),false);
  const textarea={isContentEditable:false,closest:selector=>selector.includes("textarea")?textarea:null};
  const editable={isContentEditable:true,closest:()=>null};
@@ -148,13 +162,16 @@ test("Marketplace dynamic titles, count plurals, and interpolated checkout copy 
   ["{failureCount} payment receipt upload failed; retry from the order result below.",{failureCount:"1"}],
   ["{failureCount} payment receipt uploads failed; retry from the order result below.",{failureCount:"3"}],
   ["Payment receipt sent to {storeName} for seller review. The seller must verify funds independently.",{storeName:"Northstar Studio"}],
+  ["Scanning receipt text… {progress}%",{progress:"47"}],
+  ["OCR found {detectedSignals}. This is only a text screen; the seller must still confirm the funds.",{detectedSignals:"amount and transaction"}],
+  ["Buyer uploaded {fileName}",{fileName:"my-receipt.png"}],
   ["🛍️ NEW ORDER — {storeName}",{storeName:"Northstar Studio"}],
  ];
  for(const language of LANGUAGE_OPTIONS){
   for(const [source,values] of samples){
    const translated=translateText(source,language.code,values);
    assert.ok(translated.length>0,`${language.code} returned empty copy for ${source}`);
-   assert.doesNotMatch(translated,/\{(?:orderId|orderCount|receiptCount|dayCount|savedCount|step|time|total|itemCount|stockCount|productName|imageCount|query|failureCount|storeName)\}/,`${language.code} left a placeholder in ${translated}`);
+   assert.doesNotMatch(translated,/\{(?:orderId|orderCount|receiptCount|dayCount|savedCount|step|time|total|itemCount|stockCount|productName|imageCount|query|failureCount|storeName|progress|detectedSignals|fileName)\}/,`${language.code} left a placeholder in ${translated}`);
    for(const value of Object.values(values))assert.ok(translated.includes(value),`${language.code} lost ${value} in ${translated}`);
   }
  }
@@ -165,6 +182,9 @@ test("Marketplace dynamic titles, count plurals, and interpolated checkout copy 
  assert.equal(translateText("{failureCount} payment receipt upload failed; retry from the order result below.","fr",{failureCount:"1"}),"L’envoi de 1 reçu de paiement a échoué ; réessayez depuis le résultat de la commande ci-dessous.");
  assert.equal(translateText("{failureCount} payment receipt uploads failed; retry from the order result below.","fr",{failureCount:"3"}),"L’envoi de 3 reçus de paiement a échoué ; réessayez depuis le résultat de la commande ci-dessous.");
  assert.equal(translateText("Payment receipt sent to {storeName} for seller review. The seller must verify funds independently.","fr",{storeName:"Northstar Studio"}),"Reçu de paiement envoyé à Northstar Studio pour vérification par le vendeur. Celui-ci doit confirmer lui-même la réception des fonds.");
+ assert.equal(translateText("Scanning receipt text… {progress}%","yo-NG",{progress:"47"}),"A ń ṣàyẹ̀wò ọ̀rọ̀ inú risiti… 47%");
+ assert.equal(translateText("OCR found {detectedSignals}. This is only a text screen; the seller must still confirm the funds.","fr",{detectedSignals:"amount and transaction"}),"L’OCR a trouvé amount and transaction. Il s’agit uniquement d’un contrôle du texte ; le vendeur doit tout de même confirmer la réception des fonds.");
+ assert.equal(translateText("Buyer uploaded {fileName}","yo-NG",{fileName:"my-receipt.png"}),"Oníbàárà ti gbé my-receipt.png sókè");
  assert.equal(translateText("QUICKCART ORDER","fr"),"COMMANDE QUICKCART");
  assert.equal(translateText("Fulfilment","yo-NG"),"Ìmúṣẹ àṣẹ");
 });
@@ -190,6 +210,25 @@ test("buyer Marketplace and order-tracking labels stay localized across every su
    const translated=translateText(label,language.code);
    assert.ok(translated.length>0,`${language.code} returned empty text for ${label}`);
    assert.notEqual(translated,label,`${language.code} left buyer copy untranslated: ${label}`);
+  }
+ }
+});
+
+test("landing navigation, hero, preview, features, FAQ, and footer copy localize in every supported language",()=>{
+ const existingLandingCopy=[
+  "SELLING ONLINE, SIMPLIFIED","Everything you need to sell simply.",
+  "Give your social audience somewhere better to buy.",
+  "Commerce for everyone, with practical tools that help small businesses sell and grow.",
+  "QuickCart by AD3N1X is an independent project, separate from quickcart.ng.",
+  "Explore marketplace","Create my store","Secure order tracking","Free to start",
+  "Mobile-first","FAQ","View source","Marketplace","Sign in",
+  "Clear answers for sellers and shoppers."
+ ];
+ const sources=new Set([...landingLocaleSupplementRows.map(([source])=>source),...existingLandingCopy]);
+ for(const language of LANGUAGE_OPTIONS.slice(1)){
+  for(const source of sources){
+   const translated=translateText(source,language.code);
+   assert.notEqual(translated,source,`${language.code} left landing copy in English: ${source}`);
   }
  }
 });
@@ -312,4 +351,59 @@ test("currency, number, and date formatters respect the chosen locale",()=>{
  assert.ok(formatDateTime(instant,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"},"yo-NG"));
  assert.ok(formatDate(instant,{weekday:"short"},"ha-NG"));
  assert.notEqual(formatCurrency(1234.5,"USD","en-NG"),formatCurrency(1234.5,"USD","fr"));
+});
+
+test("supplemental page translation catalogs are well-formed and cover critical page copy",()=>{
+ const indexedRows=[...appPageLocaleRows,...demoPageLocaleRows,...storyExperienceLocaleRows];
+ assert.ok(indexedRows.length>0);
+ for(const [source,translations] of indexedRows){
+  assert.equal(translations.length,10,`expected 10 locale values for ${source}`);
+  assert.ok(translations.every(value=>typeof value==="string"&&value.trim()),`empty translation for ${source}`);
+ }
+ const knownLanguages=new Set(LANGUAGE_OPTIONS.map(({code})=>code));
+ for(const rows of [pageCopyLocaleRows,staticPageLocaleRows,pageMetadataLocaleRows]){
+  for(const [source,translations] of rows){
+   assert.ok(source.trim(),"translation row has an empty source");
+   for(const [language,value] of Object.entries(translations)){
+    assert.ok(knownLanguages.has(language),`unknown locale ${language} for ${source}`);
+    assert.ok(typeof value==="string"&&value.trim(),`empty ${language} translation for ${source}`);
+   }
+  }
+ }
+ const sources=[
+  "Create your first store.","This opens WhatsApp to this seller’s contact number, not a shared QuickCart inbox. Review or edit the message there and choose Send; QuickCart never sends it automatically.",
+  "Open seller workspace","Your administrator account is active. Sign in to continue.","This reset link is missing or invalid. Request a new one.",
+  "Give your assistant the right access.","Search products or SKU","Customer next step","Add expense",
+  "Verification code","Category","Customer name","Customer phone","Catalogue product ID","Reference (optional)","Supplier name","Supplier phone","Supplier ID","Product ID","Unit cost (NGN)","Courier name","Courier phone","Tracking reference","Discount percentage (max 30)","Store name","Store URL slug","Price (NGN)","Variants","Product emoji","Customer phone number","Customer email (optional)","Unit price (NGN)","Store slug","Tagline","Store contact phone (optional)","Delivery fee","Payment / bank details","Payment QR image URL","Create your first code above.","SELLER WORKSPACE PREVIEW","Price (USD)","Units","New today","This month","Courier / delivery contact","Entries","New expense amount (USD)","Draft","Invoice amount (USD)","Suppliers","Open purchase orders","Active codes","Referral visits","Discount (%)","Recorded sales","Seller fulfilment and payment status refresh automatically while you’re here.","YOUR ORDER","Review your cart and checkout details before placing your order.",
+  "QuickCart by AD3N1X — Frequently asked questions","What the product currently supports",
+  "Meet QuickCart by AD3N1X: an independent business and shopping platform connecting shoppers with sellers and giving businesses practical storefront and order tools.","About QuickCart by AD3N1X",
+  "A global commerce platform for shoppers, independent sellers and businesses of every size. Created by AD3N1X, with practical tools for small businesses.",
+  "Answers about QuickCart by AD3N1X: seller storefronts, marketplace discovery, product and order management, secure order tracking, payments and fulfilment.",
+  "QuickCart by AD3N1X is a global commerce platform connecting shoppers with independent sellers and giving businesses tools for storefronts, product catalogues and order management.",
+  "QuickCart by AD3N1X — Global commerce platform","Discover participating independent sellers and give your business a shareable storefront with practical product, inventory and order-management tools.",
+  "A global commerce platform for independent sellers, shoppers and businesses of every size. Created by AD3N1X.",
+  "QuickCart by AD3N1X — global commerce for shoppers, sellers and businesses of every size",
+  "Save expense","Referral codes","Referral links","Approve suggestion","Clear product search","Print receipt","Small, Medium, Large","from ATLAPay","or","Interactive product showcase","Full order details","Order details","Progress, items, payment and seller actions are shown below","View progress, items, payment and seller actions","Hide details","View details","Estimated order summary","LIVE ORDER TRACKING","Hide full order tracking","Open full order tracking","Pickup progress","Delivery progress","Order","Password","· SAMPLE DATA","· Public store preview","· 1 item ·","Country calling code","Local phone number","Buyer uploaded {fileName}","Main navigation",
+  "QuickCart by AD3N1X is a web-based commerce platform. Sellers can create shareable online storefronts, manage product catalogues and customer orders, and update fulfilment status. Shoppers can discover products, place orders and track seller progress.",
+  "Does QuickCart process or hold customer payments?","Opening your storefront…"
+ ];
+ for(const language of LANGUAGE_OPTIONS.slice(1)){
+  for(const source of sources){
+   const value=translateText(source,language.code);
+   assert.ok(value&&typeof value==="string",`${language.code} returned empty copy for ${source}`);
+   assert.notEqual(value,source,`${language.code} left critical page copy untranslated: ${source}`);
+  }
+  const stock=translateText("Selected product · {stockCount} units currently recorded",language.code,{stockCount:"12"});
+  assert.ok(stock.includes("12"),`${language.code} lost the quantity in ${stock}`);
+  const featureName=translateText("Product catalogue",language.code);
+  const heading=translateText("Step inside the {featureName} experience.",language.code,{featureName});
+  assert.ok(heading.includes(featureName),`${language.code} lost the feature name in ${heading}`);
+  assert.ok(translateText("Payment receipt sent to {storeName} for seller review. The seller must verify funds independently.",language.code,{storeName:"Northstar Studio"}).includes("Northstar Studio"),`${language.code} changed a store name`);
+ }
+ assert.equal(translateText("QuickCart by AD3N1X","fr"),"QuickCart by AD3N1X");
+ assert.equal(translateText("Noma Fashion House","yo-NG"),"Noma Fashion House");
+ assert.equal(translateText("Northstar Studio","fr"),"Northstar Studio");
+ assert.equal(translateText("QC-2048","fr"),"QC-2048");
+ assert.equal(translateText("Streamable HTTP","fr"),"Streamable HTTP");
+ assert.ok(translateText("the Ad3n1x/QuickCart repository","fr").includes("Ad3n1x/QuickCart"));
 });

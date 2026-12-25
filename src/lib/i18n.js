@@ -1,4 +1,11 @@
 import React,{createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
+import {landingLocaleSupplementRows} from "./landing-translations.js";
+import {appPageLocaleRows} from "./app-page-translations.js";
+import {demoPageLocaleRows} from "./demo-page-translations.js";
+import {storyExperienceLocaleRows} from "./story-experience-translations.js";
+import {pageCopyLocaleRows} from "./page-copy-translations.js";
+import {staticPageLocaleRows} from "./static-page-translations.js";
+import {pageMetadataLocaleRows} from "./page-metadata-translations.js";
 
 export const LANGUAGE_STORAGE_KEY="quickcart_language";
 export const LANGUAGE_OPTIONS=[
@@ -1492,6 +1499,28 @@ for(const [source,translations] of buyerLocaleSupplementRows){
  }
 }
 
+for(const [source,translations] of landingLocaleSupplementRows){
+ for(const [language,value] of Object.entries(translations)){
+  const existing=commonTranslations[language]?.[source];
+  if((existing===undefined||existing===source)&&value!==source)commonTranslations[language][source]=value;
+ }
+}
+for(const rows of [appPageLocaleRows,demoPageLocaleRows,storyExperienceLocaleRows]){
+ for(const [source,translations] of rows){
+  extendedLocaleColumns.forEach((language,index)=>{
+   const value=translations[index],existing=commonTranslations[language]?.[source];
+   if((existing===undefined||existing===source)&&value&&value!==source)commonTranslations[language][source]=value;
+  });
+ }
+}
+for(const rows of [pageCopyLocaleRows,staticPageLocaleRows,pageMetadataLocaleRows]){
+ for(const [source,translations] of rows){
+  for(const [language,value] of Object.entries(translations)){
+   const existing=commonTranslations[language]?.[source];
+   if((existing===undefined||existing===source)&&value&&value!==source)commonTranslations[language][source]=value;
+  }
+ }
+}
 
 const context=createContext(null);
 export function getStoredLocale(){
@@ -1586,8 +1615,14 @@ const actionInputValueSelector='input[type="button"],input[type="submit"],input[
 const localizationSkipSelector='script,style,noscript,code,pre,[translate="no"],[data-no-localize]';
 const localizationSkipTextSelector='textarea,[contenteditable]:not([contenteditable="false"])';
 
+const localizedMetaContentNames=new Set(["description","og:title","og:description","og:image:alt","twitter:title","twitter:description"]);
 export function shouldLocalizeDocumentAttribute(element,name){
  if(name==="value")return Boolean(element?.matches?.(actionInputValueSelector));
+ if(name==="content"){
+  if(element?.tagName?.toLowerCase()!=="meta")return false;
+  const key=String(element.getAttribute?.("name")||element.getAttribute?.("property")||"").trim().toLowerCase();
+  return localizedMetaContentNames.has(key);
+ }
  return localizedAttributes.includes(name);
 }
 
@@ -1676,6 +1711,8 @@ export function LanguageProvider({children}){
   const root=document.documentElement;
   root.lang=locale;
   root.dir=getLocaleDirection(locale);
+  const openGraphLocale=document.querySelector('meta[property="og:locale"]');
+  if(openGraphLocale)openGraphLocale.content=getOpenGraphLocale(locale);
  },[locale]);
  useEffect(()=>{
   const sync=e=>{if(e.key===LANGUAGE_STORAGE_KEY){runtimeLocale=e.newValue?normalizeLocale(e.newValue):null;setLocaleState(runtimeLocale||getStoredLocale())}};

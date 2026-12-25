@@ -2,7 +2,8 @@ import React,{useEffect,useRef,useState} from "react";
 import { Check,ChevronLeft,Download,Menu,Package,Settings,ShoppingBag,Store,Tag,TrendingUp,X } from "lucide-react";
 import { Logo } from "../../components/common/SharedUI.jsx";
 import { BASE } from "../../lib/navigation.js";
-import {fmt} from "../../lib/format.js";
+import {fmt,formatNumber} from "../../lib/format.js";
+import {useI18n} from "../../lib/i18n.js";
 import "../../styles/landing-navigation.css";
 
 const LANDING_SCROLL_KEY="qc_landing_y";
@@ -37,6 +38,7 @@ const FAQS=[
 ];
 
 function Landing({onAuth,onMarketplace,canInstall,onInstall}){
+ const{t,intlLocale}=useI18n();
  const[menuOpen,setMenuOpen]=useState(false);
  const navRef=useRef(null),menuToggleRef=useRef(null);
  useEffect(()=>{
@@ -94,25 +96,25 @@ function Landing({onAuth,onMarketplace,canInstall,onInstall}){
   onMarketplace();
  };
  const handleAuth=mode=>{closeMenu();onAuth?.(mode)};
- return <div className="landing-redesign">
-  <a className="landing-skip-link" href="#landing-main-content">Skip to main content</a>
-  <nav ref={navRef} className="landing-primary-nav" aria-label="Primary navigation">
-   <a className="landing-primary-brand" href={HOME_HREF} aria-label="QuickCart homepage" onClick={handleHomeClick}>
+ return <div className="landing-redesign" data-no-localize>
+  <a className="landing-skip-link" href="#landing-main-content">{t("Skip to main content")}</a>
+  <nav ref={navRef} className="landing-primary-nav" aria-label={t("Primary navigation")}>
+   <a className="landing-primary-brand" href={HOME_HREF} aria-label={t("QuickCart homepage")} onClick={handleHomeClick}>
     <span className="landing-primary-logo" aria-hidden="true"><Logo size={36}/></span>
-    <span className="landing-primary-brand-name">QuickCart</span>
-    <span className="landing-primary-credit"><span>by</span> AD3N1X</span>
+    <span className="landing-primary-brand-name" translate="no">QuickCart</span>
+    <span className="landing-primary-credit"><span>{t("by")}</span> <span translate="no">AD3N1X</span></span>
    </a>
    <div id="landing-primary-links" className={"landing-primary-links"+(menuOpen?" is-open":"")}>
-    <a className="landing-primary-link" href={LIVE_DEMO_HREF} onClick={closeMenu}>Live demo</a>
-    <a className="landing-primary-link" href="#features" onClick={event=>handleSectionClick(event,"features")}>Features</a>
-    <a className="landing-primary-link" href="#how" onClick={event=>handleSectionClick(event,"how")}>How it works</a>
-    <a className="landing-primary-link" href="#faq" onClick={event=>handleSectionClick(event,"faq")}>FAQ</a>
-    <a className="landing-primary-link" href={MARKETPLACE_HREF} onClick={handleMarketplaceClick}>Marketplace</a>
+    <a className="landing-primary-link" href={LIVE_DEMO_HREF} onClick={closeMenu}>{t("Live demo")}</a>
+    <a className="landing-primary-link" href="#features" onClick={event=>handleSectionClick(event,"features")}>{t("Features")}</a>
+    <a className="landing-primary-link" href="#how" onClick={event=>handleSectionClick(event,"how")}>{t("How it works")}</a>
+    <a className="landing-primary-link" href="#faq" onClick={event=>handleSectionClick(event,"faq")}>{t("FAQ")}</a>
+    <a className="landing-primary-link" href={MARKETPLACE_HREF} onClick={handleMarketplaceClick}>{t("Marketplace")}</a>
    </div>
    <div className="landing-primary-actions">
-    <button type="button" className="ghost-button landing-sign-in" onClick={()=>handleAuth("login")}>Sign in</button>
-    <button type="button" className="primary-button landing-get-started" onClick={()=>handleAuth("signup")}>Get started</button>
-    <button ref={menuToggleRef} type="button" className="landing-menu-toggle" aria-label={menuOpen?"Close navigation menu":"Open navigation menu"} aria-expanded={menuOpen} aria-controls="landing-primary-links" onClick={()=>setMenuOpen(open=>!open)}>
+    <button type="button" className="ghost-button landing-sign-in" onClick={()=>handleAuth("login")}>{t("Sign in")}</button>
+    <button type="button" className="primary-button landing-get-started" onClick={()=>handleAuth("signup")}>{t("Get started")}</button>
+    <button ref={menuToggleRef} type="button" className="landing-menu-toggle" aria-label={t(menuOpen?"Close navigation menu":"Open navigation menu")} aria-expanded={menuOpen} aria-controls="landing-primary-links" onClick={()=>setMenuOpen(open=>!open)}>
      {menuOpen?<X size={18} aria-hidden="true"/>:<Menu size={18} aria-hidden="true"/>}
     </button>
    </div>
@@ -120,63 +122,63 @@ function Landing({onAuth,onMarketplace,canInstall,onInstall}){
   <main id="landing-main-content" className="landing-main-content" tabIndex={-1}>
    <section className="landing-hero">
     <div className="landing-copy">
-     <span className="eyebrow">SELLING ONLINE, SIMPLIFIED</span>
-     <h1>Turn your audience into a real storefront.</h1>
-     <p>Build a mobile-first store, manage products and orders, and give every customer a clear path from cart to secure order tracking.</p>
+     <span className="eyebrow">{t("SELLING ONLINE, SIMPLIFIED")}</span>
+     <h1>{t("Turn your audience into a real storefront.")}</h1>
+     <p>{t("Build a mobile-first store, manage products and orders, and give every customer a clear path from cart to secure order tracking.")}</p>
      <div className="landing-actions">
-      <button type="button" className="primary-button big" onClick={()=>handleAuth("signup")}>Create my store <ChevronLeft size={17} style={{transform:"rotate(180deg)"}} aria-hidden="true"/></button>
-      <a className="ghost-button big" href="#features" onClick={event=>handleSectionClick(event,"features")}>Explore features</a>
-      <a className="ghost-button big" href={MARKETPLACE_HREF} onClick={handleMarketplaceClick}>Explore marketplace</a>
+      <button type="button" className="primary-button big" onClick={()=>handleAuth("signup")}>{t("Create my store")} <ChevronLeft size={17} style={{transform:"rotate(180deg)"}} aria-hidden="true"/></button>
+      <a className="ghost-button big" href="#features" onClick={event=>handleSectionClick(event,"features")}>{t("Explore features")}</a>
+      <a className="ghost-button big" href={MARKETPLACE_HREF} onClick={handleMarketplaceClick}>{t("Explore marketplace")}</a>
      </div>
-     {canInstall&&<button type="button" className="landing-install" onClick={onInstall}><Download size={16} aria-hidden="true"/> Install QuickCart</button>}
-     <div className="landing-proof"><span><Check size={14} aria-hidden="true"/> Mobile-first</span><span><Check size={14} aria-hidden="true"/> Secure order tracking</span><span><Check size={14} aria-hidden="true"/> Free to start</span></div>
+     {canInstall&&<button type="button" className="landing-install" onClick={onInstall}><Download size={16} aria-hidden="true"/> {t("Install QuickCart")}</button>}
+     <div className="landing-proof"><span><Check size={14} aria-hidden="true"/> {t("Mobile-first")}</span><span><Check size={14} aria-hidden="true"/> {t("Secure order tracking")}</span><span><Check size={14} aria-hidden="true"/> {t("Free to start")}</span></div>
     </div>
     <div className="landing-preview">
      <div className="preview-window">
       <div className="preview-bar" aria-hidden="true"><i/><i/><i/></div>
       <div className="preview-shell">
-       <aside aria-hidden="true"><div className="preview-brand"><Logo size={29}/><strong>QuickCart</strong></div>{["Overview","Products","Orders","Analytics"].map(label=><span key={label} className={label==="Overview"?"active":""}>{label}</span>)}</aside>
+       <aside aria-hidden="true"><div className="preview-brand"><Logo size={29}/><strong translate="no">QuickCart</strong></div>{["Overview","Products","Orders","Analytics"].map(label=><span key={label} className={label==="Overview"?"active":""}>{t(label)}</span>)}</aside>
        <div className="preview-main">
-        <span className="eyebrow">ILLUSTRATIVE DASHBOARD PREVIEW</span>
-        <h3>Good to see you.</h3>
-        <p>Sample interface preview. Figures shown here are illustrative, not live customer or sales data.</p>
-        <div className="preview-stats"><div><small>Revenue</small><strong>{fmt(128500)}</strong></div><div><small>Orders</small><strong>42</strong></div><div><small>Products</small><strong>18</strong></div></div>
-        <div className="preview-order"><b>Recent orders</b><span>View all</span><div><strong>Amaka</strong><span>{fmt(18000)}</span></div><div><strong>David</strong><span>{fmt(24500)}</span></div></div>
+        <span className="eyebrow">{t("ILLUSTRATIVE DASHBOARD PREVIEW")}</span>
+        <h3>{t("Good to see you.")}</h3>
+        <p>{t("Sample interface preview. Figures shown here are illustrative, not live customer or sales data.")}</p>
+        <div className="preview-stats"><div><small>{t("Revenue")}</small><strong>{fmt(128500,intlLocale)}</strong></div><div><small>{t("Orders")}</small><strong>{formatNumber(42,intlLocale)}</strong></div><div><small>{t("Products")}</small><strong>{formatNumber(18,intlLocale)}</strong></div></div>
+        <div className="preview-order"><b>{t("Recent orders")}</b><span>{t("View all")}</span><div><strong translate="no">Amaka</strong><span>{fmt(18000,intlLocale)}</span></div><div><strong translate="no">David</strong><span>{fmt(24500,intlLocale)}</span></div></div>
        </div>
       </div>
      </div>
     </div>
    </section>
    <section className="landing-section" id="features" tabIndex={-1}>
-    <div className="section-heading"><span className="eyebrow">BUILT FOR SELLERS</span><h2>Everything you need to sell simply.</h2><p>One workspace from product listing through customer orders.</p></div>
-    <div className="feature-grid">{FEATURES.map(([title,description,Icon])=><article key={title}><div className="feature-icon"><Icon size={18}/></div><h3>{title}</h3><p>{description}</p></article>)}</div>
+    <div className="section-heading"><span className="eyebrow">{t("BUILT FOR SELLERS")}</span><h2>{t("Everything you need to sell simply.")}</h2><p>{t("One workspace from product listing through customer orders.")}</p></div>
+    <div className="feature-grid">{FEATURES.map(([title,description,Icon])=><article key={title}><div className="feature-icon"><Icon size={18}/></div><h3>{t(title)}</h3><p>{t(description)}</p></article>)}</div>
    </section>
    <section className="landing-section" id="how" tabIndex={-1}>
-    <div className="section-heading"><span className="eyebrow">HOW IT WORKS</span><h2>From idea to checkout in three steps.</h2></div>
-    <div className="steps-grid">{STEPS.map(([number,title,description])=><article key={number}><b>{number}</b><h3>{title}</h3><p>{description}</p></article>)}</div>
+    <div className="section-heading"><span className="eyebrow">{t("HOW IT WORKS")}</span><h2>{t("From idea to checkout in three steps.")}</h2></div>
+    <div className="steps-grid">{STEPS.map(([number,title,description])=><article key={number}><b>{formatNumber(Number(number),intlLocale).padStart(2,formatNumber(0,intlLocale))}</b><h3>{t(title)}</h3><p>{t(description)}</p></article>)}</div>
    </section>
    <section className="landing-cta">
-    <div><span className="eyebrow">READY WHEN YOU ARE</span><h2>Give your social audience somewhere better to buy.</h2></div>
-    <button type="button" className="primary-button big" onClick={()=>handleAuth("signup")}>Start selling</button>
+    <div><span className="eyebrow">{t("READY WHEN YOU ARE")}</span><h2>{t("Give your social audience somewhere better to buy.")}</h2></div>
+    <button type="button" className="primary-button big" onClick={()=>handleAuth("signup")}>{t("Start selling")}</button>
    </section>
    <section className="landing-section" id="faq" tabIndex={-1}>
-    <div className="section-heading"><span className="eyebrow">QUICKCART FAQ</span><h2>Clear answers for sellers and shoppers.</h2></div>
-    <div className="faq-grid">{FAQS.map(([question,answer])=><details key={question}><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p></details>)}</div>
+    <div className="section-heading"><span className="eyebrow">{t("QUICKCART FAQ")}</span><h2>{t("Clear answers for sellers and shoppers.")}</h2></div>
+    <div className="faq-grid">{FAQS.map(([question,answer])=><details key={question}><summary>{t(question)}<span aria-hidden="true">+</span></summary><p>{t(answer)}</p></details>)}</div>
    </section>
   </main>
   <footer className="landing-footer">
-   <a className="landing-footer-home" href={HOME_HREF} aria-label="QuickCart homepage" onClick={handleHomeClick}><span aria-hidden="true"><Logo size={30}/></span><strong>QuickCart</strong></a>
-   <small className="landing-footer-summary">Commerce for everyone, with practical tools that help small businesses sell and grow.</small>
-   <nav className="landing-footer-nav" aria-label="Footer navigation">
-    <a href={LIVE_DEMO_HREF}>Live demo</a>
-    <a href="#features" onClick={event=>handleSectionClick(event,"features")}>Features</a>
-    <a href="#how" onClick={event=>handleSectionClick(event,"how")}>How it works</a>
-    <a href="#faq" onClick={event=>handleSectionClick(event,"faq")}>FAQ</a>
-    <a href={MARKETPLACE_HREF} onClick={handleMarketplaceClick}>Marketplace</a>
+   <a className="landing-footer-home" href={HOME_HREF} aria-label={t("QuickCart homepage")} onClick={handleHomeClick}><span aria-hidden="true"><Logo size={30}/></span><strong translate="no">QuickCart</strong></a>
+   <small className="landing-footer-summary">{t("Commerce for everyone, with practical tools that help small businesses sell and grow.")}</small>
+   <nav className="landing-footer-nav" aria-label={t("Footer navigation")}>
+    <a href={LIVE_DEMO_HREF}>{t("Live demo")}</a>
+    <a href="#features" onClick={event=>handleSectionClick(event,"features")}>{t("Features")}</a>
+    <a href="#how" onClick={event=>handleSectionClick(event,"how")}>{t("How it works")}</a>
+    <a href="#faq" onClick={event=>handleSectionClick(event,"faq")}>{t("FAQ")}</a>
+    <a href={MARKETPLACE_HREF} onClick={handleMarketplaceClick}>{t("Marketplace")}</a>
    </nav>
    <div className="landing-footer-meta">
-    <small className="dev-credit">Designed &amp; developed by <strong>AD3N1X</strong></small>
-    <small>QuickCart by AD3N1X is an independent project, separate from quickcart.ng. <a href="https://github.com/Ad3n1x/QuickCart">View source</a> · <a href="https://ad3n1x.github.io/QuickCart/faq.html">Product identity FAQ</a></small>
+    <small className="dev-credit">{t("Designed & developed by")} <strong translate="no">AD3N1X</strong></small>
+    <small>{t("QuickCart by AD3N1X is an independent project, separate from quickcart.ng.")} <a href="https://github.com/Ad3n1x/QuickCart">{t("View source")}</a> · <a href="https://ad3n1x.github.io/QuickCart/faq.html">{t("Product identity FAQ")}</a></small>
    </div>
   </footer>
  </div>;
