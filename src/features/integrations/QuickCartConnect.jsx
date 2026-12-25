@@ -229,9 +229,9 @@ export default function QuickCartConnect({audience="seller",store,customer}){
     return <article key={token.id} className="qc-connect-token-card">
      <div className="qc-connect-token-card-main">
       <span className={"qc-connect-token-status"+(active?" is-active":"")}>{active?"Active":token.revokedAt?"Revoked":"Expired"}</span>
-      <b>{token.name}</b>
+      <b data-no-localize>{token.name}</b>
       <small>Created {dateLabel(token.createdAt)} · Expires {dateLabel(token.expiresAt)}</small>
-      <span className="qc-connect-token-scopes">{(token.scopes||[]).map(scope=>scope.replace("quickcart:buyer:","").replace("quickcart:","")).join(" · ")||"No permissions listed"}</span>
+      <span className="qc-connect-token-scopes"><span data-no-localize>{(token.scopes||[]).map(scope=>scope.replace("quickcart:buyer:","").replace("quickcart:","")).join(" · ")}</span>{!(token.scopes||[]).length&&"No permissions listed"}</span>
      </div>
      {active&&<button type="button" className="qc-connect-revoke" onClick={()=>revoke(token.id)}><Trash2 size={14}/> Revoke</button>}
     </article>;
@@ -243,7 +243,7 @@ export default function QuickCartConnect({audience="seller",store,customer}){
    <ol>
     <li>Copy the server URL above and generate a token.</li>
     <li>Open your AI client's <b>MCP / Connectors</b> settings and choose <b>Add custom server</b>.</li>
-    <li>Choose <b>Streamable HTTP</b> transport. Set authentication to <b>Bearer token</b> and paste your token.</li>
+    <li>Choose <b data-no-localize>Streamable HTTP</b> transport. Set authentication to <b data-no-localize>Bearer token</b> and paste your token.</li>
     <li>If a header is requested, use <code>Authorization: Bearer YOUR_TOKEN</code> or <code>x-api-key: YOUR_TOKEN</code>.</li>
     <li>Save the connection, approve the requested tools, then ask your assistant to test it.</li>
    </ol>
