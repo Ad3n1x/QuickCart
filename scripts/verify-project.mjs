@@ -10,7 +10,19 @@ function check(label, test) {
 }
 
 const packageJson = JSON.parse(read("package.json"));
+const workflowFiles = readdirSync(resolve(process.cwd(), ".github/workflows")).filter((file) => file.endsWith(".yml"));
+const workflowNodeMajors = workflowFiles.flatMap((file) =>
+  readFileSync(resolve(process.cwd(), ".github/workflows", file), "utf8")
+    .split("\n")
+    .filter((line) => line.trimStart().startsWith("node-version:"))
+    .map((line) => Number.parseInt(line.split(":")[1].trim().replaceAll("\"", "").replaceAll("'", ""), 10))
+);
+const packageNodeMajor = Number.parseInt(packageJson.engines?.node?.split(">=")[1], 10);
 const html = read("index.html");
+
+check("GitHub Actions use the Node.js major declared by package.json",
+  packageNodeMajor > 0 && workflowNodeMajors.length > 0 &&
+  workflowNodeMajors.every((major) => major === packageNodeMajor));
 const main = read("src/main.jsx");
 const apiClient = read("src/lib/api.js");
 const app = [read("src/App.jsx"), read("src/app/App.jsx"), read("src/lib/order-utils.js"), read("src/lib/identity.js"), read("src/lib/navigation.js"), read("src/lib/shared-cart.js"), read("src/features/dashboard/DashboardViews.jsx"), read("src/features/storefront/PublicStore.jsx"), read("src/lib/checkout-id.js"), read("src/lib/cart-quantity.js"), read("src/features/auth/AuthViews.jsx"), read("src/features/auth/PasswordRecovery.jsx"), read("src/features/marketing/Landing.jsx"), read("src/features/receipts/ReceiptScanner.jsx"), read("src/features/receipts/OrderReceiptModal.jsx"), read("src/components/common/SharedUI.jsx"), read("src/components/forms/PhoneField.jsx")].join("\n");

@@ -8,7 +8,7 @@ import { api } from "../../lib/api.js";
 import { BASE,go } from "../../lib/navigation.js";
 import { body } from "../../lib/json.js";
 import { fmt,formatDateTime,formatNumber,formatTime } from "../../lib/format.js";
-import { useI18n } from "../../lib/i18n.js";
+import { getLocaleDirection,translateText,useI18n } from "../../lib/i18n.js";
 import { emailOf } from "../../lib/identity.js";
 import { orderDisplayTotal,dedupeCustomerOrders,mergeCustomerOrderStatus } from "../../lib/order-utils.js";
 import { printReceiptDocument } from "../../lib/receipt.js";
@@ -32,10 +32,11 @@ const getPublicStoreAccentColor=value=>{
 };
 
 function StorefrontBrandMark({store}){
+ const {t}=useI18n();
  const[failed,setFailed]=useState(false);
  useEffect(()=>setFailed(false),[store?.id,store?.logo]);
  const logo=String(store?.logo||"").trim();
- return <span className="public-brand-mark">{logo&&!failed?<img src={logo} alt={store?.storeName?`${store.storeName} logo`:"Store logo"} onError={()=>setFailed(true)}/>:<Store size={20} strokeWidth={1.8} aria-hidden="true"/>}</span>;
+ return <span className="public-brand-mark">{logo&&!failed?<img src={logo} alt={store?.storeName?t("Logo for {storeName}",{storeName:store.storeName}):t("Store logo")} translate="no" onError={()=>setFailed(true)}/>:<Store size={20} strokeWidth={1.8} aria-hidden="true"/>}</span>;
 }
 const hideBrokenStorePhoto=event=>{
  event.currentTarget.style.display="none";
@@ -79,28 +80,43 @@ function CustomerReceiptScanner({value,onChange}){
  const hasData=Boolean(value.merchant||value.date||value.total||value.tax||value.receiptNo);
  return <details className="checkout-receipt" open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary><span><b>Optional receipt details (OCR only)</b><small>Text extraction only; it does not upload proof or verify payment. Use the payment receipt upload above to send proof to the seller.</small></span><span>{hasData?"Added":"Optional"}</span></summary><div className="checkout-receipt-body"><div className="receipt-drop"><input id="customer-receipt-file" type="file" accept="image/*" capture="environment" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";scan(file)}}/><label htmlFor="customer-receipt-file"><Upload size={18}/><strong>{busy?"Reading receipt…":"Scan for optional details"}</strong><span>This reads text only and does not submit payment proof. Use the dedicated payment receipt upload above.</span></label></div>{preview&&<img className="receipt-preview" src={preview} alt="Receipt preview"/>}{error&&<div className="form-error" role="status">{error}</div>}{hasData&&<div className="form-grid-2"><Field label="Merchant" value={value.merchant} onChange={e=>onChange({...value,merchant:e.target.value})}/><Field label="Date" value={value.date} onChange={e=>onChange({...value,date:e.target.value})}/><Field label="Amount" value={value.total} onChange={e=>onChange({...value,total:e.target.value})}/><Field label="Tax / VAT" value={value.tax} onChange={e=>onChange({...value,tax:e.target.value})}/><Field label="Receipt / reference" value={value.receiptNo} onChange={e=>onChange({...value,receiptNo:e.target.value})}/></div>}{text&&<details className="receipt-raw"><summary>View extracted text</summary><textarea rows="5" value={text} onChange={e=>setText(e.target.value)}/></details>}</div></details>
 }
-export function saveReceiptImage(order){
+export function saveReceiptImage(order,locale){
  if(!order)return;
  const width=1400,pad=90,line=58,items=Array.isArray(order.items)?order.items:[];
  const height=Math.max(720,430+items.length*line);
  const canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;
  const ctx=canvas.getContext("2d");if(!ctx)return;
+ const label=(message,values)=>translateText(message,locale,values),rtl=getLocaleDirection(locale)==="rtl";
+ const startX=rtl?width-pad:pad,endX=rtl?pad:width-pad;
+ ctx.direction=rtl?"rtl":"ltr";
+ ctx.textAlign=rtl?"right":"left";
  ctx.fillStyle="#fff";ctx.fillRect(0,0,width,height);
- ctx.fillStyle="#15221c";ctx.font="700 52px Arial";ctx.fillText(String(order.storeName||"QuickCart Store"),pad,82);
- ctx.font="600 30px Arial";ctx.fillStyle="#68736e";ctx.fillText("CUSTOMER RECEIPT",pad,132);
- ctx.fillStyle="#15221c";ctx.font="500 25px Arial";ctx.fillText("Order #"+String(order.id||"").slice(0,12),pad,210);
- ctx.fillText(order.createdAt?formatDateTime(order.createdAt):"—",pad,248);
+ ctx.fillStyle="#15221c";ctx.font="700 52px Arial";ctx.fillText(String(order.storeName||"QuickCart Store"),startX,82);
+ ctx.font="600 30px Arial";ctx.fillStyle="#68736e";ctx.fillText(label("Customer receipt"),startX,132);
+ ctx.fillStyle="#15221c";ctx.font="500 25px Arial";ctx.fillText(label("Order #{orderId}",{orderId:String(order.id||"").slice(0,12)}),startX,210);
+ ctx.fillText(order.createdAt?formatDateTime(order.createdAt,undefined,locale):"—",startX,248);
  let y=310;
- items.forEach(x=>{ctx.font="600 30px Arial";ctx.fillText((x.quantity||1)+"× "+String(x.name||"Item").slice(0,55),pad,y);ctx.textAlign="right";ctx.fillText(fmt(Number(x.price||0)*Number(x.quantity||1)),width-pad,y);ctx.textAlign="left";y+=line});
+ items.forEach(item=>{
+  const quantity=Number(item.quantity)||1;
+  ctx.font="600 30px Arial";
+  ctx.textAlign=rtl?"right":"left";
+  ctx.fillText(formatNumber(quantity,locale)+"× "+String(item.name||label("Item")).slice(0,55),startX,y);
+  ctx.textAlign=rtl?"left":"right";
+  ctx.fillText(fmt(Number(item.price||0)*quantity,locale),endX,y);
+  y+=line;
+ });
  ctx.strokeStyle="#15221c";ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(pad,y+14);ctx.lineTo(width-pad,y+14);ctx.stroke();
- ctx.font="700 40px Arial";ctx.fillText("TOTAL",pad,y+76);ctx.textAlign="right";ctx.fillText(fmt(orderDisplayTotal(order)),width-pad,y+76);ctx.textAlign="left";
- ctx.font="500 24px Arial";ctx.fillStyle="#68736e";ctx.fillText("Powered by QuickCart",pad,y+135);
+ ctx.font="700 40px Arial";ctx.textAlign=rtl?"right":"left";ctx.fillText(label("Total"),startX,y+76);
+ ctx.textAlign=rtl?"left":"right";ctx.fillText(fmt(orderDisplayTotal(order),locale),endX,y+76);
+ ctx.font="500 24px Arial";ctx.fillStyle="#68736e";ctx.textAlign="center";ctx.fillText(label("Powered by QuickCart"),width/2,y+135);
  const link=document.createElement("a");link.download="quickcart-receipt-"+String(order.id||"receipt").slice(0,12)+".png";link.href=canvas.toDataURL("image/png");link.click();
 }
 function CustomerReceiptCard({order}){
- const print=()=>printReceiptDocument(order,{storeName:order?.storeName,tagline:"Customer receipt"});
+ const {t,intlLocale}=useI18n();
+ const print=()=>printReceiptDocument(order,{storeName:order?.storeName,tagline:t("Customer receipt")});
  if(!order)return null;
- return <details open className="customer-receipt-card"><summary><FileText size={15}/> Receipt <span>#{String(order.id).slice(0,10)}</span></summary><div className="customer-receipt-paper"><div className="receipt-brand"><Logo size={30}/><div><strong>{order.storeName||"QuickCart Store"}</strong><small>Customer receipt</small></div></div><div className="receipt-meta"><span>Order #{String(order.id).slice(0,12)}</span><span>{order.createdAt?formatDateTime(order.createdAt):"—"}</span></div>{order.items?.map((x,i)=><div className="receipt-line" key={i}><span>{x.quantity||1}× {x.name}</span><strong>{fmt(Number(x.price||0)*Number(x.quantity||1))}</strong></div>)}<div className="receipt-total"><span>Total</span><strong>{fmt(orderDisplayTotal(order))}</strong></div>{order.receiptData&&(order.receiptData.merchant||order.receiptData.total||order.receiptData.receiptNo)&&<div className="receipt-foot">Payment receipt: {order.receiptData.merchant||"Uploaded"}{order.receiptData.total?" · "+order.receiptData.total:""}{order.receiptData.receiptNo?" · Ref "+order.receiptData.receiptNo:""}</div>}<div className="receipt-actions"><button className="primary-button" type="button" onClick={print}><Download size={15}/> Save PDF / Print</button><button className="ghost-button" type="button" onClick={()=>saveReceiptImage(order)}><ImageIcon size={15}/> Save image</button></div></div></details>}
+ const orderId=String(order.id||"").slice(0,12);
+ return <details open className="customer-receipt-card"><summary><FileText size={15}/>{t("Receipt")} <span>#{String(order.id).slice(0,10)}</span></summary><div className="customer-receipt-paper"><div className="receipt-brand"><Logo size={30}/><div><strong translate="no">{order.storeName||"QuickCart Store"}</strong><small>{t("Customer receipt")}</small></div></div><div className="receipt-meta"><span>{t("Order #{orderId}",{orderId})}</span><span>{order.createdAt?formatDateTime(order.createdAt,undefined,intlLocale):"—"}</span></div>{order.items?.map((item,index)=><div className="receipt-line" key={index}><span>{formatNumber(item.quantity||1,intlLocale)}× <span translate="no">{item.name}</span></span><strong>{fmt(Number(item.price||0)*Number(item.quantity||1),intlLocale)}</strong></div>)}<div className="receipt-total"><span>{t("Total")}</span><strong>{fmt(orderDisplayTotal(order),intlLocale)}</strong></div>{order.receiptData&&(order.receiptData.merchant||order.receiptData.total||order.receiptData.receiptNo)&&<div className="receipt-foot">{t("Payment receipt:")} {order.receiptData.merchant?<span translate="no">{order.receiptData.merchant}</span>:t("Uploaded")}{order.receiptData.total?<> · <span translate="no">{order.receiptData.total}</span></>:null}{order.receiptData.receiptNo?<> · {t("Reference")} <span translate="no">{order.receiptData.receiptNo}</span></>:null}</div>}<div className="receipt-actions"><button className="primary-button" type="button" onClick={print}><Download size={15}/> {t("Save PDF / Print")}</button><button className="ghost-button" type="button" onClick={()=>saveReceiptImage(order,intlLocale)}><ImageIcon size={15}/> {t("Save image")}</button></div></div></details>}
 function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onModifyOrder,onDismissOrder,onPaymentReceiptUploaded,pendingReceiptOrderId,pendingReceipt,checkoutReceiptError="",initialExpandedOrderId=""}){
  const {t,intlLocale}=useI18n();
  const trackingDetailsIdPrefix=useId();
@@ -153,7 +169,7 @@ function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onModifyOrd
       </div>
       <div className="customer-order-message"><strong>{t(label)}</strong><span>{t(message)}</span></div>
       {paymentReceiptRequired&&<div className="form-note customer-payment-proof" role="status"><strong>{paymentUnverified?(receiptUploaded?"Receipt submitted — awaiting seller review":"Payment receipt required"):"Payment verified"}</strong><span>{paymentUnverified?(receiptUploaded?(cashAtHandoff?"Your receipt is submitted. The seller must verify payment before the order can be completed.":"Your receipt is submitted. The seller must verify payment before fulfilment can proceed."):cashAtHandoff?"After paying the seller at pickup or delivery, upload the receipt here. The order cannot be completed until the seller verifies it.":"After paying, upload your transfer or payment receipt here. The seller must verify it before fulfilment can proceed."):"The seller has verified this payment."}</span>{checkoutReceiptError&&String(pendingReceiptOrderId)===String(o.id)&&<span className="payment-receipt-upload-error" role="alert">The checkout receipt upload did not complete: {checkoutReceiptError}</span>}{checkoutReceiptError&&String(pendingReceiptOrderId)===String(o.id)&&pendingReceipt&&!receiptUploaded&&<button className="ghost-button" type="button" disabled={receiptUploading===o.id} onClick={()=>uploadPaymentReceipt(o,pendingReceipt)}>{receiptUploading===o.id?(receiptStage==="checking"?"Checking receipt with OCR…":"Retrying receipt upload…"):"Retry selected receipt upload"}</button>}{!done&&!cancelled&&paymentUnverified&&<label className="ghost-button customer-payment-proof-upload" style={{position:"relative",overflow:"hidden"}}><Upload size={15}/>{receiptUploading===o.id?(receiptStage==="checking"?"Checking receipt with OCR…":"Uploading…"):receiptUploaded?"Replace receipt":"Upload payment receipt"}<input aria-label="Upload payment receipt" type="file" accept="image/jpeg,image/png,image/webp" disabled={receiptUploading===o.id||busy===o.id} style={{position:"absolute",inset:0,width:"100%",height:"100%",opacity:0,cursor:"pointer"}} onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value="";if(file)uploadPaymentReceipt(o,file)}}/></label>}</div>}
-      {["new","confirmed"].includes(o.status)&&<div className="customer-order-edit-controls"><div><strong>Need to change this order?</strong><span>You can increase or reduce quantities, or cancel before the seller starts processing it.</span></div><div className="customer-order-edit-items">{(o.items||[]).map(item=><div className="customer-order-edit-item" key={item.id}><span>{item.name}</span><div className="order-quantity-control"><button type="button" aria-label={"Decrease "+item.name} disabled={busy===o.id||Number(item.quantity)<=1} onClick={()=>modify(o,{action:"reduce",itemId:item.id})}>−</button><strong>{item.quantity}</strong><button type="button" aria-label={"Increase "+item.name} disabled={busy===o.id} onClick={()=>modify(o,{action:"increase",itemId:item.id})}>+</button></div></div>)}</div><button className="ghost-button customer-cancel-order" type="button" disabled={busy===o.id} onClick={()=>{if(window.confirm("Cancel this order? The item quantities will be returned to store stock."))modify(o,{action:"cancel"})}}>Cancel order</button></div>}
+      {["new","confirmed"].includes(o.status)&&<div className="customer-order-edit-controls"><div><strong>Need to change this order?</strong><span>You can increase or reduce quantities, or cancel before the seller starts processing it.</span></div><div className="customer-order-edit-items">{(o.items||[]).map(item=><div className="customer-order-edit-item" key={item.id}><span translate="no">{item.name}</span><div className="order-quantity-control" data-no-localize><button type="button" aria-label={t("Decrease {productName} quantity",{productName:item.name})} disabled={busy===o.id||Number(item.quantity)<=1} onClick={()=>modify(o,{action:"reduce",itemId:item.id})}>−</button><strong>{item.quantity}</strong><button type="button" aria-label={t("Increase {productName} quantity",{productName:item.name})} disabled={busy===o.id} onClick={()=>modify(o,{action:"increase",itemId:item.id})}>+</button></div></div>)}</div><button className="ghost-button customer-cancel-order" type="button" disabled={busy===o.id} onClick={()=>{if(window.confirm(t("Cancel this order? The item quantities will be returned to store stock.")))modify(o,{action:"cancel"})}}>Cancel order</button></div>}
       {isPickup&&ready&&<div className="customer-pickup-ready-note"><strong>{t("Ready For Pickup")}</strong><span>{t("Order #{orderId} is ready. Collect it from the store, then confirm your pickup below.",{orderId:String(o.id).slice(0,8)})}</span></div>}
       {isPickup&&preparing&&!done&&<div className="customer-pickup-wait-note"><span className="customer-pickup-dot" aria-hidden="true"/><span>{t("We’re waiting for the seller to mark this order ready. This status will update automatically.")}</span></div>}
       <div className="customer-order-actions">
@@ -166,8 +182,8 @@ function CustomerOrderStatus({orders,loading=false,onClose,onRefresh,onModifyOrd
    })}
    </div>:<div className="customer-tracking-empty"><span><PackageCheck size={22}/></span><strong>No active orders to show</strong><p>When a seller updates your order, it will appear here automatically.</p></div>}
    <div className="customer-tracking-trust-note"><ShieldCheck size={16}/><span>Receipts are screened on this device. Only the seller can verify that funds arrived.</span></div>
-   {receiptError&&<div className="form-error customer-status-message" role="alert">{receiptError}</div>}
-   {msg&&<div className="form-success customer-status-message" role="status">{msg}</div>}
+   {receiptError&&<div className="form-error customer-status-message" role="alert">{t(receiptError)}</div>}
+   {msg&&<div className="form-success customer-status-message" role="status">{t(msg)}</div>}
   </section>
  </Modal>;
 }
@@ -588,45 +604,45 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
  const openMarketplaceCart=()=>go("/marketplace?cart=1");
  return <>
  <main className="public-store-page">
-  <div className="public-store-announcement" aria-label="Store information"><span><Store size={14} aria-hidden="true"/> Welcome to {s.storeName}</span><i aria-hidden="true">·</i><span><ShieldCheck size={14} aria-hidden="true"/> Shop directly from this store</span></div>
+  <div className="public-store-announcement" aria-label="Store information"><span><Store size={14} aria-hidden="true"/> {t("Welcome to")} <b translate="no">{s.storeName}</b></span><i aria-hidden="true">·</i><span><ShieldCheck size={14} aria-hidden="true"/> Shop directly from this store</span></div>
   <header ref={publicNavRef} className="public-store-nav">
     <div className="public-brand">
       <StorefrontBrandMark store={s}/>
-      <div><b>{s.storeName}</b><small>{s.tagline||"Your online store"}</small></div>
+      <div><b translate="no">{s.storeName}</b><small>{s.tagline?<span translate="no">{s.tagline}</span>:t("Your online store")}</small></div>
     </div>
     <div className="public-nav-search">
       <Search size={17}/>
       <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search products…" aria-label="Search products"/>
       {q&&<button type="button" onClick={()=>setQ("")} aria-label="Clear search">×</button>}
     </div>
-    <div className="public-nav-actions">{customer?<><span className="public-customer-name"><UserRound size={14}/> {customer.name}</span><button className="public-nav-link public-orders-link" type="button" aria-haspopup="dialog" aria-expanded={trackingVisible} onClick={()=>{setCheckoutOpen(false);setTrackingVisible(true)}}><span>My Orders</span>{activeTrackingCount>0?<b className="customer-orders-count">{activeTrackingCount}</b>:null}</button><button className="public-nav-link" type="button" onClick={signOut}>Sign out</button></>:<button className="public-nav-link public-signin-link" type="button" onClick={()=>onLogin?.("login")}>Sign in</button>}<a className="public-nav-link public-marketplace-link" href={BASE+"/marketplace"} aria-label={t("Browse all stores in the Marketplace")} title={t("Browse all stores in the Marketplace")} onClick={event=>{event.preventDefault();go("/marketplace")}}><Store size={15} aria-hidden="true"/><span className="public-marketplace-desktop-label">Marketplace</span><span className="public-marketplace-mobile-label">Shop</span></a><button className="public-cart-button" type="button" disabled={!sharedCartCount} aria-haspopup={items.length?"dialog":undefined} aria-expanded={items.length?checkoutOpen:undefined} title={items.length?t("Open this store’s order summary"):t("Open your shared Marketplace cart")} aria-label={items.length?t("Open this store’s order summary"):t("Open shared Marketplace cart")} onClick={()=>items.length?setCheckoutOpen(true):openMarketplaceCart()}><ShoppingBag size={17}/><span>{t("Cart")}</span><b>{sharedCartCount}</b></button></div>
+    <div className="public-nav-actions">{customer?<><span className="public-customer-name"><UserRound size={14}/> <span translate="no">{customer.name}</span></span><button className="public-nav-link public-orders-link" type="button" aria-haspopup="dialog" aria-expanded={trackingVisible} onClick={()=>{setCheckoutOpen(false);setTrackingVisible(true)}}><span>My Orders</span>{activeTrackingCount>0?<b className="customer-orders-count">{activeTrackingCount}</b>:null}</button><button className="public-nav-link" type="button" onClick={signOut}>Sign out</button></>:<button className="public-nav-link public-signin-link" type="button" onClick={()=>onLogin?.("login")}>Sign in</button>}<a className="public-nav-link public-marketplace-link" href={BASE+"/marketplace"} aria-label={t("Browse all stores in the Marketplace")} title={t("Browse all stores in the Marketplace")} onClick={event=>{event.preventDefault();go("/marketplace")}}><Store size={15} aria-hidden="true"/><span className="public-marketplace-desktop-label">Marketplace</span><span className="public-marketplace-mobile-label">Shop</span></a><button className="public-cart-button" type="button" disabled={!sharedCartCount} aria-haspopup={items.length?"dialog":undefined} aria-expanded={items.length?checkoutOpen:undefined} title={items.length?t("Open this store’s order summary"):t("Open your shared Marketplace cart")} aria-label={items.length?t("Open this store’s order summary"):t("Open shared Marketplace cart")} onClick={()=>items.length?setCheckoutOpen(true):openMarketplaceCart()}><ShoppingBag size={17}/><span>{t("Cart")}</span><b>{sharedCartCount}</b></button></div>
   </header>
   <section className="public-store-hero">
     <div className="public-store-hero-copy">
       <span className="public-store-kicker">SHOP THIS STORE</span>
       <h1>Find something <em>you’ll love.</em></h1>
-      <p>{s.description||"Explore the collection and order directly from this independent seller."}</p>
+      <p>{s.description?<span translate="no">{s.description}</span>:t("Explore the collection and order directly from this independent seller.")}</p>
       <div className="public-hero-proof"><span><Package size={15}/> {t(p.length===1?"{productCount} product":"{productCount} products",{productCount:formatNumber(p.length,intlLocale)})}</span><span><Check size={15}/> Direct seller ordering</span><span><ShieldCheck size={15}/> Secure order tracking</span></div>
       <a className="public-hero-cta" href="#public-catalog">Explore the collection <ChevronDown size={16} aria-hidden="true"/></a>
     </div>
-    <div className={"public-store-featured"+(p.slice(0,2).length===1?" is-single":"")} aria-label={"Featured products from "+s.storeName}>
+    <div className={"public-store-featured"+(p.slice(0,2).length===1?" is-single":"")} data-no-localize-attributes aria-label={t("Featured products from {storeName}",{storeName:s.storeName})}>
       {p.slice(0,2).map((product,index)=>{
         const image=product.imageUrl||(Array.isArray(product.imageUrls)?product.imageUrls[0]:"");
         return <article className={"public-featured-card public-featured-card-"+(index+1)} key={product.id}>
           <div className="public-featured-visual"><ProductArtwork product={product} className="product-artwork--hero"/>{image&&<img src={image} alt="" loading="eager" onError={event=>{event.currentTarget.style.display="none"}}/>}<small>LOCAL FIND</small><i aria-hidden="true">0{index+1}</i></div>
-          <div className="public-featured-copy"><span>{s.storeName}</span><strong>{product.name}</strong><b>{fmt(product.price)}</b></div>
+          <div className="public-featured-copy"><span translate="no">{s.storeName}</span><strong translate="no">{product.name}</strong><b>{fmt(product.price)}</b></div>
         </article>;
       })}
       {p.length===0&&<article className="public-featured-empty"><span>CURATED FOR YOU</span><strong>Good finds.<br/>From this local store.</strong><Store size={28} aria-hidden="true"/></article>}
     </div>
   </section>
-  <nav className="public-category-nav" aria-label="Product categories">{categories.map(category=><button key={category} type="button" className={activeCategory===category?"active":""} onClick={()=>setActiveCategory(category)}>{category}</button>)}</nav>
+  <nav className="public-category-nav" aria-label={t("Product categories")}>{categories.map(category=><button key={category} type="button" className={activeCategory===category?"active":""} onClick={()=>setActiveCategory(category)}>{category==="All"?t("All"):<span translate="no">{category}</span>}</button>)}</nav>
   <div className="public-store-grid">
    {otherCartCount>0&&<aside className="public-shared-cart-note" role="status"><span className="public-shared-cart-icon" aria-hidden="true"><ShoppingBag size={19}/></span><div className="public-shared-cart-copy"><strong>{t(otherCartCount===1?"{itemCount} more item in your shared QuickCart cart":"{itemCount} more items in your shared QuickCart cart",{itemCount:formatNumber(otherCartCount,intlLocale)})}</strong><span>{t("Review items from other sellers and check out the full bag in Marketplace.")}</span></div><button type="button" className="public-shared-cart-action" onClick={openMarketplaceCart}><span>{t("Review shared cart")}</span><ExternalLink size={15} aria-hidden="true"/></button></aside>}
    <section className="public-catalog" id="public-catalog">
-    {msg&&<div className={/could not|cannot|invalid|unable|failed|error/i.test(msg)?"form-error public-store-feedback":"form-success public-store-feedback"} role="status" aria-live="polite">{msg}</div>}
+    {msg&&<div className={/could not|cannot|invalid|unable|failed|error/i.test(msg)?"form-error public-store-feedback":"form-success public-store-feedback"} role="status" aria-live="polite">{t(msg)}</div>}
     <div className="public-catalog-head">
-      <div><span className="eyebrow">THE COLLECTION</span><h2>{activeCategory==="All"?"Shop all products":activeCategory}</h2><p>{visible.length} {visible.length===1?"product":"products"} to explore{q?" · matching “"+q+"”":""}.</p></div>
+      <div><span className="eyebrow">THE COLLECTION</span><h2>{activeCategory==="All"?t("Shop all products"):<span translate="no">{activeCategory}</span>}</h2><p>{t(visible.length===1?"{productCount} product":"{productCount} products",{productCount:formatNumber(visible.length,intlLocale)})} {t("to explore")}{q?<> · {t("matching “{query}”",{query:q})}</>:null}.</p></div>
       <div className="public-catalog-tools">
        <label className="public-sort-control"><span>Sort</span><select value={sortBy} onChange={e=>setSortBy(e.target.value)} aria-label="Sort products"><option value="featured">Featured</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option><option value="name">Name</option></select></label>
        {customerOrdersHydrated&&trackingOrders.length>0&&<button type="button" className="ghost-button customer-tracking-toggle" aria-haspopup="dialog" aria-expanded={trackingVisible} onClick={()=>setTrackingVisible(value=>!value)}>{trackingVisible?"Close order tracking":"Track my orders"} <span aria-hidden="true">{trackingVisible?"−":"+"}</span></button>}
@@ -636,16 +652,16 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
       const stock=Math.max(0,Number(x.stock)||0),qty=Number(cart[x.id]||0),images=Array.isArray(x.imageUrls)&&x.imageUrls.length?x.imageUrls:(x.imageUrl?[x.imageUrl]:[]),usePhotos=x.visualType?x.visualType==="photos":images.length>0,productCategory=String(x.category||x.categoryName||x.type||"").trim();
       return <article className="qc-shop-card" key={x.id}>
        <div className="qc-shop-image">
-        {usePhotos&&images.length?<button type="button" className="qc-shop-image-preview" aria-haspopup="dialog" title={t("View photos of {productName}",{productName:x.name})} onClick={event=>{event.preventDefault();event.stopPropagation();setExpandedProductImage({images:[...images],index:0,name:x.name});}} aria-label={t("View product photos of {productName}",{productName:x.name})}><ProductArtwork product={x} className="product-artwork--store"/><img src={images[0]} alt={x.name} onError={hideBrokenStorePhoto}/><span className="qc-shop-image-zoom"><Eye size={15}/> {images.length>1?t("View {imageCount} photos",{imageCount:formatNumber(images.length,intlLocale)}):t("View image")}</span></button>:<ProductArtwork product={x} className="product-artwork--store"/>}
+        {usePhotos&&images.length?<button type="button" className="qc-shop-image-preview" data-no-localize aria-haspopup="dialog" title={t("View photos of {productName}",{productName:x.name})} onClick={event=>{event.preventDefault();event.stopPropagation();setExpandedProductImage({images:[...images],index:0,name:x.name});}} aria-label={t("View product photos of {productName}",{productName:x.name})}><ProductArtwork product={x} className="product-artwork--store"/><img src={images[0]} alt={x.name} translate="no" onError={hideBrokenStorePhoto}/><span className="qc-shop-image-zoom"><Eye size={15}/> {images.length>1?t("View {imageCount} photos",{imageCount:formatNumber(images.length,intlLocale)}):t("View image")}</span></button>:<ProductArtwork product={x} className="product-artwork--store"/>}
         <span className={"public-stock-pill"+(stock<=0?" is-sold-out":"")}>{stock<=0?t("Sold out"):t("{stockCount} in stock",{stockCount:formatNumber(stock,intlLocale)})}</span>
        </div>
        <div className="qc-shop-info">
-        {productCategory&&<span className="qc-shop-category">{productCategory}</span>}
-        <h3>{x.name}</h3><p>{x.description||"Available from this store."}</p>
+        {productCategory&&<span className="qc-shop-category" translate="no">{productCategory}</span>}
+        <h3 translate="no">{x.name}</h3><p>{x.description?<span translate="no">{x.description}</span>:t("Available from this store.")}</p>
         <strong className="qc-shop-price">{fmt(x.price)}</strong>
        </div>
        <div className="qc-shop-actions">
-        {stock>0?<div className="qc-shop-stepper" aria-label={t("Quantity of {productName}",{productName:x.name})}>
+        {stock>0?<div className="qc-shop-stepper" data-no-localize aria-label={t("Quantity of {productName}",{productName:x.name})}>
           <button type="button" onClick={()=>updateCart(x.id,-1)} disabled={qty<=0} aria-label={t("Decrease {productName} quantity",{productName:x.name})}>−</button>
           <strong aria-live="polite" aria-atomic="true">{formatNumber(qty,intlLocale)}</strong>
           <button type="button" onClick={()=>updateCart(x.id,1)} disabled={qty>=stock} aria-label={t("Increase {productName} quantity",{productName:x.name})}>+</button>
@@ -656,25 +672,25 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
    </section>
    {trackingVisible&&<CustomerOrderStatus orders={displayedTrackingOrders} loading={!customerOrdersHydrated} onClose={closeTracking} onRefresh={refreshOrders} onModifyOrder={modifyCustomerOrder} onDismissOrder={dismissTrackedOrder} onPaymentReceiptUploaded={markPaymentReceiptUploaded} pendingReceiptOrderId={receiptUploadFailedOrderId} pendingReceipt={paymentReceipt} checkoutReceiptError={checkoutReceiptError} initialExpandedOrderId={trackingOrderId}/>}
  </div>
- <section className="panel guest-recovery-panel"><details><summary>Already placed a guest order? Recover your tracking</summary><p className="muted">Use the email and phone number from checkout. If an order matches, QuickCart emails a one-time link that restores tracking on this browser.</p><form className="stack" onSubmit={requestGuestRecovery}><Field label="Email used at checkout" type="email" value={guestRecoveryEmail} onChange={event=>setGuestRecoveryEmail(event.target.value)} autoComplete="email" required/><PhoneField label="Phone used at checkout" value={guestRecoveryPhone} onChange={setGuestRecoveryPhone} required/><button type="submit" className="primary-button" disabled={guestRecoveryBusy}>{guestRecoveryBusy?"Sending recovery link…":"Email me a recovery link"}</button></form>{guestRecoveryMessage&&<div className="form-note" role="status">{guestRecoveryMessage}</div>}</details></section>
+ <section className="panel guest-recovery-panel"><details><summary>Already placed a guest order? Recover your tracking</summary><p className="muted">Use the email and phone number from checkout. If an order matches, QuickCart emails a one-time link that restores tracking on this browser.</p><form className="stack" onSubmit={requestGuestRecovery}><Field label="Email used at checkout" type="email" value={guestRecoveryEmail} onChange={event=>setGuestRecoveryEmail(event.target.value)} autoComplete="email" required/><PhoneField label="Phone used at checkout" value={guestRecoveryPhone} onChange={setGuestRecoveryPhone} required/><button type="submit" className="primary-button" disabled={guestRecoveryBusy}>{guestRecoveryBusy?"Sending recovery link…":"Email me a recovery link"}</button></form>{guestRecoveryMessage&&<div className="form-note" role="status">{t(guestRecoveryMessage)}</div>}</details></section>
  {checkoutOpen&&hasCheckoutItems&&<Modal title="Order summary" eyebrow="YOUR ORDER" subtitle="Review your cart and checkout details before placing your order." icon={ShoppingBag} closeLabel="Close order summary" onClose={()=>setCheckoutOpen(false)} wide className="public-store-checkout-modal">
   <section id="public-checkout" className="public-checkout">
    <div className="checkout-heading"><h2>{customer?"Complete your order":"Checkout as guest"}</h2><p className="muted">{customer?"Place your order and follow seller progress in secure tracking.":"No account required. Place your order here and follow seller updates in secure tracking."}</p></div>
    {!customer&&<div className="form-note public-guest-checkout-note"><ShieldCheck size={17} aria-hidden="true"/><div><strong>Your order is saved before any seller contact.</strong><span>Tracking stays in this browser. To recover it on another device, use the email and phone number from checkout.</span><details><summary>How seller contact works</summary><p>If this seller has shared a WhatsApp number, you can review a prefilled message addressed to them after checkout and choose whether to open it. QuickCart never sends messages automatically.</p></details></div></div>}
    <>
-     {(quoteMatches?orderQuote.items:items).map(x=><div className="checkout-line" key={x.id}><span><b>{formatNumber(x.quantity,intlLocale)}×</b> {x.name}</span><div><button type="button" aria-label={t("Decrease {productName} quantity",{productName:x.name})} onClick={()=>updateCart(x.id,-1)}>−</button><strong>{fmt(x.price*x.quantity)}</strong><button type="button" aria-label={t("Add one {productName}",{productName:x.name})} disabled={x.quantity>=Number(p.find(product=>product.id===x.id)?.stock||0)} onClick={()=>updateCart(x.id,1)}>+</button></div></div>)}
+     {(quoteMatches?orderQuote.items:items).map(x=><div className="checkout-line" key={x.id}><span><b>{formatNumber(x.quantity,intlLocale)}×</b> <span translate="no">{x.name}</span></span><div><button type="button" data-no-localize aria-label={t("Decrease {productName} quantity",{productName:x.name})} onClick={()=>updateCart(x.id,-1)}>−</button><strong>{fmt(x.price*x.quantity)}</strong><button type="button" data-no-localize aria-label={t("Add one {productName}",{productName:x.name})} disabled={x.quantity>=Number(p.find(product=>product.id===x.id)?.stock||0)} onClick={()=>updateCart(x.id,1)}>+</button></div></div>)}
      <div className="choice-block"><b>How would you like to receive your order?</b><div className="choice-grid">{deliveryEnabled&&<button type="button" className={ful==="delivery"?"choice active":"choice"} onClick={()=>setFul("delivery")}><Truck size={15}/> Delivery</button>}<button type="button" className={ful==="pickup"?"choice active":"choice"} onClick={()=>setFul("pickup")}><Store size={15}/> Pickup</button></div>{!deliveryEnabled&&<p className="muted">This seller offers pickup only.</p>}</div>
      <Field label="Your name" value={customerForm.name} onChange={e=>setCustomerForm({...customerForm,name:e.target.value})} placeholder="Full name" autoComplete="name"/>
-     {customer?<Field label="Account email" type="email" value={customer.email||customerForm.email||""} readOnly autoComplete="email"/>:<Field label="Email for guest order recovery" type="email" value={customerForm.email||""} onChange={e=>setCustomerForm({...customerForm,email:e.target.value})} placeholder="you@example.com" autoComplete="email" required/>}
+     {customer?<Field label="Account email" type="email" value={customer.email||customerForm.email||""} readOnly autoComplete="email"/>:<Field label="Email for guest order recovery" type="email" value={customerForm.email||""} onChange={e=>setCustomerForm({...customerForm,email:e.target.value})} placeholder="you@example.com" translate="no" autoComplete="email" required/>}
      <PhoneField label="Phone number" value={customerForm.phone} onChange={v=>setCustomerForm({...customerForm,phone:v})} required/>
      {ful==="delivery"&&<Field label="Delivery address" value={customerForm.address} onChange={e=>setCustomerForm({...customerForm,address:e.target.value})} placeholder="Full address" autoComplete="street-address"/>}
-     <div className="choice-block"><b>Payment</b><div className="choice-grid"><button type="button" className={pay==="pay_on_delivery"?"choice active":"choice"} onClick={()=>setPay("pay_on_delivery")}>Pay on delivery</button><button type="button" className={pay==="bank_transfer"?"choice active":"choice"} onClick={()=>setPay("bank_transfer")}>Bank transfer</button></div>{pay==="bank_transfer"&&<div className="payment-box">{s.paymentQrUrl&&<img src={s.paymentQrUrl} alt="Payment QR"/>}<strong>Transfer details</strong><span>{s.paymentDetails||"Seller has not added transfer instructions yet."}</span></div>}</div>
+     <div className="choice-block"><b>Payment</b><div className="choice-grid"><button type="button" className={pay==="pay_on_delivery"?"choice active":"choice"} onClick={()=>setPay("pay_on_delivery")}>Pay on delivery</button><button type="button" className={pay==="bank_transfer"?"choice active":"choice"} onClick={()=>setPay("bank_transfer")}>Bank transfer</button></div>{pay==="bank_transfer"&&<div className="payment-box">{s.paymentQrUrl&&<img src={s.paymentQrUrl} alt="Payment QR"/>}<strong>Transfer details</strong><span>{s.paymentDetails?<span translate="no">{s.paymentDetails}</span>:t("Seller has not added transfer instructions yet.")}</span></div>}</div>
      <PaymentReceiptUpload value={paymentReceipt} onChange={setPaymentReceipt} onPreparingChange={setReceiptPreparing} disabled={busy}/>
      <div className="discount-row"><input value={code} onChange={e=>{setCode(e.target.value.toUpperCase());setDisc(null)}} placeholder="Discount code" aria-label="Discount code"/><button type="button" className="ghost-button" disabled={!code.trim()||!items.length} onClick={apply}>Apply</button></div>
-     {quoteError&&<div className="form-error" role="status">{quoteError} <button type="button" className="ghost-button" onClick={()=>setQuoteRefresh(value=>value+1)}>Refresh quote</button></div>}
-     {msg&&<div className={msg.startsWith("Order")?"form-success":"form-error"} role="status">{msg}</div>}
+     {quoteError&&<div className="form-error" role="status">{t(quoteError)} <button type="button" className="ghost-button" onClick={()=>setQuoteRefresh(value=>value+1)}>{t("Refresh quote")}</button></div>}
+     {msg&&<div className={msg.startsWith("Order")?"form-success":"form-error"} role="status">{t(msg)}</div>}
      <CustomerReceiptScanner value={receiptData} onChange={setReceiptData}/>
-     <div className="checkout-pricing-summary" aria-live="polite" aria-label={quoteMatches?"Server-priced order summary":"Estimated order summary"}>
+     <div className="checkout-pricing-summary" aria-live="polite" aria-label={t(quoteMatches?"Server-priced order summary":"Estimated order summary")}>
       <div><span>{quoteMatches?"Subtotal":"Estimated subtotal"}</span><strong>{fmt(quoteMatches?orderQuote.subtotal:subtotal)}</strong></div>
       {(quoteMatches?Number(orderQuote.deliveryFee):delivery)>0&&<div><span>{quoteMatches?"Delivery fee":"Estimated delivery fee"}</span><strong>{fmt(quoteMatches?orderQuote.deliveryFee:delivery)}</strong></div>}
       {(quoteMatches?Number(orderQuote.discount):discount)>0&&<div><span>{quoteMatches?"Discount":"Estimated discount"}</span><strong>−{fmt(quoteMatches?orderQuote.discount:discount)}</strong></div>}
@@ -687,12 +703,12 @@ function PublicStore({data,customer,storeSlug="",trackingOrderId="",onLogin,onSt
  </Modal>}
  </main>
 
- {expandedProductImage&&createPortal(<div className="qc-image-lightbox" role="dialog" aria-modal="true" aria-label={"Product photos: "+expandedProductImage.name} onClick={()=>setExpandedProductImage(null)}>
+ {expandedProductImage&&createPortal(<div className="qc-image-lightbox" data-no-localize-attributes role="dialog" aria-modal="true" aria-label={t("Product photos: {productName}",{productName:expandedProductImage.name})} onClick={()=>setExpandedProductImage(null)}>
   <div className="qc-image-lightbox-panel qc-product-gallery-lightbox" onClick={event=>event.stopPropagation()}>
    <button type="button" className="qc-image-lightbox-close" onClick={()=>setExpandedProductImage(null)} aria-label="Close enlarged image"><X size={21}/></button>
-   <img src={expandedProductImage.images[expandedProductImage.index]} alt={expandedProductImage.name+" image "+(expandedProductImage.index+1)}/>
-   <div className="qc-gallery-controls"><button type="button" onClick={()=>setExpandedProductImage(v=>({...v,index:(v.index-1+v.images.length)%v.images.length}))} disabled={expandedProductImage.images.length<2} aria-label="Previous image">‹</button><p>{expandedProductImage.name} · {expandedProductImage.index+1} / {expandedProductImage.images.length}</p><button type="button" onClick={()=>setExpandedProductImage(v=>({...v,index:(v.index+1)%v.images.length}))} disabled={expandedProductImage.images.length<2} aria-label="Next image">›</button></div>
-   {expandedProductImage.images.length>1&&<div className="qc-gallery-thumbnails">{expandedProductImage.images.map((url,index)=><button type="button" key={index} className={index===expandedProductImage.index?"active":""} onClick={()=>setExpandedProductImage(v=>({...v,index}))} aria-label={"Show image "+(index+1)}><img src={url} alt=""/></button>)}</div>}
+   <img src={expandedProductImage.images[expandedProductImage.index]} data-no-localize-attributes alt={t("Product photo {imageNumber} of {productName}",{imageNumber:formatNumber(expandedProductImage.index+1,intlLocale),productName:expandedProductImage.name})}/>
+   <div className="qc-gallery-controls"><button type="button" onClick={()=>setExpandedProductImage(v=>({...v,index:(v.index-1+v.images.length)%v.images.length}))} disabled={expandedProductImage.images.length<2} aria-label="Previous image">‹</button><p><span translate="no">{expandedProductImage.name}</span> · {formatNumber(expandedProductImage.index+1,intlLocale)} / {formatNumber(expandedProductImage.images.length,intlLocale)}</p><button type="button" onClick={()=>setExpandedProductImage(v=>({...v,index:(v.index+1)%v.images.length}))} disabled={expandedProductImage.images.length<2} aria-label="Next image">›</button></div>
+   {expandedProductImage.images.length>1&&<div className="qc-gallery-thumbnails">{expandedProductImage.images.map((url,index)=><button type="button" key={index} className={index===expandedProductImage.index?"active":""} onClick={()=>setExpandedProductImage(v=>({...v,index}))} aria-label={t("Show image {imageNumber}",{imageNumber:formatNumber(index+1,intlLocale)})}><img src={url} alt=""/></button>)}</div>}
   </div>
  </div>,document.body)}
  </>;
