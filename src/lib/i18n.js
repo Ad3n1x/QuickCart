@@ -1591,6 +1591,10 @@ export function shouldLocalizeDocumentAttribute(element,name){
  return localizedAttributes.includes(name);
 }
 
+export function shouldSkipDocumentAttributeLocalization(element){
+ return Boolean(element&&(shouldSkipDocumentLocalization(element)||element.hasAttribute?.("data-no-localize-attributes")));
+}
+
 export function shouldSkipDocumentLocalization(element){
  return Boolean(element&&element.closest?.(localizationSkipSelector));
 }
@@ -1611,7 +1615,7 @@ function useDocumentLocalization(locale){
    if(record.value!==current)node.nodeValue=record.value;
   };
   const translateAttribute=(element,name)=>{
-   if(shouldSkipDocumentLocalization(element)||!shouldLocalizeDocumentAttribute(element,name))return;
+   if(shouldSkipDocumentAttributeLocalization(element)||!shouldLocalizeDocumentAttribute(element,name))return;
    const current=element.getAttribute(name);
    if(current===null)return;
    let byName=state.attributes.get(element);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {LANGUAGE_OPTIONS,LANGUAGE_STORAGE_KEY,getIntlLocale,getLocaleDirection,getOpenGraphLocale,getStoredLocale,normalizeLocale,resolveTranslationRecord,shouldLocalizeDocumentAttribute,shouldSkipDocumentLocalization,shouldSkipDocumentTextLocalization,translateText} from "../../src/lib/i18n.js";
+import {LANGUAGE_OPTIONS,LANGUAGE_STORAGE_KEY,getIntlLocale,getLocaleDirection,getOpenGraphLocale,getStoredLocale,normalizeLocale,resolveTranslationRecord,shouldLocalizeDocumentAttribute,shouldSkipDocumentAttributeLocalization,shouldSkipDocumentLocalization,shouldSkipDocumentTextLocalization,translateText} from "../../src/lib/i18n.js";
 import {fmt,formatCurrency,formatDate,formatDateTime,formatNumber,formatTime} from "../../src/lib/format.js";
 
 test("language catalog contains English, major global languages, and the core Nigerian set",()=>{
@@ -90,12 +90,16 @@ test("document localization translates UI attributes but never rewrites editable
  const textarea={isContentEditable:false,closest:selector=>selector.includes("textarea")?textarea:null};
  const editable={isContentEditable:true,closest:()=>null};
  const optedOut={isContentEditable:false,closest:()=>({})};
+ const localizedByReact={isContentEditable:false,hasAttribute:name=>name==="data-no-localize-attributes",closest:()=>null};
  assert.equal(shouldLocalizeDocumentAttribute(textarea,"placeholder"),true);
  assert.equal(shouldLocalizeDocumentAttribute(textarea,"aria-label"),true);
  assert.equal(shouldSkipDocumentLocalization(textarea),false);
  assert.equal(shouldSkipDocumentTextLocalization(textarea),true);
  assert.equal(shouldSkipDocumentLocalization(editable),false);
  assert.equal(shouldSkipDocumentTextLocalization(editable),true);
+ assert.equal(shouldSkipDocumentAttributeLocalization(localizedByReact),true);
+ assert.equal(shouldSkipDocumentLocalization(localizedByReact),false);
+ assert.equal(shouldSkipDocumentTextLocalization(localizedByReact),false);
  assert.equal(shouldSkipDocumentLocalization(optedOut),true);
  assert.equal(shouldSkipDocumentTextLocalization(optedOut),true);
 });

@@ -47,7 +47,7 @@ export default function PaymentReceiptUpload({
 
   const detectedSignals = value?.ocr?.signals?.join(" and ");
 
-  return <section className="payment-receipt-upload" aria-label={title}>
+  return <section className="payment-receipt-upload" data-no-localize-attributes aria-label={title}>
     <div className="payment-receipt-upload-copy">
       <span className="payment-receipt-upload-icon" aria-hidden="true"><FileImage size={19}/></span>
       <div>
