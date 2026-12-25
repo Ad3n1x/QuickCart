@@ -610,7 +610,7 @@ test("storefront order summary updates with the cart and switches to the live se
 
   await page.getByLabel("Your name").fill("Ada Test");
   await page.getByLabel("Email for guest order recovery").fill("ada@example.com");
-  await page.getByLabel("Phone number local number").fill("8012345678");
+  await page.getByLabel("Local phone number", { exact: true }).fill("8012345678");
   await expect(summary).toHaveAttribute("aria-label", "Server-priced order summary", { timeout: 20_000 });
   await expect(summary).toContainText("Subtotal");
   await expect(summary).toContainText("Total");
@@ -672,7 +672,7 @@ test("storefront order creation and seller-status tracking work without an exter
   await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
   await page.getByLabel("Your name").fill("Ada Test");
   await page.getByLabel("Email for guest order recovery").fill("ada@example.com");
-  await page.getByLabel("Phone number local number").fill("8012345678");
+  await page.getByLabel("Local phone number", { exact: true }).fill("8012345678");
   const checkoutButton = page.locator("#public-checkout .primary-button.big.full");
   await expect(checkoutButton).toBeEnabled({ timeout: 20_000 });
   await expect(checkoutButton).toContainText("Place order");
@@ -748,7 +748,7 @@ test("storefront checkout uploads buyer payment proof only after creating the or
   await page.getByRole("button", { name: "Increase Classic Test Shirt quantity" }).click();
   await page.getByLabel("Your name").fill("Ada Test");
   await page.getByLabel("Email for guest order recovery").fill("ada@example.com");
-  await page.getByLabel("Phone number local number").fill("8012345678");
+  await page.getByLabel("Local phone number", { exact: true }).fill("8012345678");
   const receiptInput = page.locator(".payment-receipt-upload input[type=file]");
   await expect(receiptInput).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
   await receiptInput.setInputFiles({ name: "bank-transfer.png", mimeType: "image/png", buffer: Buffer.from("receipt-proof") });
@@ -1130,7 +1130,7 @@ test("Marketplace multi-seller checkout uses server quotes and uploads each rece
   await page.locator(".market-cart-button").click();
   await page.getByLabel("Your name").fill("Ada Test");
   await page.getByLabel("Email for guest order recovery").fill("ada@example.com");
-  await page.getByLabel("Phone number local number").fill("8012345678");
+  await page.getByLabel("Local phone number", { exact: true }).fill("8012345678");
 
   const receiptInputs = page.locator(".market-cart-group .payment-receipt-upload input[type=file]");
   await expect(receiptInputs).toHaveCount(2);
@@ -1224,7 +1224,7 @@ test("Marketplace guest recovery requests and one-time links restore secure orde
   await openMarketplace(page);
   const recoveryForm = page.locator(".market-recovery-form");
   await recoveryForm.getByLabel("Email used at checkout").fill("ADA@example.com");
-  await recoveryForm.getByLabel("Phone used at checkout local number").fill("8012345678");
+  await recoveryForm.getByLabel("Local phone number", { exact: true }).fill("8012345678");
   await recoveryForm.getByRole("button", { name: "Email me a recovery link" }).click();
   await expect(page.getByText("If matching guest orders were found, a recovery link was sent.")).toBeVisible();
   expect(recoveryRequest).toEqual({ email: "ada@example.com", phone: "+2348012345678" });

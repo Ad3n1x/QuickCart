@@ -35,7 +35,7 @@ test.describe("homepage navigation", () => {
 
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");
     await expect(page.locator('meta[property="og:locale"]')).toHaveAttribute("content", "fr_FR");
-    await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", "QuickCart by AD3N1X est une plateforme globale de commerce qui met en relation les acheteurs et les vendeurs indépendants et fournit aux entreprises des outils pour leurs boutiques, leurs produits et la gestion des commandes.");
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", "QuickCart by AD3N1X est une plateforme commerciale mondiale indépendante créée par AD3N1X pour les acheteurs, les vendeurs indépendants et les entreprises de toutes tailles. Elle est distincte du site quickcart.ng.");
     await expect(page.locator(".qc-language-trigger")).toHaveAttribute("aria-label", "Changer de langue: Français");
     const navigation = page.getByRole("navigation", { name: "Navigation principale" });
     await expect(navigation).toBeVisible();
