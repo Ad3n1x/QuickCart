@@ -36,7 +36,7 @@ export async function probeProductionHeaders(targetValue, { fetchImpl = fetch } 
     });
     const snapshot = { path, status: response.status, headers: selectSecurityHeaders(response.headers) };
     snapshots.push(snapshot);
-    await response.body?.cancel();
+    if (response.body) await response.body.cancel().catch(() => {});
   }
   return snapshots;
 }
@@ -70,13 +70,17 @@ async function main() {
   for (const snapshot of snapshots) {
     const message = escapeWorkflowMessage(JSON.stringify(snapshot));
     console.log(`::notice title=QuickCart public headers ${snapshot.path}::${message}`);
+    if (snapshot.status >= 500) {
+      console.error(`::error title=Production header probe failed::HTTP ${snapshot.status} for ${snapshot.path}; see the selected public headers above.`);
+      process.exitCode = 1;
+    }
   }
-  if (snapshots.some(snapshot => snapshot.status >= 500)) process.exitCode = 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(error => {
-    console.error("Production header probe failed:", error?.message || error);
+    const message = escapeWorkflowMessage(error?.message || error);
+    console.error(`::error title=Production header probe failed::${message}`);
     process.exitCode = 1;
   });
 }
