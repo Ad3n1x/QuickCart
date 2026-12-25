@@ -10,6 +10,7 @@ on:
       - ".github/workflows/security-baseline.yml"
       - "api/**"
       - "server/src/**"
+      - "scripts/qa/production-header-probe.mjs"
       - "vercel.json"
   schedule:
     - cron: "41 5 * * 1"
@@ -38,6 +39,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - name: Resolve scan target
         id: target
         env:
