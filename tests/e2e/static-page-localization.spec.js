@@ -15,7 +15,7 @@ test.describe("standalone public-page localization", () => {
     await expect(page.locator('meta[property="og:type"]')).toHaveAttribute("content", "website");
     await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", "Découvrez QuickCart by AD3N1X : une plateforme indépendante de commerce et d’achat qui met en relation les acheteurs et les vendeurs et fournit aux entreprises des outils pratiques pour leurs boutiques et leurs commandes.");
     await expect(page.getByRole("heading", { name: "Le commerce et les achats, réunis." })).toBeVisible();
-    await expect(page.locator("title")).toHaveText("À propos de QuickCart by AD3N1X — Plateforme de commerce et de vente");
+    await expect(page).toHaveTitle("À propos de QuickCart by AD3N1X — Plateforme de commerce et de vente");
     await expect(languageSelect).toHaveValue("fr");
 
     await page.reload();
@@ -24,7 +24,7 @@ test.describe("standalone public-page localization", () => {
 
     await page.goto("/faq.html");
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");
-    await expect(page.locator("title")).toHaveText("QuickCart by AD3N1X — Questions fréquentes");
+    await expect(page).toHaveTitle("QuickCart by AD3N1X — Questions fréquentes");
     await expect(page.getByRole("heading", { name: "Questions fréquentes" })).toBeVisible();
   });
 

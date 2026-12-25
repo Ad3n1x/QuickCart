@@ -66,6 +66,11 @@ jobs:
             exit 1
           fi
 
+      - name: Record selected public response headers
+        env:
+          TARGET: ${{ steps.target.outputs.target }}
+        run: node scripts/qa/production-header-probe.mjs
+
       - name: Run OWASP ZAP Baseline
         uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
         with:
