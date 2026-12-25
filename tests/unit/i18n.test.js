@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {LANGUAGE_OPTIONS,LANGUAGE_STORAGE_KEY,getIntlLocale,getLocaleDirection,getOpenGraphLocale,getStoredLocale,normalizeLocale,resolveTranslationRecord,translateText} from "../../src/lib/i18n.js";
+import {LANGUAGE_OPTIONS,LANGUAGE_STORAGE_KEY,getIntlLocale,getLocaleDirection,getOpenGraphLocale,getStoredLocale,normalizeLocale,resolveTranslationRecord,shouldLocalizeDocumentAttribute,shouldSkipDocumentLocalization,shouldSkipDocumentTextLocalization,translateText} from "../../src/lib/i18n.js";
 import {fmt,formatCurrency,formatDate,formatDateTime,formatNumber,formatTime} from "../../src/lib/format.js";
 
 test("language catalog contains English, major global languages, and the core Nigerian set",()=>{
@@ -60,6 +60,9 @@ test("translation lookup covers key buyer, seller, and account actions in every 
 test("translations preserve surrounding whitespace and leave unknown content unchanged",()=>{
  assert.equal(translateText("  Add to cart  ","fr"),"  Ajouter au panier  ");
  assert.equal(translateText("A custom product name","yo-NG"),"A custom product name");
+ assert.equal(translateText("A seller’s custom product name","fr"),"A seller’s custom product name");
+ assert.equal(translateText("Unknown {storeName} — “quoted” copy","fr",{storeName:"Northstar Studio"}),"Unknown Northstar Studio — “quoted” copy");
+ assert.equal(translateText("Find something ","fr"),"Trouver un article ");
  assert.equal(translateText(null,"fr"),null);
 });
 
@@ -73,6 +76,37 @@ test("DOM text records retranslate from their original source when the locale ch
  assert.equal(english.value,"Add to cart");
  const updated=resolveTranslationRecord(english,"Save changes","fr");
  assert.equal(updated.value,"Enregistrer les modifications");
+});
+
+test("document localization translates UI attributes but never rewrites editable or authored values",()=>{
+ const actionInput={matches:selector=>selector.includes('input[type="submit"]')};
+ const textInput={matches:()=>false};
+ assert.equal(shouldLocalizeDocumentAttribute(actionInput,"value"),true);
+ assert.equal(shouldLocalizeDocumentAttribute(textInput,"value"),false);
+ for(const attribute of ["aria-label","aria-description","aria-placeholder","aria-valuetext","aria-roledescription","placeholder","title","alt","content"]){
+  assert.equal(shouldLocalizeDocumentAttribute(textInput,attribute),true,`${attribute} should be localized`);
+ }
+ assert.equal(shouldLocalizeDocumentAttribute(textInput,"style"),false);
+ const textarea={isContentEditable:false,closest:selector=>selector.includes("textarea")?textarea:null};
+ const editable={isContentEditable:true,closest:()=>null};
+ const optedOut={isContentEditable:false,closest:()=>({})};
+ assert.equal(shouldLocalizeDocumentAttribute(textarea,"placeholder"),true);
+ assert.equal(shouldLocalizeDocumentAttribute(textarea,"aria-label"),true);
+ assert.equal(shouldSkipDocumentLocalization(textarea),false);
+ assert.equal(shouldSkipDocumentTextLocalization(textarea),true);
+ assert.equal(shouldSkipDocumentLocalization(editable),false);
+ assert.equal(shouldSkipDocumentTextLocalization(editable),true);
+ assert.equal(shouldSkipDocumentLocalization(optedOut),true);
+ assert.equal(shouldSkipDocumentTextLocalization(optedOut),true);
+});
+
+test("ARIA labels retranslate from their original message across language changes",()=>{
+ const french=resolveTranslationRecord(null,"Decrease Sample Tote quantity","fr");
+ assert.equal(french.value,"Réduire la quantité de Sample Tote");
+ const yoruba=resolveTranslationRecord(french,french.value,"yo-NG");
+ assert.equal(yoruba.value,"Dín iye Sample Tote kù");
+ const english=resolveTranslationRecord(yoruba,yoruba.value,"en-NG");
+ assert.equal(english.value,"Decrease Sample Tote quantity");
 });
 
 test("interpolated text and dynamic order messages translate while preserving inserted values",()=>{
@@ -129,6 +163,78 @@ test("Marketplace dynamic titles, count plurals, and interpolated checkout copy 
  assert.equal(translateText("Payment receipt sent to {storeName} for seller review. The seller must verify funds independently.","fr",{storeName:"Northstar Studio"}),"Reçu de paiement envoyé à Northstar Studio pour vérification par le vendeur. Celui-ci doit confirmer lui-même la réception des fonds.");
  assert.equal(translateText("QUICKCART ORDER","fr"),"COMMANDE QUICKCART");
  assert.equal(translateText("Fulfilment","yo-NG"),"Ìmúṣẹ àṣẹ");
+});
+
+test("buyer Marketplace and order-tracking labels stay localized across every supported language",()=>{
+ const labels=[
+  "Global commerce platform","Independent stores and products","Close","Language","Retrying…",
+  "Order progress","Item","Order total","Last update","Confirm order cancellation","Cancelling…",
+  "Keep order","Fulfilment","Payment","Total","My orders","Cart","Sign in",
+  "Independent Nigerian sellers","Browse products","Featured products from independent sellers","LOCAL FIND",
+  "Independent seller","Shopping cart","Order created — track seller progress",
+  "Your orders are saved. Track seller progress below.","Your recent orders","Refreshing…","Refresh status",
+  "Enter the email and phone number used at checkout. We’ll send a one-time link if matching orders are found.",
+  "Add products from a seller to see checkout and attach a receipt to that seller’s order.","Marketplace",
+  "Remove from tracking","Remove tracking","Hide this order","Order overview",
+  "Browse all stores in the Marketplace","Open your shared Marketplace cart","Open shared Marketplace cart",
+  "Review items from other sellers and check out the full bag in Marketplace.","Review shared cart","Customer",
+  "Open this store’s order summary","We’re waiting for the seller to mark this order ready. This status will update automatically.",
+  "New","Confirmed","Processing","Shipped","Delivered","Refunded","Awaiting Transfer","Declined","Disputed","Seller Direct"
+ ];
+ for(const language of LANGUAGE_OPTIONS.slice(1)){
+  for(const label of labels){
+   const translated=translateText(label,language.code);
+   assert.ok(translated.length>0,`${language.code} returned empty text for ${label}`);
+   assert.notEqual(translated,label,`${language.code} left buyer copy untranslated: ${label}`);
+  }
+ }
+});
+
+test("public storefront headline localizes its emphasis and preserves smart punctuation when unchanged",()=>{
+ assert.equal(translateText("you’ll love.","en-NG"),"you’ll love.");
+ const original=resolveTranslationRecord(null,"you’ll love.","en-NG");
+ const french=resolveTranslationRecord(original,original.value,"fr");
+ assert.equal(french.value,"qui vous plaira.");
+ assert.equal(resolveTranslationRecord(french,french.value,"en-NG").value,"you’ll love.");
+ assert.equal(translateText("Marketplace","pt"),"Mercado");
+ assert.equal(translateText("QuickCart Marketplace","fr"),"QuickCart Marketplace");
+ for(const language of LANGUAGE_OPTIONS.slice(1)){
+  assert.notEqual(translateText("you’ll love.",language.code),"you’ll love.",`${language.code} left the emphasized storefront headline in English`);
+ }
+ assert.equal(`${translateText("Find something","pcm")} ${translateText("you’ll love.","pcm")}`,"Find wetin you go like.");
+});
+
+test("buyer tracking status and payment labels localize after status values are humanized",()=>{
+ const values=["new","confirmed","processing","ready","shipped","picked_up","delivered","cancelled","pay_on_delivery","bank_transfer","seller_direct","paid","due_on_delivery","pending","awaiting_transfer","declined","disputed","refunded"];
+ for(const language of LANGUAGE_OPTIONS.slice(1)){
+  for(const value of values){
+   const source=value.replaceAll("_"," ").replace(/\b\w/g,letter=>letter.toUpperCase());
+   assert.notEqual(translateText(source,language.code),source,`${language.code} left status ${source} in English`);
+  }
+ }
+});
+
+test("dynamic buyer accessibility labels retain product and store names after localization",()=>{
+ const samples=[
+  ["Receipt upload for {storeName}",{storeName:"Northstar Studio"}],
+  ["Remove {productName} from saved products",{productName:"Sample Tote"}],
+  ["Save {productName} to saved products",{productName:"Sample Tote"}],
+  ["Featured products from {storeName}",{storeName:"Northstar Studio"}],
+  ["Product photos: {productName}",{productName:"Sample Tote"}],
+  ["Product photo {imageNumber} of {productName}",{imageNumber:"2",productName:"Sample Tote"}],
+  ["Show image {imageNumber}",{imageNumber:"2"}],
+  ["in {category}",{category:"Clothing"}]
+ ];
+ for(const language of LANGUAGE_OPTIONS.slice(1)){
+  for(const [source,values] of samples){
+   const localized=translateText(source,language.code,values);
+   assert.notEqual(localized,source,`${language.code} left accessibility text untranslated: ${source}`);
+   for(const value of Object.values(values))assert.ok(localized.includes(value),`${language.code} lost ${value} in ${localized}`);
+   assert.doesNotMatch(localized,/\{(?:storeName|productName|imageNumber)\}/,`${language.code} left an interpolation token in ${localized}`);
+  }
+  assert.notEqual(translateText("per item",language.code),"per item",`${language.code} left the order unit untranslated`);
+  assert.notEqual(translateText("Welcome to",language.code),"Welcome to",`${language.code} left the storefront welcome untranslated`);
+ }
 });
 
 test("buyer phone, secure tracking, and receipt-review labels stay localized",()=>{

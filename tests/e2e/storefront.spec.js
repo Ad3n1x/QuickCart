@@ -75,6 +75,36 @@ test("storefront renders products and keeps language selection out of its header
   await expect(page.getByRole("button", { name: "Change language: English" })).toBeVisible();
 });
 
+test("storefront language switching updates copy, accessibility labels and formatted prices without translating seller content", async ({ page }) => {
+  await openStore(page);
+  const productCard = page.locator(".qc-shop-card").first();
+  const priceBefore = await productCard.locator(".qc-shop-price").innerText();
+
+  await page.locator(".qc-language-trigger").click();
+  const languageDialog = page.getByRole("dialog", { name: "Choose your language" });
+  await languageDialog.getByLabel("Language").selectOption("fr");
+
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  await expect(page.locator(".public-store-announcement")).toContainText("Bienvenue chez QuickCart QA Store");
+  await expect(page.getByRole("heading", { level: 1, name: "Trouver un article qui vous plaira." })).toBeVisible();
+  await expect(page.locator(".public-store-hero-copy > p")).toHaveText("Explorez la collection et commandez directement auprès de ce vendeur indépendant.");
+  await expect(page.locator(".public-hero-proof")).toContainText("2 produits");
+  await expect(page.locator(".public-nav-search input")).toHaveAttribute("aria-label", "Rechercher des produits");
+  await expect(page.locator(".public-catalog-tools select")).toHaveAttribute("aria-label", "Trier les produits");
+  await expect(productCard.locator("h3")).toHaveText("Classic Test Shirt");
+  await expect(productCard.locator(".qc-shop-category")).toHaveText("Clothing");
+  await page.getByRole("button", { name: "Clothing", exact: true }).click();
+  await expect(page.locator(".public-catalog-head h2")).toHaveText("Clothing");
+  await expect(productCard.locator(".qc-shop-price")).not.toHaveText(priceBefore);
+
+  await page.locator(".qc-language-trigger").click();
+  await expect(page.locator(".qc-language-trigger")).toHaveAttribute("aria-expanded", "false");
+  await productCard.locator(".qc-shop-stepper button").last().click();
+  await expect(productCard.locator(".qc-shop-stepper button").first()).toHaveAttribute("aria-label", "Réduire la quantité de Classic Test Shirt");
+  await expect(productCard.locator(".qc-shop-stepper button").last()).toHaveAttribute("aria-label", "Augmenter la quantité de Classic Test Shirt");
+  await expect(page.getByRole("heading", { name: "Récapitulatif de la commande" })).toBeVisible();
+});
+
 test("language selection remains available when a public storefront fails to load", async ({ page }) => {
   await page.route("**/api/storefront/unavailable-language-store", route => route.fulfill({
     status: 404,

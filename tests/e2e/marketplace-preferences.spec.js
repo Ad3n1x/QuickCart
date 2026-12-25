@@ -7,7 +7,7 @@ const marketplace = {
     id: "appearance-product",
     name: "Theme Test Product",
     description: "A product used to verify marketplace accent changes.",
-    category: "QA",
+    category: "Clothing",
     price: 1200,
     stock: 4,
     store: { id: "appearance-store", storeName: "Appearance QA Store", slug: "appearance-qa", deliveryEnabled: true }
@@ -60,10 +60,26 @@ test("guest buyers can change language without crowding Marketplace header actio
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
   await expect(page.getByRole("heading", { name: "Trouvez votre prochain coup de cœur." })).toBeVisible();
   await expect(page.locator(".market-appearance-button")).toHaveAttribute("aria-label", "Modifier l'apparence de la marketplace");
+  await expect(page.locator(".market-search input")).toHaveAttribute("aria-label", "Rechercher sur la marketplace");
+  await expect(page.locator(".market-search input")).toHaveAttribute("placeholder", "Rechercher des produits, boutiques ou catégories…");
+  await expect(page.locator(".market-favorite-button")).toHaveAttribute("aria-label", "Enregistrer Theme Test Product dans les produits enregistrés");
+  await expect(page.locator(".market-art-product-copy strong")).toHaveText("Theme Test Product");
+  await expect(page.locator(".market-product-info h3")).toHaveText("Theme Test Product");
+  await expect(page.locator(".market-product-category")).toHaveText("Clothing");
+  await expect(page.locator(".market-categories button").first()).toHaveText("Tout");
+  await expect(page.locator(".market-categories button").nth(1)).toHaveText("Clothing");
+  await page.locator(".qc-language-trigger").click();
+  await page.locator(".market-add-button").click();
+  await expect(page.locator(".market-product-quantity button").first()).toHaveAttribute("aria-label", "Réduire la quantité de Theme Test Product");
+  await expect(page.locator(".market-product-quantity button").last()).toHaveAttribute("aria-label", "Augmenter la quantité de Theme Test Product");
 
   await page.locator(".qc-language-trigger").click();
   await page.locator(".qc-language-popover select").selectOption("ar");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(page.locator(".market-favorite-button")).toHaveAttribute("aria-label", "حفظ Theme Test Product ضمن المنتجات المحفوظة");
+  await expect(page.locator(".market-product-quantity button").first()).toHaveAttribute("aria-label", "تقليل كمية Theme Test Product");
+  await expect(page.locator(".market-product-quantity button").last()).toHaveAttribute("aria-label", "زيادة كمية Theme Test Product");
+  await expect(page.locator(".market-product-info h3")).toHaveText("Theme Test Product");
   await expectFloatingLanguageControl(page);
 });
 

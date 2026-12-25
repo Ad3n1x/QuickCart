@@ -1,4 +1,4 @@
-import React,{createContext,useCallback,useContext,useEffect,useMemo,useRef,useState} from "react";
+import React,{createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 
 export const LANGUAGE_STORAGE_KEY="quickcart_language";
 export const LANGUAGE_OPTIONS=[
@@ -1330,6 +1330,169 @@ const adminAdditionalCopyRows=[
 for(const row of adminAdditionalCopyRows){const [source,...translations]=row;extendedLocaleColumns.forEach((language,index)=>{if(translations[index])commonTranslations[language][source]=translations[index]})}
 
 
+// Supplement existing buyer-flow copy without replacing translations that are
+// already present in the shared catalog. English source text remains the fallback.
+const buyerLocaleSupplementRows=[
+ ["Global commerce platform",{pcm:"Place wey people fit buy and sell from anywhere."}],
+ ["Independent stores and products",{pcm:"Different shops and wetin dem dey sell."}],
+ ["Close",{pcm:"Close am"}],
+ ["Language",{pcm:"How we dey talk"}],
+ ["Retrying…",{fr:"Nouvelle tentative…",es:"Reintentando…",pt:"Tentando novamente…",ar:"جارٍ إعادة المحاولة…",hi:"फिर से कोशिश हो रही है…","zh-Hans":"正在重试…","ha-NG":"Ana sake gwadawa…","yo-NG":"Ó ń tún gbìyànjú…","ig-NG":"Na-agbalị ọzọ…",pcm:"Dey try again…"}],
+ ["Order progress",{pcm:"How the order dey go"}],
+ ["Item",{pt:"Produto",pcm:"Thing"}],
+ ["Order total",{pcm:"All the money for this order"}],
+ ["Last update",{pcm:"Last time e update"}],
+ ["Confirm order cancellation",{pcm:"Confirm say you wan cancel the order"}],
+ ["Cancelling…",{fr:"Annulation…",es:"Cancelando…",pt:"Cancelando…",ar:"جارٍ الإلغاء…",hi:"रद्द किया जा रहा है…","zh-Hans":"正在取消…","ha-NG":"Ana soke…","yo-NG":"Ó ń fagilé…","ig-NG":"Na-akagbu…",pcm:"Dey cancel am…"}],
+ ["Keep order",{pcm:"No cancel am"}],
+ ["Fulfilment",{pcm:"How you go get your order"}],
+ ["Payment",{pcm:"How you go pay"}],
+ ["Total",{fr:"Montant total",es:"Total de la compra",pt:"Valor total",pcm:"All together"}],
+ ["My orders",{pcm:"My order dem"}],
+ ["Cart",{pcm:"Bag"}],
+ ["Sign in",{pcm:"Log in"}],
+ ["Independent Nigerian sellers",{pcm:"Nigerian sellers wey get their own business"}],
+ ["Browse products",{pcm:"Look for products"}],
+ ["Featured products from independent sellers",{fr:"Produits à découvrir chez des vendeurs indépendants",es:"Productos destacados de vendedores independientes",pt:"Produtos em destaque de vendedores independentes",ar:"منتجات مميزة من بائعين مستقلين",hi:"स्वतंत्र विक्रेताओं के चुनिंदा उत्पाद","zh-Hans":"独立卖家的精选商品","ha-NG":"Fitattun kayayyaki daga masu sayarwa masu zaman kansu","yo-NG":"Àwọn ọjà àrà ọ̀tọ̀ láti ọ̀dọ̀ àwọn olùtajà olómìnira","ig-NG":"Ngwaahịa pụrụ iche sitere n'aka ndị na-ere ahịa nọọrọ onwe ha",pcm:"Special products from sellers wey get their own business"}],
+ ["LOCAL FIND",{fr:"TROUVAILLE LOCALE",es:"HALLAZGO LOCAL",pt:"ACHADO LOCAL",ar:"اكتشاف محلي",hi:"स्थानीय खोज","zh-Hans":"本地好物","ha-NG":"Kayan da aka samo a kusa","yo-NG":"Ohun àdúgbò","ig-NG":"Nchọpụta mpaghara",pcm:"FIND FOR YOUR AREA"}],
+ ["Independent seller",{pcm:"Seller wey get their own business"}],
+ ["Shopping cart",{pcm:"Shopping bag"}],
+ ["Order created — track seller progress",{fr:"Commande créée — suivez l’avancement du vendeur",es:"Pedido creado: sigue el progreso del vendedor",pt:"Pedido criado — acompanhe o andamento do vendedor",ar:"تم إنشاء الطلب — تابع تقدم البائع",hi:"ऑर्डर बन गया — विक्रेता की प्रगति देखें","zh-Hans":"订单已创建 — 跟踪卖家处理进度","ha-NG":"An ƙirƙiri oda — bi diddigin aikin mai sayarwa","yo-NG":"A ti ṣẹ̀dá àṣẹ — tọ́pinpin bí olùtajà ṣe ń ṣiṣẹ́","ig-NG":"Emepụtara iwu — soro ọganihu onye na-ere ahịa",pcm:"Order don create — see how seller dey handle am"}],
+ ["Your orders are saved. Track seller progress below.",{fr:"Vos commandes sont enregistrées. Suivez ci-dessous leur avancement chez les vendeurs.",es:"Tus pedidos están guardados. Sigue abajo el progreso de cada vendedor.",pt:"Seus pedidos foram salvos. Acompanhe abaixo o andamento com cada vendedor.",ar:"تم حفظ طلباتك. تابع تقدم البائعين أدناه.",hi:"आपके ऑर्डर सेव हैं। नीचे विक्रेताओं की प्रगति देखें।","zh-Hans":"订单已保存。请在下方跟踪卖家的处理进度。","ha-NG":"An adana odarka. Bi diddigin aikin mai sayarwa a ƙasa.","yo-NG":"A ti fi àwọn àṣẹ rẹ pamọ́. Tọ́pinpin bí àwọn olùtajà ṣe ń ṣiṣẹ́ ní ìsàlẹ̀.","ig-NG":"Echekwara iwu gị. Soro ọganihu ndị na-ere ahịa n'okpuru.",pcm:"We don save your orders. Follow seller progress down here."}],
+ ["Your recent orders",{fr:"Vos commandes récentes",es:"Tus pedidos recientes",pt:"Seus pedidos recentes",ar:"طلباتك الأخيرة",hi:"आपके हाल के ऑर्डर","zh-Hans":"最近的订单","ha-NG":"Odadunka na baya-bayan nan","yo-NG":"Àwọn àṣẹ rẹ tó ṣẹ̀ṣẹ̀ wá","ig-NG":"Iwu gị ndị kacha ọhụrụ",pcm:"Your last order dem"}],
+ ["Refreshing…",{fr:"Actualisation…",es:"Actualizando…",pt:"Atualizando…",ar:"جارٍ التحديث…",hi:"रिफ़्रेश हो रहा है…","zh-Hans":"正在刷新…","ha-NG":"Ana sabuntawa…","yo-NG":"Ó ń sọ di tuntun…","ig-NG":"Na-eme ka ọ dị ọhụrụ…",pcm:"Dey refresh…"}],
+ ["Refresh status",{pcm:"Check the status again"}],
+ ["Remove from tracking",{pcm:"Comot am from tracking"}],
+ ["Remove tracking",{pcm:"Stop tracking am"}],
+ ["Hide this order",{pcm:"Hide the order"}],
+ ["Order overview",{fr:"Récapitulatif de la commande",es:"Resumen del pedido",pt:"Resumo do pedido",ar:"نظرة عامة على الطلب",hi:"ऑर्डर का सारांश","zh-Hans":"订单概览","ha-NG":"Takaitaccen bayanin oda","yo-NG":"Àkótán àṣẹ","ig-NG":"Nchịkọta iwu",pcm:"Order details"}],
+ ["Browse all stores in the Marketplace",{fr:"Parcourir toutes les boutiques de la Marketplace",es:"Ver todas las tiendas del Marketplace",pt:"Ver todas as lojas do Marketplace",ar:"تصفح جميع المتاجر في السوق",hi:"Marketplace की सभी दुकानें देखें","zh-Hans":"浏览 Marketplace 中的所有店铺","ha-NG":"Duba duk shaguna a kasuwa","yo-NG":"Wo gbogbo àwọn ilé ìtajà ní Marketplace","ig-NG":"Lelee ụlọ ahịa niile na Marketplace",pcm:"Look all the shops for Marketplace"}],
+ ["Open your shared Marketplace cart",{fr:"Ouvrir votre panier Marketplace partagé",es:"Abrir tu carrito compartido del Marketplace",pt:"Abrir seu carrinho compartilhado do Marketplace",ar:"افتح سلة السوق المشتركة",hi:"अपना साझा Marketplace कार्ट खोलें","zh-Hans":"打开共享的 Marketplace 购物车","ha-NG":"Buɗe jakar siyayyarka ta Marketplace","yo-NG":"Ṣí àpò Marketplace tí o ń pín","ig-NG":"Mepee akpa Marketplace unu na-ekekọrịta",pcm:"Open your Marketplace bag"}],
+ ["Open shared Marketplace cart",{fr:"Ouvrir le panier Marketplace partagé",es:"Abrir el carrito compartido del Marketplace",pt:"Abrir o carrinho compartilhado do Marketplace",ar:"افتح سلة السوق المشتركة",hi:"साझा Marketplace कार्ट खोलें","zh-Hans":"打开共享的 Marketplace 购物车","ha-NG":"Buɗe jakar Marketplace da ake rabawa","yo-NG":"Ṣí àpò Marketplace tí a ń pín","ig-NG":"Mepee akpa Marketplace a na-ekekọrịta",pcm:"Open the Marketplace bag wey we dey share"}],
+ ["Review items from other sellers and check out the full bag in Marketplace.",{fr:"Consultez les articles d’autres vendeurs et passez commande pour l’ensemble de votre panier sur la Marketplace.",es:"Revisa los artículos de otros vendedores y finaliza la compra de todo el carrito en el Marketplace.",pt:"Revise os itens de outros vendedores e finalize a compra do carrinho completo no Marketplace.",ar:"راجع منتجات البائعين الآخرين وأكمل شراء السلة بالكامل من السوق.",hi:"अन्य विक्रेताओं के आइटम देखें और Marketplace में पूरे कार्ट का चेकआउट करें।","zh-Hans":"查看其他卖家的商品，并在 Marketplace 中结账整个购物车。","ha-NG":"Duba kayan sauran masu sayarwa, sannan ka biya dukan jakar a Marketplace.","yo-NG":"Ṣàyẹ̀wò ọjà àwọn olùtajà mìíràn, kí o sì sanwó fún gbogbo àpò rẹ ní Marketplace.","ig-NG":"Lelee ngwaahịa ndị na-ere ahịa ndị ọzọ ma kwụọ ụgwọ maka akpa niile na Marketplace.",pcm:"Check other sellers’ items, then pay for your full bag on Marketplace."}],
+ ["Review shared cart",{fr:"Consulter le panier partagé",es:"Revisar el carrito compartido",pt:"Revisar o carrinho compartilhado",ar:"راجع السلة المشتركة",hi:"साझा कार्ट देखें","zh-Hans":"查看共享购物车","ha-NG":"Duba jakar da ake rabawa","yo-NG":"Ṣàyẹ̀wò àpò tí a ń pín","ig-NG":"Lelee akpa a na-ekekọrịta",pcm:"Check the bag we dey share"}],
+ ["Customer",{pcm:"Buyer"}],
+ ["Close shopping cart",{pcm:"Close shopping bag"}],
+ ["Track this order",{fr:"Suivre cette commande",es:"Seguir este pedido",pt:"Acompanhar este pedido",ar:"تتبع هذا الطلب",hi:"इस ऑर्डर को ट्रैक करें","zh-Hans":"跟踪此订单","ha-NG":"Bi diddigin wannan oda","yo-NG":"Tọ́pinpin àṣẹ yìí","ig-NG":"Soro iwu a",pcm:"Follow this order"}],
+ ["Your name",{pcm:"Your full name"}],
+ ["Account email",{pcm:"Email for your account"}],
+ ["Phone number",{pcm:"Phone"}],
+ ["Phone used at checkout",{pcm:"Phone wey you use for checkout"}],
+ ["Buyer receipt upload:",{pcm:"Receipt wey buyer send:"}],
+ ["Receipt upload for {storeName}",{fr:"Téléverser le reçu pour {storeName}",es:"Subir el recibo para {storeName}",pt:"Enviar recibo para {storeName}",ar:"رفع الإيصال إلى {storeName}",hi:"{storeName} के लिए रसीद अपलोड करें","zh-Hans":"上传收据给 {storeName}","ha-NG":"Loda rasiti don {storeName}","yo-NG":"Gbé ìwé ẹ̀rí sókè fún {storeName}","ig-NG":"Bulite akwụkwọ nnata maka {storeName}",pcm:"Send receipt for {storeName}"}],
+ ["Decrease quantity",{pcm:"Reduce quantity"}],
+ ["Increase quantity",{pcm:"Add quantity"}],
+ ["Remove item",{pt:"Remover item",pcm:"Remove this item"}],
+ ["Server-priced order summary",{pcm:"Order summary with server price"}],
+ ["Subtotal",{es:"Importe parcial",pt:"Parcial da compra",pcm:"Amount before extra costs"}],
+ ["Delivery",{pcm:"Deliver am"}],
+ ["Discount",{pcm:"Price cut"}],
+ ["Refresh current price quote",{pcm:"Get the latest price quote"}],
+ ["Order",{fr:"Commande",es:"Pedido",pt:"Pedido",ar:"الطلب",hi:"ऑर्डर","zh-Hans":"订单","ha-NG":"Oda","yo-NG":"Àṣẹ","ig-NG":"Iwu",pcm:"Order"}],
+ ["Open live marketplace",{pcm:"Open the live Marketplace"}],
+ ["For sellers: create your store",{pcm:"For sellers: create your shop"}],
+ ["Store information",{fr:"Informations sur la boutique",es:"Información de la tienda",pt:"Informações da loja",ar:"معلومات المتجر",hi:"स्टोर की जानकारी","zh-Hans":"店铺信息","ha-NG":"Bayanan shago","yo-NG":"Àlàyé ilé ìtajà","ig-NG":"Ozi gbasara ụlọ ahịa",pcm:"About the shop"}],
+ ["Welcome to",{fr:"Bienvenue chez",es:"Te damos la bienvenida a",pt:"Bem-vindo à",ar:"مرحباً بك في",hi:"में आपका स्वागत है","zh-Hans":"欢迎来到","ha-NG":"Barka da zuwa","yo-NG":"Ẹ káàbọ̀ sí","ig-NG":"Nnọọ na",pcm:"You welcome to"}],
+ ["Clear search",{fr:"Effacer la recherche",es:"Borrar búsqueda",pt:"Limpar pesquisa",ar:"مسح البحث",hi:"खोज मिटाएँ","zh-Hans":"清除搜索","ha-NG":"Share bincike","yo-NG":"Pa ìwárí rẹ́","ig-NG":"Hichapụ ọchụchọ",pcm:"Clear the search"}],
+ ["Shop",{fr:"Boutique",es:"Tienda",pt:"Loja",ar:"تسوق",hi:"दुकान","zh-Hans":"商店","ha-NG":"Shago","yo-NG":"Ilé ìtajà","ig-NG":"Ụlọ ahịa",pcm:"Go shop"}],
+ ["Find something",{pcm:"Find wetin"}],
+ ["you'll love.",{pcm:"you go like.","ha-NG":"da za ka so.","yo-NG":"tí ìwọ yóò nífẹ̀ẹ́.","ig-NG":"nke ị ga-ahụ n’anya.",fr:"qui vous plaira.",es:"que te encantará.",pt:"que você vai adorar.",ar:"ستحبه.",hi:"जो आपको पसंद आएगा।","zh-Hans":"你会喜欢的。"}],
+ ["Marketplace",{pt:"Mercado"}],
+ ["New",{pcm:"Just come in"}],
+ ["Confirmed",{pcm:"We don confirm am"}],
+ ["Processing",{pcm:"Dey prepare am"}],
+ ["Shipped",{fr:"Expédiée",es:"Enviado",pt:"Enviado",ar:"تم شحنه",hi:"भेज दिया गया","zh-Hans":"已发货","ha-NG":"An aika","yo-NG":"A ti ránṣẹ́","ig-NG":"E zipụrụ",pcm:"Don send am"}],
+ ["Delivered",{pcm:"Don deliver am"}],
+ ["Refunded",{pcm:"Don refund am"}],
+ ["Awaiting Transfer",{fr:"Virement en attente",es:"Transferencia pendiente",pt:"Transferência pendente",ar:"في انتظار التحويل",hi:"स्थानांतरण की प्रतीक्षा","zh-Hans":"等待转账","ha-NG":"Ana jiran canja wurin kuɗi","yo-NG":"A ń dúró de ìgbé owó","ig-NG":"Na-eche nnyefe ego",pcm:"Dey wait for transfer"}],
+ ["Declined",{fr:"Refusé",es:"Rechazado",pt:"Recusado",ar:"مرفوض",hi:"अस्वीकृत","zh-Hans":"已拒绝","ha-NG":"An ƙi","yo-NG":"A kọ̀","ig-NG":"Ajụrụ",pcm:"Dem reject am"}],
+ ["Disputed",{fr:"Contesté",es:"En disputa",pt:"Em contestação",ar:"متنازع عليه",hi:"विवादित","zh-Hans":"有争议","ha-NG":"Ana takaddama","yo-NG":"Ó wà nínú àríyànjiyàn","ig-NG":"A na-arụrịta ụka",pcm:"Dem dey dispute am"}],
+ ["Seller Direct",{fr:"Paiement direct au vendeur",es:"Pago directo al vendedor",pt:"Pagamento direto ao vendedor",ar:"الدفع مباشرةً للبائع",hi:"विक्रेता को सीधे भुगतान","zh-Hans":"直接向卖家付款","ha-NG":"Biya kai tsaye ga mai sayarwa","yo-NG":"Ìsanwó tààrà sí olùtajà","ig-NG":"Ịkwụ onye na-ere ahịa ozugbo",pcm:"Pay seller directly"}],
+ ["Open this store’s order summary",{fr:"Ouvrir le récapitulatif de commande de cette boutique",es:"Abrir el resumen del pedido de esta tienda",pt:"Abrir o resumo do pedido desta loja",ar:"افتح ملخص طلب هذا المتجر",hi:"इस स्टोर के ऑर्डर का सारांश खोलें","zh-Hans":"打开此店铺的订单摘要","ha-NG":"Buɗe taƙaitaccen bayanin odar wannan shago","yo-NG":"Ṣí àkótán àṣẹ ilé ìtajà yìí","ig-NG":"Mepee nchịkọta iwu ụlọ ahịa a",pcm:"Open the order details for this shop"}],
+ ["We’re waiting for the seller to mark this order ready. This status will update automatically.",{fr:"Nous attendons que le vendeur indique que cette commande est prête. Ce statut se mettra à jour automatiquement.",es:"Esperamos a que el vendedor marque este pedido como listo. El estado se actualizará automáticamente.",pt:"Estamos aguardando o vendedor marcar este pedido como pronto. Este status será atualizado automaticamente.",ar:"ننتظر أن يضع البائع علامة على أن هذا الطلب جاهز. سيتم تحديث الحالة تلقائياً.",hi:"हम विक्रेता द्वारा इस ऑर्डर को तैयार चिह्नित करने की प्रतीक्षा कर रहे हैं। स्थिति अपने आप अपडेट होगी।","zh-Hans":"我们正在等待卖家将此订单标记为已备好。状态会自动更新。","ha-NG":"Muna jiran mai sayarwa ya nuna cewa wannan odar ta shirya. Matsayin zai sabunta ta atomatik.","yo-NG":"A ń dúró de olùtajà láti fi àmì sí i pé àṣẹ yìí ti ṣetán. Ipò yóò tún ara rẹ̀ ṣe.","ig-NG":"Anyị na-eche ka onye na-ere ahịa tinye akara na iwu a dịla njikere. Ọnọdụ a ga-emelite na akpaghị aka.",pcm:"We dey wait for seller to mark this order ready. Status go update by itself."}],
+ ["Enter the email and phone number used at checkout. We’ll send a one-time link if matching orders are found.",{fr:"Saisissez l’adresse e-mail et le numéro de téléphone utilisés lors du paiement. Nous enverrons un lien à usage unique si des commandes correspondantes sont trouvées.",es:"Introduce el correo electrónico y el número de teléfono usados al pagar. Enviaremos un enlace de un solo uso si encontramos pedidos coincidentes.",pt:"Informe o e-mail e o telefone usados na compra. Enviaremos um link de uso único se encontrarmos pedidos correspondentes.",ar:"أدخل البريد الإلكتروني ورقم الهاتف المستخدمين عند إتمام الشراء. سنرسل رابطاً لمرة واحدة إذا عثرنا على طلبات مطابقة.",hi:"चेकआउट में इस्तेमाल किया गया ईमेल और फ़ोन नंबर दर्ज करें। मेल खाते ऑर्डर मिलने पर हम एक बार इस्तेमाल होने वाला लिंक भेजेंगे।","zh-Hans":"输入结账时使用的邮箱和电话号码。如果找到匹配的订单，我们会发送一次性链接。","ha-NG":"Shigar da imel da lambar waya da ka yi amfani da su wajen biya. Za mu aika hanyar haɗi ta amfani sau ɗaya idan an sami odar da ta dace.","yo-NG":"Tẹ ímeèlì àti nọ́mbà fóònù tí o lò nígbà ìsanwó sílẹ̀. A ó fi ìjápọ̀ ìgbà kan ránṣẹ́ bí a bá rí àwọn àṣẹ tó bá mu.","ig-NG":"Tinye email na nọmba ekwentị i ji mee checkout. Anyị ga-eziga njikọ otu oge ma ọ bụrụ na achọtara iwu ndị dabara.",pcm:"Put the email and phone wey you use for checkout. If we find matching order, we go send one-time link."}],
+ ["Add products from a seller to see checkout and attach a receipt to that seller’s order.",{fr:"Ajoutez des produits d’un vendeur pour accéder au paiement et joindre un reçu à sa commande.",es:"Añade productos de un vendedor para ver el pago y adjuntar un recibo a su pedido.",pt:"Adicione produtos de um vendedor para ver a finalização da compra e anexar um recibo ao pedido desse vendedor.",ar:"أضف منتجات من أحد البائعين لعرض الدفع وإرفاق إيصال بطلبه.",hi:"चेकआउट देखने और विक्रेता के ऑर्डर में रसीद जोड़ने के लिए उसके उत्पाद कार्ट में जोड़ें।","zh-Hans":"添加某位卖家的商品，即可查看结账并将收据附加到该卖家的订单。","ha-NG":"Saka kayan wani mai sayarwa domin ganin wurin biya da haɗa rasiti da odarsa.","yo-NG":"Fi ọjà olùtajà kan sínú àpò láti rí ibi ìsanwó àti so ìwé ẹ̀rí mọ́ àṣẹ rẹ̀.","ig-NG":"Tinye ngwaahịa onye na-ere ahịa ka ịhụ ebe ị ga-akwụ ụgwọ ma tinye akwụkwọ nnata n’iwu ya.",pcm:"Add seller products to see checkout and attach receipt to their order."}],
+ ["Secure order tracking",{fr:"Suivi sécurisé des commandes",es:"Seguimiento seguro de pedidos",pt:"Rastreamento seguro de pedidos",ar:"تتبع آمن للطلبات",hi:"सुरक्षित ऑर्डर ट्रैकिंग","zh-Hans":"安全订单跟踪","ha-NG":"Amintaccen bin diddigin oda","yo-NG":"Ìtọ́pinpin àṣẹ tó ní ààbò","ig-NG":"Nsochi iwu echekwara",pcm:"Safe tracking for your order"}],
+ ["Explore the collection",{fr:"Découvrir la collection",es:"Explorar la colección",pt:"Explore a coleção",ar:"استكشف المجموعة",hi:"संग्रह देखें","zh-Hans":"探索商品系列","ha-NG":"Bincika tarin kaya","yo-NG":"Ṣàwárí àkójọpọ̀ ọjà","ig-NG":"Chọpụta mkpokọta ngwaahịa",pcm:"Check the collection"}],
+ ["CURATED FOR YOU",{fr:"SÉLECTION POUR VOUS",es:"SELECCIÓN PARA TI",pt:"SELEÇÃO PARA VOCÊ",ar:"مختارة لك",hi:"आपके लिए चुने गए","zh-Hans":"为你精选","ha-NG":"An zaɓa maka kai","yo-NG":"A yàn fún ọ","ig-NG":"Ahọpụtara maka gị",pcm:"We pick am for you"}],
+ ["Good finds.",{pcm:"Better things to find."}],
+ ["From this local store.",{fr:"Dans cette boutique locale.",es:"De esta tienda local.",pt:"Desta loja local.",ar:"من هذا المتجر المحلي.",hi:"इस स्थानीय स्टोर से।","zh-Hans":"来自这家本地店铺。","ha-NG":"Daga wannan shagon na kusa.","yo-NG":"Láti ilé ìtajà agbègbè yìí.","ig-NG":"Site n'ụlọ ahịa mpaghara a.",pcm:"From this local shop."}],
+ ["Product categories",{pcm:"Product groups"}],
+ ["Sort",{pcm:"Arrange"}],
+ ["Sort products",{pcm:"Arrange products"}],
+ ["Featured",{fr:"À la une",es:"Destacados",pt:"Em destaque",ar:"مميز",hi:"विशेष","zh-Hans":"精选","ha-NG":"Fitattu","yo-NG":"Àrà ọ̀tọ̀","ig-NG":"Pụrụ iche",pcm:"Special"}],
+ ["Name",{fr:"Nom",es:"Nombre",pt:"Nome",ar:"الاسم",hi:"नाम","zh-Hans":"名称","ha-NG":"Suna","yo-NG":"Orúkọ","ig-NG":"Aha",pcm:"Product name"}],
+ ["Your order is saved before any seller contact.",{fr:"Votre commande est enregistrée avant tout contact avec le vendeur.",es:"Tu pedido se guarda antes de contactar con el vendedor.",pt:"Seu pedido é salvo antes de qualquer contato com o vendedor.",ar:"يُحفظ طلبك قبل التواصل مع أي بائع.",hi:"विक्रेता से संपर्क करने से पहले आपका ऑर्डर सेव हो जाता है।","zh-Hans":"在联系卖家之前，系统会先保存你的订单。","ha-NG":"Ana adana odarka kafin tuntuɓar mai sayarwa.","yo-NG":"A máa ń fi àṣẹ rẹ pamọ́ kí o tó kàn sí olùtajà.","ig-NG":"A na-echekwa iwu gị tupu ịkpọtụrụ onye na-ere ahịa.",pcm:"We save your order before you contact any seller."}],
+ ["Tracking stays in this browser. To recover it on another device, use the email and phone number from checkout.",{fr:"Le suivi reste dans ce navigateur. Pour le récupérer sur un autre appareil, utilisez l’adresse e-mail et le numéro de téléphone du paiement.",es:"El seguimiento permanece en este navegador. Para recuperarlo en otro dispositivo, usa el correo y el teléfono del pago.",pt:"O rastreamento fica neste navegador. Para recuperá-lo em outro dispositivo, use o e-mail e o telefone informados na compra.",ar:"يبقى التتبع في هذا المتصفح. لاستعادته على جهاز آخر، استخدم البريد الإلكتروني ورقم الهاتف اللذين أدخلتهما عند الشراء.",hi:"ट्रैकिंग इसी ब्राउज़र में रहेगी। दूसरे डिवाइस पर पाने के लिए चेकआउट वाला ईमेल और फ़ोन नंबर इस्तेमाल करें।","zh-Hans":"订单跟踪信息保存在此浏览器中。若要在其他设备恢复，请使用结账时填写的邮箱和电话号码。","ha-NG":"Bin diddigin zai kasance a wannan burauzar. Don dawo da shi a wata na'ura, yi amfani da imel da lambar waya da ka bayar wajen biya.","yo-NG":"Ìtọ́pinpin yóò wà nínú ẹ̀rọ aṣàwárí yìí. Láti mú un padà sórí ẹ̀rọ mìíràn, lo ímeèlì àti nọ́mbà fóònù tí o lò nígbà ríra.","ig-NG":"Nsochi ga-adị na ihe nchọgharị a. Iji weghachite ya na ngwaọrụ ọzọ, jiri email na nọmba ekwentị i ji mee checkout.",pcm:"Tracking go stay for this browser. To get am on another device, use the email and phone wey you put for checkout."}],
+ ["How seller contact works",{fr:"Comment fonctionne le contact avec le vendeur",es:"Cómo funciona el contacto con el vendedor",pt:"Como funciona o contato com o vendedor",ar:"كيف يعمل التواصل مع البائع",hi:"विक्रेता से संपर्क कैसे करें","zh-Hans":"如何联系卖家","ha-NG":"Yadda ake tuntuɓar mai sayarwa","yo-NG":"Bí o ṣe lè kàn sí olùtajà","ig-NG":"Otu ị ga-esi kpọtụrụ onye na-ere ahịa",pcm:"How to contact seller"}],
+ ["If this seller has shared a WhatsApp number, you can review a prefilled message addressed to them after checkout and choose whether to open it. QuickCart never sends messages automatically.",{fr:"Si ce vendeur a partagé un numéro WhatsApp, vous pourrez vérifier le message prérempli après la commande et choisir de l’ouvrir ou non. QuickCart n’envoie jamais de messages automatiquement.",es:"Si este vendedor compartió un número de WhatsApp, podrás revisar un mensaje preparado después de la compra y decidir si quieres abrirlo. QuickCart nunca envía mensajes automáticamente.",pt:"Se este vendedor compartilhou um número do WhatsApp, você poderá revisar uma mensagem preenchida após a compra e decidir se deseja abri-la. O QuickCart nunca envia mensagens automaticamente.",ar:"إذا شارك هذا البائع رقم واتساب، يمكنك مراجعة رسالة مجهزة له بعد إتمام الطلب واختيار فتحها أو لا. لا يرسل QuickCart رسائل تلقائياً أبداً.",hi:"यदि विक्रेता ने WhatsApp नंबर साझा किया है, तो ऑर्डर के बाद उसके लिए तैयार संदेश देखें और खोलने का विकल्प चुनें। QuickCart संदेश अपने आप कभी नहीं भेजता।","zh-Hans":"如果卖家分享了 WhatsApp 号码，你可以在结账后查看预填的消息，并自行决定是否打开。QuickCart 不会自动发送消息。","ha-NG":"Idan mai sayarwa ya bayar da lambar WhatsApp, za ka iya duba saƙon da aka shirya bayan biya sannan ka zaɓi ko za ka buɗe shi. QuickCart ba ya aika saƙo da kansa.","yo-NG":"Tí olùtajà bá pín nọ́mbà WhatsApp, o lè ṣàyẹ̀wò ìfiranṣẹ́ tí a ti kọ sílẹ̀ fún un lẹ́yìn ríra, kí o sì yan bóyá o fẹ́ ṣí i. QuickCart kì í fi ìfiranṣẹ́ ránṣẹ́ fúnra rẹ̀.","ig-NG":"Ọ bụrụ na onye na-ere ahịa kesara nọmba WhatsApp, ị nwere ike lelee ozi edoziri maka ya mgbe ịzụrụ ihe ma họrọ ma ị ga-emepe ya. QuickCart anaghị eziga ozi n'onwe ya.",pcm:"If seller share WhatsApp number, you fit check the message after checkout and choose whether to open am. QuickCart no dey send messages by itself."}],
+ ["Delivery address",{pcm:"Where dem go deliver am"}],
+ ["Full address",{pcm:"Where you stay"}],
+ ["Bank transfer",{pcm:"Send money from your bank"}],
+ ["Payment QR",{pcm:"Payment QR code"}],
+ ["Transfer details",{pcm:"Bank transfer details"}],
+ ["Discount code",{pcm:"Code wey go reduce price"}],
+ ["Apply",{pcm:"Use am"}],
+ ["Refresh quote",{pcm:"Get the quote again"}],
+ ["Street, area, city",{fr:"Rue, quartier, ville",es:"Calle, zona, ciudad",pt:"Rua, bairro, cidade",ar:"الشارع، المنطقة، المدينة",hi:"गली, इलाका, शहर","zh-Hans":"街道、区域、城市","ha-NG":"Titi, unguwa, birni","yo-NG":"Òpópónà, agbègbè, ìlú","ig-NG":"Okporo ụzọ, mpaghara, obodo",pcm:"Road, area, town"}],
+ ["Previous image",{fr:"Image précédente",es:"Imagen anterior",pt:"Imagem anterior",ar:"الصورة السابقة",hi:"पिछली छवि","zh-Hans":"上一张图片","ha-NG":"Hoton da ya gabata","yo-NG":"Àwòrán tó ṣáájú","ig-NG":"Foto gara aga",pcm:"Previous picture"}],
+ ["Next image",{fr:"Image suivante",es:"Imagen siguiente",pt:"Próxima imagem",ar:"الصورة التالية",hi:"अगली छवि","zh-Hans":"下一张图片","ha-NG":"Hoton na gaba","yo-NG":"Àwòrán tó kàn","ig-NG":"Foto na-esote",pcm:"Next picture"}],
+ ["Optional receipt details (OCR only)",{pcm:"Extra receipt details (OCR only)"}],
+ ["Receipt preview",{pcm:"See the receipt first"}],
+ ["Merchant",{pcm:"Shop or company"}],
+ ["Date",{fr:"Date d’émission",pcm:"Day"}],
+ ["Amount",{pcm:"How much"}],
+ ["Tax / VAT",{pcm:"Tax or VAT"}],
+ ["Receipt / reference",{pcm:"Receipt number or reference"}],
+ ["View extracted text",{pcm:"See the text wey we read"}],
+ ["Receipt",{pcm:"Receipt slip"}],
+ ["Customer receipt",{pcm:"Buyer receipt"}],
+ ["Order #",{pcm:"Order number"}],
+ ["Payment receipt:",{pcm:"Proof say you don pay:"}],
+ ["Save PDF / Print",{pcm:"Save PDF or print"}],
+ ["Order summary",{pcm:"Order details"}],
+ ["Upload payment receipt",{pcm:"Send proof say you don pay"}],
+ ["Cancelled",{pcm:"Order don cancel"}],
+ ["Confirmed ✓",{pcm:"We don confirm ✓"}],
+ ["Clear filters",{pcm:"Clear your filters"}],
+ ["CURATED FOR DISCOVERY",{fr:"SÉLECTION POUR DÉCOUVRIR",es:"SELECCIÓN PARA DESCUBRIR",pt:"SELEÇÃO PARA DESCOBRIR",ar:"مختارة لاكتشافها",hi:"खोजने के लिए चुने गए","zh-Hans":"为探索而精选","ha-NG":"An zaɓa don bincike","yo-NG":"A yàn fún ìwárí","ig-NG":"Ahọpụtara maka nchọpụta",pcm:"We pick am for you to discover"}],
+ ["Great local businesses.",{fr:"De belles entreprises locales.",es:"Grandes negocios locales.",pt:"Ótimos negócios locais.",ar:"مشروعات محلية رائعة.",hi:"शानदार स्थानीय व्यवसाय।","zh-Hans":"优秀的本地商家。","ha-NG":"Manyan ƙananan kasuwanci na kusa.","yo-NG":"Àwọn òwò agbègbè tó dára.","ig-NG":"Azụmahịa mpaghara dị mma.",pcm:"Better local businesses."}],
+ ["THE MARKET",{fr:"LE MARCHÉ",es:"EL MERCADO",pt:"O MERCADO",ar:"السوق",hi:"बाज़ार","zh-Hans":"市集","ha-NG":"Kasuwa","yo-NG":"Ọjà","ig-NG":"Ahịa",pcm:"The market"}],
+ ["Quick answers about browsing stores, orders and seller fulfilment.",{fr:"Des réponses rapides sur les boutiques, les commandes et leur traitement par les vendeurs.",es:"Respuestas rápidas sobre tiendas, pedidos y preparación por parte de los vendedores.",pt:"Respostas rápidas sobre lojas, pedidos e atendimento dos vendedores.",ar:"إجابات سريعة عن تصفح المتاجر والطلبات وتجهيزها من البائعين.",hi:"दुकानें देखने, ऑर्डर और विक्रेता द्वारा उन्हें पूरा करने के बारे में तुरंत जवाब।","zh-Hans":"关于浏览店铺、订单和卖家履约的快速解答。","ha-NG":"Amsoshi masu sauri game da shaguna, oda da yadda masu sayarwa ke kammala su.","yo-NG":"Ìdáhùn kíákíá nípa wíwo àwọn ilé ìtajà, àṣẹ àti bí olùtajà ṣe ń mú un ṣẹ.","ig-NG":"Azịza ngwa ngwa gbasara ile ụlọ ahịa, iwu na mmezu nke ndị na-ere ahịa.",pcm:"Quick answers about shops, orders and how sellers handle them."}],
+ ["What is the QuickCart Marketplace?",{fr:"Qu’est-ce que la Marketplace QuickCart ?",es:"¿Qué es el Marketplace de QuickCart?",pt:"O que é o Marketplace QuickCart?",ar:"ما هو سوق QuickCart؟",hi:"QuickCart Marketplace क्या है?","zh-Hans":"什么是 QuickCart Marketplace？","ha-NG":"Menene Kasuwar QuickCart?","yo-NG":"Kí ni Marketplace QuickCart?","ig-NG":"Gịnị bụ QuickCart Marketplace?",pcm:"Wetin be QuickCart Marketplace?"}],
+ ["Guest checkout is available without an account. Enter your name, recovery email and phone number so a one-time email link can restore order tracking if you change devices.",{fr:"Vous pouvez commander en tant qu’invité sans compte. Saisissez votre nom, votre adresse e-mail de récupération et votre numéro de téléphone afin qu’un lien à usage unique envoyé par e-mail puisse restaurer le suivi si vous changez d’appareil.",es:"Puedes pagar como invitado sin crear una cuenta. Escribe tu nombre, correo de recuperación y teléfono para que un enlace de un solo uso enviado por correo restaure el seguimiento si cambias de dispositivo.",pt:"Você pode finalizar a compra como convidado, sem conta. Informe seu nome, e-mail de recuperação e telefone para que um link de uso único enviado por e-mail restaure o rastreamento se trocar de dispositivo.",ar:"يمكنك إتمام الشراء كضيف دون حساب. أدخل اسمك وبريد الاسترداد ورقم هاتفك كي يعيد رابط لمرة واحدة يُرسل بالبريد تتبع الطلب إذا غيّرت جهازك.",hi:"बिना खाते के अतिथि के रूप में चेकआउट करें। अपना नाम, रिकवरी ईमेल और फ़ोन नंबर दें ताकि डिवाइस बदलने पर ईमेल का एक बार इस्तेमाल होने वाला लिंक ऑर्डर ट्रैकिंग वापस ला सके।","zh-Hans":"无需账户即可访客结账。填写姓名、恢复邮箱和电话号码；若更换设备，可通过邮件中的一次性链接恢复订单跟踪。","ha-NG":"Ana iya yin sayayya a matsayin baƙo ba tare da asusu ba. Shigar da suna, imel na dawo da oda da lambar waya domin hanyar haɗin imel ta lokaci ɗaya ta dawo da bin diddigi idan ka sauya na'ura.","yo-NG":"O lè ra ọjà gẹ́gẹ́ bí àlejò láìsí àkọọ́lẹ̀. Tẹ orúkọ, ímeèlì ìmúpadàbọ̀ àti nọ́mbà fóònù rẹ sílẹ̀ kí ìjápọ̀ ímeèlì ìgbà kan lè mú ìtọ́pinpin padà bí o bá yí ẹ̀rọ padà.","ig-NG":"Ị nwere ike ịkwụ ụgwọ dịka ọbịa n'enweghị akaụntụ. Tinye aha gị, email mgbake na nọmba ekwentị ka njikọ email otu oge weghachite nsochi iwu ma ọ bụrụ na ị gbanwee ngwaọrụ.",pcm:"You fit checkout as guest without account. Put your name, recovery email and phone so one-time email link fit bring back tracking if you change device."}],
+ ["Add products to your cart, enter the requested contact details, choose an available fulfilment option and create the order. Your order is saved securely and seller status updates appear in My orders & tracking.",{fr:"Ajoutez les produits à votre panier, saisissez vos coordonnées, choisissez une option de remise disponible et passez la commande. Elle est enregistrée en toute sécurité et les mises à jour du vendeur apparaissent dans Mes commandes et suivi.",es:"Añade productos al carrito, introduce tus datos de contacto, elige una opción de entrega disponible y crea el pedido. Se guarda de forma segura y las novedades del vendedor aparecen en Mis pedidos y seguimiento.",pt:"Adicione produtos ao carrinho, informe seus dados de contato, escolha uma forma de entrega disponível e crie o pedido. Ele é salvo com segurança e as atualizações do vendedor aparecem em Meus pedidos e acompanhamento.",ar:"أضف المنتجات إلى سلتك، وأدخل بيانات الاتصال المطلوبة، واختر طريقة الاستلام المتاحة، ثم أنشئ الطلب. يُحفظ طلبك بأمان وتظهر تحديثات البائع في طلباتي وتتبعها.",hi:"कार्ट में उत्पाद जोड़ें, मांगी गई संपर्क जानकारी दें, उपलब्ध डिलीवरी विकल्प चुनें और ऑर्डर बनाएं। आपका ऑर्डर सुरक्षित रूप से सेव होगा और विक्रेता के अपडेट मेरे ऑर्डर और ट्रैकिंग में दिखेंगे।","zh-Hans":"将商品加入购物车，填写所需联系信息，选择可用的履约方式并创建订单。订单会安全保存，卖家状态更新会显示在“我的订单与跟踪”中。","ha-NG":"Saka kaya a cikin jaka, shigar da bayanan tuntuɓa, zaɓi hanyar karɓa da ake da ita sannan ka ƙirƙiri oda. Ana adana odarka cikin tsaro, kuma sabuntawar mai sayarwa za su bayyana a Ododina da bin diddigi.","yo-NG":"Fi ọjà kún àpò rẹ, tẹ àlàyé ìbánisọ̀rọ̀ sílẹ̀, yan ọ̀nà gbígbà tó wà, kí o sì ṣẹ̀dá àṣẹ. A ó fi àṣẹ rẹ pamọ́ láìléwu, ìròyìn olùtajà yóò sì hàn nínú Àwọn àṣẹ mi àti ìtọ́pinpin.","ig-NG":"Tinye ngwaahịa n'ime akpa gị, tinye nkọwa kọntaktị achọrọ, họrọ ụzọ nnyefe dị ma mepụta iwu. A na-echekwa iwu gị nke ọma, mmelite onye na-ere ahịa ga-apụta na Iwu m na nsochi.",pcm:"Add products to your bag, enter your contact details, choose pickup or delivery and place the order. We save it safely; seller updates show under My orders and tracking."}],
+ ["What if my cart contains products from multiple sellers?",{fr:"Que se passe-t-il si mon panier contient des produits de plusieurs vendeurs ?",es:"¿Qué pasa si mi carrito tiene productos de varios vendedores?",pt:"O que acontece se meu carrinho tiver produtos de vários vendedores?",ar:"ماذا لو احتوت سلتي على منتجات من عدة بائعين؟",hi:"अगर मेरे कार्ट में कई विक्रेताओं के उत्पाद हों तो क्या होगा?","zh-Hans":"如果购物车中有多个卖家的商品怎么办？","ha-NG":"Me zai faru idan jakata na da kaya daga masu sayarwa da dama?","yo-NG":"Kí ló máa ṣẹlẹ̀ bí àpò mi bá ní ọjà láti ọ̀dọ̀ àwọn olùtajà ọ̀tọ̀ọ̀tọ̀?","ig-NG":"Gịnị ga-eme ma ọ bụrụ na akpa m nwere ngwaahịa sitere n'aka ọtụtụ ndị na-ere ahịa?",pcm:"Wetin go happen if your bag get items from different sellers?"}],
+ ["ORDER ACCESS",{fr:"ACCÈS AUX COMMANDES",es:"ACCESO A LOS PEDIDOS",pt:"ACESSO AOS PEDIDOS",ar:"الوصول إلى الطلبات",hi:"ऑर्डर तक पहुंच","zh-Hans":"订单访问","ha-NG":"Samun oda","yo-NG":"Ìwọlé sí àwọn àṣẹ","ig-NG":"Ịnweta iwu",pcm:"Order access"}],
+ ["Open secure order tracking",{pcm:"Open safe order tracking"}],
+ ["each seller has a separate optional receipt picker. A receipt is attached only to that seller’s order.",{fr:"chaque vendeur dispose d’un champ facultatif distinct pour son reçu. Chaque reçu est joint uniquement à la commande du vendeur concerné.",es:"cada vendedor tiene su propio campo opcional para el recibo. El recibo solo se adjunta al pedido de ese vendedor.",pt:"cada vendedor tem um campo opcional separado para o recibo. O recibo é anexado apenas ao pedido daquele vendedor.",ar:"لدى كل بائع خيار منفصل لإرفاق إيصال، ولا يُرفق الإيصال إلا بطلب ذلك البائع.",hi:"हर विक्रेता के लिए रसीद चुनने का अलग वैकल्पिक विकल्प है। रसीद केवल उसी विक्रेता के ऑर्डर से जुड़ती है।","zh-Hans":"每位卖家都有单独的可选收据上传项。收据只会附加到该卖家的订单。","ha-NG":"Kowane mai sayarwa yana da wurin saka rasitinsa na zaɓi daban. Ana haɗa rasiti da odar mai sayarwar kawai.","yo-NG":"Olùtajà kọ̀ọ̀kan ní ààyè àṣàyàn tirẹ̀ fún ìwé ẹ̀rí. A so ìwé ẹ̀rí mọ́ àṣẹ olùtajà yẹn nìkan.","ig-NG":"Onye na-ere ahịa ọ bụla nwere ebe dị iche iji họrọ akwụkwọ nnata ma ọ bụrụ na ọ chọrọ. A na-etinye akwụkwọ ahụ naanị n'iwu onye ahụ.",pcm:"Each seller get their own receipt picker. Receipt go attach to that seller order only."}],
+ ["per item",{fr:"par article",es:"por artículo",pt:"por item",ar:"للقطعة",hi:"प्रति वस्तु","zh-Hans":"每件","ha-NG":"kowace kaya","yo-NG":"fún ọjà kọ̀ọ̀kan","ig-NG":"maka ngwaahịa ọ bụla",pcm:"for each one"}],
+ ["Clear",{pcm:"Clear am"}],
+ ["Filter products by category",{pcm:"Choose a product group"}],
+ ["Remove {productName} from saved products",{fr:"Retirer {productName} des produits enregistrés",es:"Quitar {productName} de los productos guardados",pt:"Remover {productName} dos produtos salvos",ar:"إزالة {productName} من المنتجات المحفوظة",hi:"सहेजे गए उत्पादों से {productName} हटाएँ","zh-Hans":"将 {productName} 从已收藏商品中移除","ha-NG":"Cire {productName} daga kayayyakin da aka adana","yo-NG":"Yọ {productName} kúrò nínú àwọn ọjà tí a fipamọ́","ig-NG":"Wepụ {productName} na ngwaahịa echekwara",pcm:"Comot {productName} from products wey you save"}],
+ ["Save {productName} to saved products",{fr:"Enregistrer {productName} dans les produits enregistrés",es:"Guardar {productName} en productos guardados",pt:"Salvar {productName} nos produtos salvos",ar:"حفظ {productName} ضمن المنتجات المحفوظة",hi:"सहेजे गए उत्पादों में {productName} जोड़ें","zh-Hans":"将 {productName} 保存到收藏商品","ha-NG":"Ajiye {productName} cikin kayayyakin da aka adana","yo-NG":"Fi {productName} pamọ́ sínú àwọn ọjà tí o fipamọ́","ig-NG":"Chekwaa {productName} n'ime ngwaahịa echekwara",pcm:"Save {productName} for later"}],
+ ["Featured products from {storeName}",{fr:"Produits en vedette de {storeName}",es:"Productos destacados de {storeName}",pt:"Produtos em destaque de {storeName}",ar:"منتجات مميزة من {storeName}",hi:"{storeName} के चुनिंदा उत्पाद","zh-Hans":"{storeName} 的精选商品","ha-NG":"Fitattun kayayyaki daga {storeName}","yo-NG":"Àwọn ọjà àrà ọ̀tọ̀ láti ọ̀dọ̀ {storeName}","ig-NG":"Ngwaahịa pụrụ iche sitere na {storeName}",pcm:"Special products from {storeName}"}],
+ ["Product photos: {productName}",{fr:"Photos du produit : {productName}",es:"Fotos del producto: {productName}",pt:"Fotos do produto: {productName}",ar:"صور المنتج: {productName}",hi:"{productName} की तस्वीरें","zh-Hans":"{productName} 的商品图片","ha-NG":"Hotunan kayan {productName}","yo-NG":"Àwọn àwòrán ọjà: {productName}","ig-NG":"Foto ngwaahịa: {productName}",pcm:"Pictures of {productName}"}],
+ ["Product photo {imageNumber} of {productName}",{fr:"Photo {imageNumber} du produit {productName}",es:"Foto {imageNumber} del producto {productName}",pt:"Foto {imageNumber} do produto {productName}",ar:"صورة المنتج {productName} رقم {imageNumber}",hi:"{productName} की तस्वीर {imageNumber}","zh-Hans":"{productName} 的第 {imageNumber} 张商品图片","ha-NG":"Hoton {imageNumber} na kayan {productName}","yo-NG":"Àwòrán {imageNumber} ti ọjà {productName}","ig-NG":"Foto {imageNumber} nke ngwaahịa {productName}",pcm:"Picture {imageNumber} of {productName}"}],
+ ["Show image {imageNumber}",{fr:"Afficher l’image {imageNumber}",es:"Mostrar imagen {imageNumber}",pt:"Mostrar imagem {imageNumber}",ar:"عرض الصورة {imageNumber}",hi:"तस्वीर {imageNumber} दिखाएँ","zh-Hans":"显示图片 {imageNumber}","ha-NG":"Nuna hoto {imageNumber}","yo-NG":"Fi àwòrán {imageNumber} hàn","ig-NG":"Gosi foto {imageNumber}",pcm:"Show picture {imageNumber}"}],
+ ["· POPULATED PREVIEW",{fr:"· APERÇU AVEC EXEMPLES",es:"· VISTA PREVIA CON DATOS",pt:"· PRÉVIA COM DADOS",ar:"· معاينة ببيانات تجريبية",hi:"· नमूना डेटा पूर्वावलोकन","zh-Hans":"· 示例数据预览","ha-NG":"· Samfurin bayanai","yo-NG":"· Àwòrán àpẹẹrẹ pẹ̀lú dátà","ig-NG":"· Nlele anya nwere data atụ",pcm:"· SAMPLE DATA PREVIEW"}],
+ ["View seller demo ↗",{fr:"Voir la démo vendeur ↗",es:"Ver la demo para vendedores ↗",pt:"Ver a demonstração para vendedores ↗",ar:"شاهد عرض البائع ↗",hi:"विक्रेता डेमो देखें ↗","zh-Hans":"查看卖家演示 ↗","ha-NG":"Duba gwajin mai sayarwa ↗","yo-NG":"Wo ìfihàn fún olùtajà ↗","ig-NG":"Lelee ngosi ndị na-ere ahịa ↗",pcm:"See seller demo ↗"}],
+ ["All",{fr:"Tout",es:"Todas",pt:"Todas",ar:"الكل",hi:"सभी","zh-Hans":"全部","ha-NG":"Duka","yo-NG":"Gbogbo","ig-NG":"Niile",pcm:"All of dem"}],
+ ["Uploaded",{fr:"Téléversé",es:"Subido",pt:"Enviado",ar:"تم الرفع",hi:"अपलोड किया गया","zh-Hans":"已上传","ha-NG":"An loda","yo-NG":"A ti gbé sókè","ig-NG":"Ebugola",pcm:"Don upload am"}],
+ ["Reference",{fr:"Référence",es:"Referencia",pt:"Referência",ar:"المرجع",hi:"संदर्भ","zh-Hans":"参考编号","ha-NG":"Lambar bayani","yo-NG":"Àtọ́ka","ig-NG":"Ntụaka",pcm:"Receipt number"}],
+ ["Store logo",{fr:"Logo de la boutique",es:"Logotipo de la tienda",pt:"Logotipo da loja",ar:"شعار المتجر",hi:"स्टोर का लोगो","zh-Hans":"店铺标志","ha-NG":"Alamar shago","yo-NG":"Àmì ilé ìtajà","ig-NG":"Akara ụlọ ahịa",pcm:"Shop logo"}],
+ ["Shop all products",{pcm:"See all products in the shop"}],
+ ["Your online store",{pcm:"Your shop wey dey online"}],
+ ["Explore the collection and order directly from this independent seller.",{fr:"Explorez la collection et commandez directement auprès de ce vendeur indépendant.",es:"Explora la colección y haz tu pedido directamente a este vendedor independiente.",pt:"Explore a coleção e faça seu pedido diretamente com este vendedor independente.",ar:"استكشف المجموعة واطلب مباشرةً من هذا البائع المستقل.",hi:"इस संग्रह को देखें और इस स्वतंत्र विक्रेता से सीधे ऑर्डर करें।","zh-Hans":"浏览商品系列，直接向这位独立卖家下单。","ha-NG":"Bincika tarin kayayyaki, sannan ka yi oda kai tsaye daga wannan mai sayarwa mai zaman kansa.","yo-NG":"Ṣàwárí àkójọpọ̀ ọjà náà, kí o sì ra lọ́dọ̀ olùtajà olómìnira yìí tààrà.","ig-NG":"Chọpụta mkpokọta ngwaahịa a ma nye onye na-ere ahịa nọọrọ onwe ya iwu ozugbo.",pcm:"Look through the collection and order straight from this seller wey dey run their own business."}],
+];
+for(const [source,translations] of buyerLocaleSupplementRows){
+ for(const [language,value] of Object.entries(translations)){
+  const existing=commonTranslations[language]?.[source];
+  if((existing===undefined||existing===source)&&value!==source)commonTranslations[language][source]=value;
+ }
+}
+
+
 const context=createContext(null);
 export function getStoredLocale(){
  try{
@@ -1355,7 +1518,7 @@ const translationLookup=Object.fromEntries(Object.entries(commonTranslations).ma
  for(const [source,target] of Object.entries(entries)){
   const key=normalizeMessageKey(source);
   lookup[key]=target;
-  lookup[key.toLocaleLowerCase()]=target;
+  lookup[key.toLowerCase()]=target;
  }
  return [language,lookup];
 }));
@@ -1395,7 +1558,7 @@ export function translateText(message,locale=getStoredLocale(),values={}){
  if(!source)return message;
  const language=normalizeLocale(locale);
  const lookup=translationLookup[language];
- let translated=lookup?.[source]??lookup?.[source.toLocaleLowerCase()];
+ let translated=lookup?.[source]??lookup?.[source.toLowerCase()];
  const replacements={...values};
  if(translated===undefined){
   for(const template of translationTemplates[language]||[]){
@@ -1406,9 +1569,10 @@ export function translateText(message,locale=getStoredLocale(),values={}){
    break;
   }
  }
- if(translated===undefined)translated=source;
+ const hasLocalizedTarget=translated!==undefined;
+ if(!hasLocalizedTarget)translated=message;
  const result=translated.replace(/\{\{?(\w+)\}?\}/g,(_match,key)=>replacements?.[key]===undefined?"":String(replacements[key]));
- return leading+result+trailing;
+ return hasLocalizedTarget?leading+result+trailing:result;
 }
 
 export function resolveTranslationRecord(record,current,locale){
@@ -1417,14 +1581,29 @@ export function resolveTranslationRecord(record,current,locale){
  return {source,last:value,locale:normalizeLocale(locale),value};
 }
 
+const localizedAttributes=["aria-label","aria-description","aria-placeholder","aria-valuetext","aria-roledescription","placeholder","title","alt","content"];
+const actionInputValueSelector='input[type="button"],input[type="submit"],input[type="reset"]';
+const localizationSkipSelector='script,style,noscript,code,pre,[translate="no"],[data-no-localize]';
+const localizationSkipTextSelector='textarea,[contenteditable]:not([contenteditable="false"])';
+
+export function shouldLocalizeDocumentAttribute(element,name){
+ if(name==="value")return Boolean(element?.matches?.(actionInputValueSelector));
+ return localizedAttributes.includes(name);
+}
+
+export function shouldSkipDocumentLocalization(element){
+ return Boolean(element&&element.closest?.(localizationSkipSelector));
+}
+
+export function shouldSkipDocumentTextLocalization(element){
+ return Boolean(element&&(shouldSkipDocumentLocalization(element)||element.isContentEditable||element.closest?.(localizationSkipTextSelector)));
+}
+
 function useDocumentLocalization(locale){
  const records=useRef({text:new WeakMap(),attributes:new WeakMap()});
- useEffect(()=>{
+ useLayoutEffect(()=>{
   if(typeof document==="undefined")return undefined;
   const state=records.current;
-  const skipTags=new Set(["SCRIPT","STYLE","NOSCRIPT","CODE","PRE","TEXTAREA"]);
-  const skipAttributeTags=new Set(["SCRIPT","STYLE","NOSCRIPT","CODE","PRE"]);
-  const localizedAttributes=["aria-label","aria-description","aria-placeholder","placeholder","title","alt","content"];
   const translateTextNode=node=>{
    const current=node.nodeValue||"";
    const record=resolveTranslationRecord(state.text.get(node),current,locale);
@@ -1432,6 +1611,7 @@ function useDocumentLocalization(locale){
    if(record.value!==current)node.nodeValue=record.value;
   };
   const translateAttribute=(element,name)=>{
+   if(shouldSkipDocumentLocalization(element)||!shouldLocalizeDocumentAttribute(element,name))return;
    const current=element.getAttribute(name);
    if(current===null)return;
    let byName=state.attributes.get(element);
@@ -1442,22 +1622,24 @@ function useDocumentLocalization(locale){
   };
   const visit=node=>{
    if(node.nodeType===Node.TEXT_NODE){
-    if(!skipTags.has(node.parentElement?.tagName))translateTextNode(node);
+    if(!shouldSkipDocumentTextLocalization(node.parentElement))translateTextNode(node);
     return;
    }
    if(node.nodeType!==Node.ELEMENT_NODE&&node.nodeType!==Node.DOCUMENT_FRAGMENT_NODE)return;
    const element=node.nodeType===Node.ELEMENT_NODE?node:null;
-   if(element&&!skipAttributeTags.has(element.tagName)){
+   if(element&&shouldSkipDocumentLocalization(element))return;
+   if(element){
     for(const name of localizedAttributes)translateAttribute(element,name);
-    if(element.matches?.('input[type="button"],input[type="submit"],input[type="reset"]'))translateAttribute(element,"value");
+    if(shouldLocalizeDocumentAttribute(element,"value"))translateAttribute(element,"value");
    }
    for(const child of node.childNodes||[])visit(child);
   };
   visit(document.documentElement);
   const observer=new MutationObserver(mutations=>{
    for(const mutation of mutations){
-    if(mutation.type==="characterData")translateTextNode(mutation.target);
-    else if(mutation.type==="attributes")translateAttribute(mutation.target,mutation.attributeName);
+    if(mutation.type==="characterData"){
+     if(!shouldSkipDocumentTextLocalization(mutation.target.parentElement))translateTextNode(mutation.target);
+    }else if(mutation.type==="attributes")translateAttribute(mutation.target,mutation.attributeName);
     else for(const node of mutation.addedNodes)visit(node);
    }
   });
@@ -1486,7 +1668,7 @@ export function LanguageProvider({children}){
    if(window.confirm===localizedConfirm)window.confirm=originalConfirm;
   };
  },[locale]);
- useEffect(()=>{
+ useLayoutEffect(()=>{
   const root=document.documentElement;
   root.lang=locale;
   root.dir=getLocaleDirection(locale);
