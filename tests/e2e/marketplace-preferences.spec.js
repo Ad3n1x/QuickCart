@@ -59,7 +59,7 @@ test("guest buyers can change language without crowding Marketplace header actio
   await languageDialog.getByLabel("Language").selectOption("fr");
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
   await expect(page.getByRole("heading", { name: "Trouvez votre prochain coup de cœur." })).toBeVisible();
-  await expect(page.locator(".market-appearance-button")).toHaveAttribute("aria-label", "Modifier l'apparence de la marketplace");
+  await expect(page.locator(".market-appearance-button")).toHaveAttribute("aria-label", "Modifier l’apparence de la marketplace");
   await expect(page.locator(".market-search input")).toHaveAttribute("aria-label", "Rechercher sur la marketplace");
   await expect(page.locator(".market-search input")).toHaveAttribute("placeholder", "Rechercher des produits, boutiques ou catégories…");
   await expect(page.locator(".market-favorite-button")).toHaveAttribute("aria-label", "Enregistrer Theme Test Product dans les produits enregistrés");

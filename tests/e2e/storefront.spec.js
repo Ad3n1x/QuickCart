@@ -85,6 +85,7 @@ test("storefront language switching updates copy, accessibility labels and forma
   await languageDialog.getByLabel("Language").selectOption("fr");
 
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  await expect(page.locator(".qc-language-trigger")).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator(".public-store-announcement")).toContainText("Bienvenue chez QuickCart QA Store");
   await expect(page.getByRole("heading", { level: 1, name: "Trouver un article qui vous plaira." })).toBeVisible();
   await expect(page.locator(".public-store-hero-copy > p")).toHaveText("Explorez la collection et commandez directement auprès de ce vendeur indépendant.");
@@ -97,8 +98,6 @@ test("storefront language switching updates copy, accessibility labels and forma
   await expect(page.locator(".public-catalog-head h2")).toHaveText("Clothing");
   await expect(productCard.locator(".qc-shop-price")).not.toHaveText(priceBefore);
 
-  await page.locator(".qc-language-trigger").click();
-  await expect(page.locator(".qc-language-trigger")).toHaveAttribute("aria-expanded", "false");
   await productCard.locator(".qc-shop-stepper button").last().click();
   await expect(productCard.locator(".qc-shop-stepper button").first()).toHaveAttribute("aria-label", "Réduire la quantité de Classic Test Shirt");
   await expect(productCard.locator(".qc-shop-stepper button").last()).toHaveAttribute("aria-label", "Augmenter la quantité de Classic Test Shirt");
@@ -415,7 +414,7 @@ test("Marketplace buyer confirms cancellation from the expanded tracking panel",
   expect(cancellationRequests[0]).toMatchObject({ confirmationToken, action: "cancel" });
   expect(cancellationRequests[0].changeId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   await expect(details.locator(".market-order-tracking-current strong")).toHaveText("Cancelled");
-  await expect(details.getByText("Order cancelled. The seller's stock has been restored.", { exact: true })).toBeVisible();
+  await expect(details.getByText("Order cancelled. The seller’s stock has been restored.", { exact: true })).toBeVisible();
   await expect(details.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
   await expect.poll(() => page.evaluate(({ storeId, id }) => {
     const orders = JSON.parse(localStorage.getItem("qc_guest_orders:" + storeId) || "[]");
@@ -532,7 +531,7 @@ test("storefront View image opens the product gallery and its close button works
   await page.getByRole("button", { name: "View product photos of Classic Test Shirt" }).click();
   const viewer = page.getByRole("dialog", { name: "Product photos: Classic Test Shirt" });
   await expect(viewer).toBeVisible();
-  await expect(viewer.getByRole("img", { name: "Classic Test Shirt image 1" })).toBeVisible();
+  await expect(viewer.getByRole("img", { name: "Product photo 1 of Classic Test Shirt" })).toBeVisible();
   await viewer.getByRole("button", { name: "Close enlarged image" }).click();
   await expect(viewer).toHaveCount(0);
 });
@@ -800,7 +799,8 @@ test("marketplace checkout keeps payment receipt uploads separate for each selle
   expect(cartScroll.panel).toBeGreaterThan(0);
   await expect(sellerUploads.nth(0)).toContainText("Your payment receipt for Marketplace QA Seller One");
   await expect(sellerUploads.nth(1)).toContainText("Your payment receipt for Marketplace QA Seller Two");
-  await expect(sellerUploads.nth(0)).toContainText("Buyer upload");
+  await expect(sellerUploads.nth(0)).toContainText("This uploads to this order only.");
+  await expect(sellerUploads.nth(1)).toContainText("This uploads to this order only.");
   await expect(sellerUploads.locator("input[type=file]").nth(0)).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
   await expect(sellerUploads.locator("input[type=file]").nth(1)).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
 });
